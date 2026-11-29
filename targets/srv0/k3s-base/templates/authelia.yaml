@@ -425,7 +425,7 @@ spec:
     spec:
       initContainers:
         - name: volume-permissions
-          image: bitnami/postgresql:latest@sha256:17db3b66b9701262c495a5463605e75e8de1909c9c7e6c2b3cfe6b4c6958542a
+          image: bitnami/postgresql:latest@sha256:8e5143aaefb1a46693252f87a3119d2bc2564e1e74b27fed6b287a5437808c0e
           command:
             - chown
             - -R
@@ -439,7 +439,7 @@ spec:
               mountPath: /bitnami/postgresql
       containers:
         - name: postgresql
-          image: bitnami/postgresql:latest@sha256:17db3b66b9701262c495a5463605e75e8de1909c9c7e6c2b3cfe6b4c6958542a
+          image: bitnami/postgresql:latest@sha256:8e5143aaefb1a46693252f87a3119d2bc2564e1e74b27fed6b287a5437808c0e
           ports:
             - name: tcp-postgresql
               containerPort: 5432
@@ -499,7 +499,7 @@ spec:
         fsGroup: 1001
       containers:
         - name: redis
-          image: bitnami/redis:latest@sha256:9e890edb5ed8d170d58dd65a6ba1bc6bb515f2de08135b855bbb5d5bb2d067c6
+          image: bitnami/redis:latest@sha256:4a21b8e5da36576f6248c919b54cca4ed4eb562f0c41de39eaacc4990ab968b4
           ports:
             - name: tcp-redis
               containerPort: 6379
