@@ -619,7 +619,7 @@ services:
     # ISBN Lookup
     isbn-lookup:
         container_name: isbn-lookup
-        image: ghcr.io/imranr98/isbn-lookup:latest@sha256:b41a010965f8d68d423e085ea121ff8a2145466881e48f095958daff69e38cfb
+        image: ghcr.io/imranr98/isbn-lookup:latest@sha256:1a67916fd75512ef6688583fce19c0d1f41a56d2f2b1b838cd1cdc4f1365ff54
         restart: unless-stopped
         mem_limit: 128M
         cpus: 0.25
