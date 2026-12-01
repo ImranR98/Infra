@@ -593,7 +593,7 @@ services:
     # PixelNtfy - Tracking Pixels
     pixelntfy:
         container_name: pixelntfy
-        image: ghcr.io/imranr98/pixel-ntfy:latest@sha256:6c4328c50b7ac241844d5c20433625bb969087400a56b54461612302cf8e02e4
+        image: ghcr.io/imranr98/pixel-ntfy:latest@sha256:b99e1a2ab9e7d5ad3d22c4b3d99488701755b3ffc60c104c93b1b7ef6f5f3415
         restart: unless-stopped
         mem_limit: 128M
         cpus: 0.25
@@ -619,7 +619,7 @@ services:
     # ISBN Lookup
     isbn-lookup:
         container_name: isbn-lookup
-        image: ghcr.io/imranr98/isbn-lookup:latest@sha256:1a67916fd75512ef6688583fce19c0d1f41a56d2f2b1b838cd1cdc4f1365ff54
+        image: ghcr.io/imranr98/isbn-lookup:latest@sha256:4cbbd4403252721fc3368be94facbf9f6e8c4dd85444b75dc27fc5fa034c009a
         restart: unless-stopped
         mem_limit: 128M
         cpus: 0.25
@@ -666,7 +666,7 @@ services:
     # Obtainium Apps
     obtainium_apps:
         container_name: obtainium_apps
-        image: ghcr.io/imranr98/apps.obtainium.imranr.dev:latest@sha256:b0ad64c871b116e72a07ae7197ce9132a157405b921d8258b49845d96e69bba6
+        image: ghcr.io/imranr98/apps.obtainium.imranr.dev:latest@sha256:209f5007f413b8a63668fb4428ae6de46dee553e874f7b5cec58eacb4805bdca
         depends_on:
             - traefik
         # Fetch Plausible stats over the local edge, not Cloudflare (Bot Fight Mode
@@ -691,7 +691,7 @@ services:
     # IKOM - Kitchen order manager
     ikom:
         container_name: ikom
-        image: ghcr.io/imranr98/order-manager:latest@sha256:facb21ee49655791fbbf1cab020de00df7a1ffe436d8e8e72948ed6eaddd86cd
+        image: ghcr.io/imranr98/order-manager:latest@sha256:5f3ccb752920488ca360116459eafab0831e94396ef64005b1c25de1f15e03f6
         depends_on:
             - traefik
         labels:
@@ -746,7 +746,7 @@ services:
     # Our Times - long-term countdown timers (Authelia headers carry the identity)
     our-times:
         container_name: our-times
-        image: ghcr.io/imranr98/our-times:latest@sha256:c86768c66f92125f19ec28f13eb30bcfec3d8004f170bb8eac6b69b4ba04f6e2
+        image: ghcr.io/imranr98/our-times:latest@sha256:e636bd03da6a8842c0f52b9ca5d69a8037d4055a1f02dcbe82f4a10fcb128504
         user: "$MY_UID:$MY_UID"
         depends_on:
             - traefik
@@ -798,7 +798,7 @@ services:
     # remain valid; all three routers share the single sale-site service.
     sale-site:
         container_name: sale-site
-        image: ghcr.io/imranr98/moving-sale-2027:latest@sha256:dcc61ec70fa7b9a753ab355a3143e9c7f59aa0853169039f05764112c1fbc8b1
+        image: ghcr.io/imranr98/moving-sale-2027:latest@sha256:49d5929e2346093c5ba98d29e1160be6bcde1697cd79605a702a016c2a7aab63
         depends_on:
             - traefik
         labels:
@@ -891,7 +891,7 @@ services:
 
     # Logtfy - Log Monitoring and ntfy Alerting
     logtfy:
-        image: ghcr.io/imranr98/logtfy:latest@sha256:0b80ed90d4120e275e9d27656b829c95972c80c53fa347579f5f52eabcb02f58
+        image: ghcr.io/imranr98/logtfy:latest@sha256:cf7f6c626b8ec1ded8d87280e80a072abd59b98d29f3f95a7e4b4f146b147917
         container_name: logtfy
         hostname: $TARGET
         restart: unless-stopped
@@ -1067,7 +1067,7 @@ services:
     d4ta-agent:
         profiles:
             - d4ta-agent
-        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:c79d48b08056c6183c202dffbe761f8acfb1da8b913c3d6a2f88200a5ce5f46f
+        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:529e2b16936ca225043dae222d11e16e00fd116d5c848dcb39522e88bf8171a9
         container_name: d4ta-agent
         restart: unless-stopped
         network_mode: host

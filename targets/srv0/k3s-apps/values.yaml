@@ -48,15 +48,15 @@ d4ta:
     home:
       repository: ghcr.io/imranr98/d4ta-home
       tag: latest
-      digest: "sha256:3016aad43924c7e4a21d1ec59a2b1a3341f8e671e4d413108f38ebcf459a649e"
+      digest: "sha256:bc0fff9ac3e03fe53022b9506ba79cde28d5029d1b069001ba290b156fef4b55"
     dscpln:
       repository: ghcr.io/imranr98/d4ta-dscpln
       tag: latest
-      digest: "sha256:47b124323e6301909242084c08e65a488222d38f0a27dc241b7100ef60b6de5c"
+      digest: "sha256:81cb8cdcfd44421c9e1edf663a22f41ebb91b944a3b18348110e9aa9d1cadae7"
     watxt:
       repository: ghcr.io/imranr98/d4ta-watxt
       tag: latest
-      digest: "sha256:71f64e4cd6fafcfbbb9282ec9ed9d0ad3301acb4b4e161ac3ee4013c8497cd7d"
+      digest: "sha256:72fbd0cbf4b9768bfcf1ef3522646dae3325ea85e4f084df6bbaac15426ea8dd"
     flow:
       repository: ghcr.io/imranr98/d4ta-flow
       tag: latest
@@ -64,7 +64,7 @@ d4ta:
     tags:
       repository: ghcr.io/imranr98/d4ta-tags
       tag: latest
-      digest: "sha256:f82e9678167493110cf6f1378fd1d42f97d38756dc941f4c38fbef40c41d1939"
+      digest: "sha256:eff28e3be6cdf8231153c3d3adb2e1717feb99c16026c853936f542862db465a"
   resources:
     home:
       tier: small
