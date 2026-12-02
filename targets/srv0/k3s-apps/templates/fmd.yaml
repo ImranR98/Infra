@@ -24,7 +24,7 @@ spec:
           level: s0
       containers:
         - name: fmd
-          image: registry.gitlab.com/fmd-foss/fmd-server:0.17.1@sha256:c2591217d10da52836f65666719da51be72ffaaff9342634986b0b7e0e7568d0
+          image: registry.gitlab.com/fmd-foss/fmd-server:0.17.1@sha256:d1b058980c8fffaf0a49479c6c2d4efa0a4cdc60392fb37734b2a4fb71dd7ce2
           securityContext:
             runAsUser: {{ .Values.MY_UID }}
             runAsGroup: {{ .Values.MY_UID }}
