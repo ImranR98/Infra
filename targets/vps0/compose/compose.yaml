@@ -408,7 +408,7 @@ services:
 
     # Traefik logrotate - caps the host-mounted access log (CrowdSec's acquisition source)
     traefik-logrotate:
-        image: vitess/logrotate:v24.0.5@sha256:d84f40a9ff55b3af3400991d394c5bf390896abfc896e1b2f50f0532947552bb
+        image: vitess/logrotate:v24.0.6@sha256:b484b5292f04b48d543b5bdbafeea100529533dd8729535cc60b5df66c2b0e9d
         container_name: traefik-logrotate
         restart: unless-stopped
         mem_limit: 64M
