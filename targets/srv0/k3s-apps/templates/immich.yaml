@@ -279,7 +279,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: postgresql
-          image: ghcr.io/immich-app/postgres:18-vectorchord1.1.1-pgvector0.8.5@sha256:4c3a3696605d5e436ca35b703c4918c46fedf8ddd3597c5610ba91c1ee3b0dd1
+          image: ghcr.io/immich-app/postgres:18-vectorchord1.5.0-pgvector0.8.7@sha256:4df0a91b3f7a220f214434a9578ef69c8c9ebb7ec6f596400a6e93447d805b15
           securityContext:
             allowPrivilegeEscalation: false
           readinessProbe:
