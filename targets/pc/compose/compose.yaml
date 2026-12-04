@@ -146,11 +146,6 @@ services:
             # below so the two structures do not mix.
             - "--models-dir"
             - "/models"
-            # Model-specific defaults from the repo (Qwen4 engram + MTP).
-            # Router CLI args still win over these, and cache models keep
-            # their generated presets unless a section name matches.
-            - "--models-preset"
-            - "/etc/llama-models.ini"
             # Auto-size each model's context to the device memory. Keep
             # ~8 GiB free on the device: that matches the 54G container cap
             # (the host needs the rest), so --fit backs off before the
@@ -212,9 +207,6 @@ services:
         volumes:
             # Shared AI root; model files and the UI download cache live here.
             - /home/$MY_USERNAME/ai/llama:/models
-            # Model presets are versioned with the infra repo. Read-only:
-            # the router only reads them, while downloads stay in /models.
-            - ./llama-models.ini:/etc/llama-models.ini:ro
         ports:
             # Loopback-only on the host. The container port stays 8080.
             - "127.0.0.1:18080:8080"
