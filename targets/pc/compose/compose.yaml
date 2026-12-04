@@ -104,7 +104,7 @@ services:
     # (MY_UID) and umask 002 keeps new files group-writable, so the mounted
     # tree stays editable on the host. Renovate digest-pins server-intel.
     llama-sycl:
-        image: ghcr.io/ggml-org/llama.cpp:server-intel@sha256:9fd5fa95a6672b7f24a20591828385a8bfc4bf360456ca0bb69ea2ea063d65ba
+        image: ghcr.io/ggml-org/llama.cpp:server-intel@sha256:4dd930eb23bad863dc167519cdaef1b452d5afc4fefbfefedbcc2fa89ca7ad77
         container_name: llama-sycl
         restart: unless-stopped
         # One model is resident at a time (--models-max 1). 54G leaves ~8 GiB
@@ -146,13 +146,19 @@ services:
             # below so the two structures do not mix.
             - "--models-dir"
             - "/models"
-            # Auto-size each model's context to the device memory. Without a
-            # preset, this also keeps downloaded cache models in one place
-            # instead of listing preset entries whose files may be gone.
+            # Model-specific defaults from the repo (Qwen4 engram + MTP).
+            # Router CLI args still win over these, and cache models keep
+            # their generated presets unless a section name matches.
+            - "--models-preset"
+            - "/etc/llama-models.ini"
+            # Auto-size each model's context to the device memory. Keep
+            # ~8 GiB free on the device: that matches the 54G container cap
+            # (the host needs the rest), so --fit backs off before the
+            # cgroup OOM-kills the model instead of relying on swap.
             - "--fit"
             - "on"
             - "--fit-target"
-            - "2048"
+            - "8192"
             - "--fit-ctx"
             - "32768"
             # Less KV memory and faster attention as context grows. Q8
@@ -166,6 +172,16 @@ services:
             # Keep the multimodal projector on the CPU; the iGPU is the
             # bottleneck for larger models.
             - "--no-mmproj-offload"
+            # Qwen4's 20B engram is an ~11.5 GB lookup table in the second
+            # GGUF shard. mmap + lazy row reads keep it out of the resident
+            # set; pin it to the CPU so the GPU keeps the LM weights. These
+            # are no-ops for models without per-layer embeddings.
+            - "--load-mode"
+            - "mmap"
+            - "--lazy-mode"
+            - "on"
+            - "--override-tensor"
+            - "per_layer_token_embd=CPU"
             - "--jinja"
             # Logical prompt batch and physical micro-batch. 1024 ubatch
             # usually improves prompt processing on the iGPU; drop to 512 if
@@ -196,6 +212,9 @@ services:
         volumes:
             # Shared AI root; model files and the UI download cache live here.
             - /home/$MY_USERNAME/ai/llama:/models
+            # Model presets are versioned with the infra repo. Read-only:
+            # the router only reads them, while downloads stay in /models.
+            - ./llama-models.ini:/etc/llama-models.ini:ro
         ports:
             # Loopback-only on the host. The container port stays 8080.
             - "127.0.0.1:18080:8080"
