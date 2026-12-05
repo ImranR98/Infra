@@ -65,6 +65,10 @@ spec:
               {{- include "infra.resources" (dict "tier" "3xlarge" "device" "vaapi") | nindent 14 }}
               env:
                 HWACCEL_VAAPI_ENABLED: "true"
+                # Some external-library JPEGs are truncated at the tail but
+                # still decodable leniently. Without this, vips rejects the
+                # thumbnail, so ML never gets a preview for those assets.
+                IMMICH_PROCESS_INVALID_IMAGES: "true"
       persistence:
         external:
           # Reuse the existing Main/Media local PV; the claim pins the server
