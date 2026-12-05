@@ -134,6 +134,13 @@ ntfy bridge. Grafana's old file-provisioned rules remain in its migrated databas
 unified alerting is disabled so they cannot double-send. See
 [Observability](observability.md#alerting).
 
+## Cert rotation stays least-privilege
+
+CrowdSec certificate rotation uses the `crowdsec-cert-roll` CronJob, whose Role can
+read only the five cert Secrets and patch only the four CrowdSec workloads. A
+namespace-wide Reloader was evaluated and rejected: its controller must list/watch all
+Secrets in `base`, which would expose Authelia, Grafana, Renovate and ntfy secrets.
+
 ## Upstream charts before custom templates
 
 Official upstream project charts and maintained `bjw-s/app-template` are preferred

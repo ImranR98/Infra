@@ -26,6 +26,10 @@ Targets, request paths, and design goals: `docs/architecture.md`.
   `k3s_live_state/`.
 - **Keep secrets out of git** — `config/`, `compose.private.yaml`, and
   `targets/*/compose/.env` are ignored. See `docs/configuration.md`.
+- **Never put secret values in HelmChart `valuesContent`** — HelmChart CRs are
+  readable as ordinary resources. Create a Secret in the outer chart and use
+  `valueFrom.secretKeyRef`; app-template `secrets` values are for non-sensitive
+  chart data only.
 - **New components need NetworkPolicies and `infra.resources` tiers** — raw
   `memory:`/`cpu:` keys are rejected by `validate.sh`. Native app workloads also keep
   the security baseline (no token automount unless the API is used,

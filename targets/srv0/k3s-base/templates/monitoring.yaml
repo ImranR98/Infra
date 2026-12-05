@@ -352,14 +352,20 @@ spec:
           url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v3.1.0/dashboards/k8s-system-coredns.json
       kubernetes-logs:
         loki-kubernetes-logs:
-          url: https://grafana.com/api/dashboards/15141/revisions/latest/download
+          # renovate: depName="Loki Kubernetes Logs"
+          gnetId: 15141
+          revision: 1
+          datasource: Loki
       falco:
         # The Grafana.com overview JSON reuses a fixed internal ID that an old
         # provisioned dashboard still owns. The existing overview dashboard
         # remains in Grafana as an unmanaged legacy panel set; the maintained
         # drill-down dashboard below is the replacement.
         falco-drilldown:
-          url: https://grafana.com/api/dashboards/24355/revisions/latest/download
+          # renovate: depName="Falco - Drill Down Dashboard"
+          gnetId: 24355
+          revision: 1
+          datasource: Prometheus
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -544,6 +550,12 @@ spec:
   createNamespace: false
   version: 31.0.2
   valuesContent: |-
+    rbac:
+      create: false
+    serviceAccounts:
+      server:
+        create: false
+        name: default
     alertmanager:
       enabled: false
     kube-state-metrics:

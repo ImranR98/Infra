@@ -21,7 +21,9 @@ spec:
     persistence:
       enabled: false
     configmapReload:
-      enabled: true
+      # The chart adds a config checksum annotation when the sidecar is
+      # disabled, so config changes roll Alertmanager without an extra image.
+      enabled: false
     config:
       enabled: true
       global:

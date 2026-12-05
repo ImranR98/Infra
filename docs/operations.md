@@ -103,6 +103,24 @@ kubectl get --raw /readyz
 kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -20
 ```
 
+Check the alerting path after a base deploy:
+
+```bash
+kubectl -n base exec deploy/prometheus -c prometheus-server -- \
+  promtool check config /etc/config/prometheus.yml
+kubectl -n base exec deploy/prometheus -c prometheus-server -- \
+  promtool check rules /etc/config/alerting_rules.yml
+kubectl -n base exec alertmanager-0 -c alertmanager -- \
+  amtool check-config /etc/alertmanager/alertmanager.yml
+```
+
+Active alerts:
+
+```bash
+kubectl -n base exec alertmanager-0 -c alertmanager -- \
+  amtool alert --alertmanager.url=http://localhost:9093
+```
+
 ## Egress proxy
 
 `base/egress-proxy` is the explicit HTTP(S) forward proxy. Check it with:
@@ -204,7 +222,12 @@ replicates selected data between `srv0`, `pc`, and `bigpc`.
   consuming app, deleting/recreating the PV/PVC, and re-deploying; data lives on the
   host paths. Test subdirectory mounts from the CSI node pod before switching.
 - **Certificates**: `edge-tls` is re-issued on the next
-  `srv0-base` deploy after `PUBLIC_HOSTS`/`PRIVATE_HOSTS` changes.
+  `srv0-base` deploy after `PUBLIC_HOSTS`/`PRIVATE_HOSTS` changes. The CrowdSec
+  cert-roll CronJob handles its own leaf/CA rotation; its Role is intentionally
+  limited to the five cert Secrets and four CrowdSec workloads.
+- **Alerting**: edit `targets/srv0/k3s-base/files/alerting/rules.yaml`, deploy
+  `srv0-base`, then run the `promtool`/`amtool` checks above. Alertmanager and the
+  ntfy bridge are in `base`; there is no Grafana alerting to update.
 - **Docker cleanup**: keep `targets/vps0/docker-prune` installed on vps0; pinned
   digests leave old images behind.
 

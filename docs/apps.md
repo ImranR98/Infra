@@ -104,7 +104,11 @@ Frigate recordings and other replaceable bulk media are deliberately not labelle
 
 1. Prefer an official upstream chart or `bjw-s/app-template` for a simple app; add a
    Deployment/StatefulSet template only for a workload that cannot be expressed
-   through those. Or add a Compose service in the target's `compose.yaml`.
+   through those. Use `targets/srv0/k3s-apps/templates/arr-apps.yaml` and
+   `simple-apps.yaml` as the contract examples. Keep credentials in a raw Secret in
+   the outer chart and reference them with `valueFrom.secretKeyRef`; never put
+   secret values in HelmChart `valuesContent`. Or add a Compose service in the
+   target's `compose.yaml`.
 2. Pick resources from the tier ladder and request hardware via
    `infra.local/*` if needed.
 3. Add ingress and edge exposure per

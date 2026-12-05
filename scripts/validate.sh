@@ -31,7 +31,7 @@ usage() {
     echo "    and placeholder values"
     echo "  - helm lint + helm template of each k3s chart (targets/<target>/k3s-base,"
     echo "    k3s-apps), rejecting '<no value>' renders"
-    echo "  - every HelmChart repo is in the approved project-maintained allowlist"
+    echo "  - every HelmChart repo is in the approved chart allowlist"
     echo "  - local Traefik plugin copies under files/ match their plugins/ sources"
     echo "  - Gateway certificateRefs resolve to the shared edge Certificate and"
     echo "    cross-namespace refs are covered by a"
@@ -796,7 +796,6 @@ check_chart_repos() {
         "https://grafana.github.io/helm-charts"
         "https://grafana-community.github.io/helm-charts"
         "https://prometheus-community.github.io/helm-charts"
-        "https://stakater.github.io/stakater-charts"
         "https://bjw-s-labs.github.io/helm-charts"
         "https://kubernetes-sigs.github.io/headlamp"
         "oci://ghcr.io/immich-app/immich-charts/immich"
@@ -840,7 +839,7 @@ check_chart_repos() {
     done
 
     # Chart.yaml dependencies are not template files; check their repositories
-    # against the same project-maintained allowlist.
+    # against the same approved chart allowlist.
     local chart_file chart_repo
     for chart_file in "$target_dir"/k3s-*/Chart.yaml; do
         [ -f "$chart_file" ] || continue

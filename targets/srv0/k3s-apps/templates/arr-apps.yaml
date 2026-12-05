@@ -46,7 +46,34 @@ spec:
     requests:
       storage: 5Gi
   storageClassName: local-apps
-{{- define "arr.app" -}}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: radarr-secret
+  namespace: apps
+type: Opaque
+stringData:
+  RADARR__AUTH__APIKEY: {{ .Values.RADARR_API_KEY | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: sonarr-secret
+  namespace: apps
+type: Opaque
+stringData:
+  SONARR__AUTH__APIKEY: {{ .Values.SONARR_API_KEY | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: prowlarr-secret
+  namespace: apps
+type: Opaque
+stringData:
+  PROWLARR__AUTH__APIKEY: {{ .Values.PROWLARR_API_KEY | quote }}
+{{ define "arr.app" }}
 global:
   nameOverride: {{ .name }}
   fullnameOverride: {{ .name }}
@@ -61,6 +88,10 @@ controllers:
       labels:
         app: {{ .name }}
         egress-proxy: "true"
+      {{- with .podAnnotations }}
+      annotations:
+{{ toYaml . | indent 8 }}
+      {{- end }}
       securityContext:
         seLinuxOptions:
           level: s0
@@ -78,7 +109,7 @@ controllers:
           {{ .apiKeyEnv }}:
             valueFrom:
               secretKeyRef:
-                name: {{ .name }}
+                name: {{ .secretName }}
                 key: {{ .apiKeyEnv }}
         envFrom:
           - configMapRef:
@@ -118,10 +149,6 @@ persistence:
     globalMounts:
       - path: /data
 {{- end }}
-secrets:
-  api:
-    stringData:
-      {{ .apiKeyEnv }}: {{ .apiKey | quote }}
 route:
   main:
     kind: HTTPRoute
@@ -169,7 +196,7 @@ networkpolicies:
 {{ toYaml .ingress | indent 12 }}
           ports:
             - port: {{ .port }}
-{{- end -}}
+{{- end }}
 ---
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
@@ -189,7 +216,8 @@ spec:
         "root" .Values
         "image" (dict "repository" "lscr.io/linuxserver/radarr" "tag" "latest@sha256:77dff080a4596fc5d13ed3af0753aa34747d7b600b8d7b831b6f5bb9e1cbeb9b")
         "apiKeyEnv" "RADARR__AUTH__APIKEY"
-        "apiKey" .Values.RADARR_API_KEY
+        "secretName" "radarr-secret"
+        "podAnnotations" (dict "checksum/radarr-secret" (.Values.RADARR_API_KEY | sha256sum))
         "proxyConfigMap" "egress-proxy-env"
         "port" 7878
         "host" (printf "radarr.%s" .Values.SERVICES_DOMAIN)
@@ -218,7 +246,8 @@ spec:
         "root" .Values
         "image" (dict "repository" "lscr.io/linuxserver/sonarr" "tag" "latest@sha256:5c943771636f8f13b833efc0eae81b9373737435a262503a29157842c052ed0b")
         "apiKeyEnv" "SONARR__AUTH__APIKEY"
-        "apiKey" .Values.SONARR_API_KEY
+        "secretName" "sonarr-secret"
+        "podAnnotations" (dict "checksum/sonarr-secret" (.Values.SONARR_API_KEY | sha256sum))
         "proxyConfigMap" "egress-proxy-env"
         "port" 8989
         "host" (printf "sonarr.%s" .Values.SERVICES_DOMAIN)
@@ -247,7 +276,8 @@ spec:
         "root" .Values
         "image" (dict "repository" "lscr.io/linuxserver/prowlarr" "tag" "latest@sha256:2806c9b763810589c42157730d547c293639e55c7610e9f5069314854639ec48")
         "apiKeyEnv" "PROWLARR__AUTH__APIKEY"
-        "apiKey" .Values.PROWLARR_API_KEY
+        "secretName" "prowlarr-secret"
+        "podAnnotations" (dict "checksum/prowlarr-secret" (.Values.PROWLARR_API_KEY | sha256sum))
         "proxyConfigMap" "egress-proxy-broad-env"
         "port" 9696
         "host" (printf "prowlarr.%s" .Values.SERVICES_DOMAIN)
