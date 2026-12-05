@@ -36,10 +36,11 @@ bash scripts/validate.sh srv0
 
 helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespace \
   -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml \
-  --dependency-update
+  --dependency-update --timeout 15m
 
 helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespace \
-  -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml --dependency-update
+  -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml \
+  --dependency-update --timeout 15m
 ```
 
 Apply `base` before `apps`; delete in reverse order. Both releases build their chart
@@ -131,6 +132,12 @@ Add a missing strict-app domain to the matching ACL in
 `targets/srv0/k3s-base/templates/egress-proxy.yaml`, deploy `srv0-base`, and
 retest. The `egress-proxy-broad-env` ConfigMap points at `:3129`; native apps use
 `infra.proxyEnvFromBroad`, chart apps use `infra.proxyEnvBroad`.
+
+The `nextcloud-oidc-seed` post-upgrade hook waits for Nextcloud, installs/enables
+`user_oidc`, and writes Nextcloud's PHP `proxy`/`proxyexclude` settings because its
+HTTP client ignores `HTTP_PROXY`. It also defaults the login page to Authelia;
+`/login?direct=1` is the local break-glass path. The strict allowlist already covers
+`.nextcloud.com`, the GitHub release downloads, and `.home.imranr.dev`.
 
 Linkwarden is unlabelled on purpose: its monolith archiver uses an internal SSRF
 proxy with a direct connection, while Playwright/safeFetch still use `PROXY` on

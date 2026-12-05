@@ -1,3 +1,13 @@
+{{- if .Values.AUTHELIA_USERS_DATABASE }}
+{{- $users := (fromYaml .Values.AUTHELIA_USERS_DATABASE).users | default dict }}
+{{- if not (hasKey $users .Values.NEXTCLOUD_ADMIN_USER) }}
+{{- fail (printf "NEXTCLOUD_ADMIN_USER=%q must match an Authelia username: OIDC maps preferred_username to the Nextcloud UID. Add the user to AUTHELIA_USERS_DATABASE or change NEXTCLOUD_ADMIN_USER." .Values.NEXTCLOUD_ADMIN_USER) }}
+{{- end }}
+{{- $admin := index $users .Values.NEXTCLOUD_ADMIN_USER }}
+{{- if $admin.disabled }}
+{{- fail (printf "NEXTCLOUD_ADMIN_USER=%q is disabled in AUTHELIA_USERS_DATABASE; OIDC login would fail." .Values.NEXTCLOUD_ADMIN_USER) }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -47,9 +57,10 @@ spec:
             group: traefik.io
             kind: Middleware
             name: crowdsec-bouncer
-        # No forwardauth-authelia: Nextcloud is fully bypassed in Authelia's
-        # access control, and apps like Floccus send Authorization headers
-        # that Authelia's regulation counts as failed 1FA attempts.
+        # No forwardauth-authelia: Nextcloud has its own Authelia OIDC login
+        # (user_oidc). Forward auth would double-prompt and apps like Floccus
+        # send Authorization headers that Authelia's regulation counts as
+        # failed 1FA attempts.
       backendRefs:
         - name: nextcloud
           namespace: apps

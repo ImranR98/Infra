@@ -22,7 +22,7 @@ spec:
       # passwords, encryption key) are read at startup; a Secret-only change
       # doesn't touch the HelmChart CR, so hash the inputs into the pod.
       annotations:
-        checksum/authelia-secrets: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.AUTHELIA_USERS_DATABASE .Values.AUTHELIA_DB_PASSWORD .Values.AUTHELIA_REDIS_PASSWORD .Values.AUTHELIA_JWKS_KEY .Values.AUTHELIA_IMMICH_CLIENT_SECRET_HASHED .Values.AUTHELIA_OPENWEBUI_CLIENT_SECRET_HASHED .Values.AUTHELIA_HEADLAMP_CLIENT_SECRET_HASHED .Values.AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHED .Values.AUTHELIA_GRAFANA_CLIENT_SECRET_HASHED .Values.AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHED .Values.AUTHELIA_OIDC_HMAC_SECRET .Values.AUTHELIA_DB_ENCRYPTION_KEY .Values.AUTHELIA_ACCESS_CONTROL_RULES | sha256sum }}
+        checksum/authelia-secrets: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.AUTHELIA_USERS_DATABASE .Values.AUTHELIA_DB_PASSWORD .Values.AUTHELIA_REDIS_PASSWORD .Values.AUTHELIA_JWKS_KEY .Values.AUTHELIA_IMMICH_CLIENT_SECRET_HASHED .Values.AUTHELIA_OPENWEBUI_CLIENT_SECRET_HASHED .Values.AUTHELIA_HEADLAMP_CLIENT_SECRET_HASHED .Values.AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHED .Values.AUTHELIA_GRAFANA_CLIENT_SECRET_HASHED .Values.AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHED .Values.AUTHELIA_NEXTCLOUD_CLIENT_SECRET_HASHED .Values.AUTHELIA_OIDC_HMAC_SECRET .Values.AUTHELIA_DB_ENCRYPTION_KEY .Values.AUTHELIA_ACCESS_CONTROL_RULES | sha256sum }}
       securityContext:
         container:
           runAsUser: {{ .Values.MY_UID }}
@@ -255,6 +255,31 @@ spec:
             userinfo_signed_response_alg: 'none'
             # FileBrowser's Go OIDC client auto-detects (basic first).
             token_endpoint_auth_method: 'client_secret_basic'
+          - client_id: 'nextcloud'
+            client_name: 'Nextcloud'
+            client_secret:
+               path: '/secrets/oidc/oidc.nextcloud.client-secret'
+            public: false
+            authorization_policy: 'two_factor'
+            require_pkce: true
+            pkce_challenge_method: 'S256'
+            redirect_uris:
+              - 'https://nextcloud.{{ .Values.SERVICES_DOMAIN }}/apps/user_oidc/code'
+              - 'https://nextcloud.{{ .Values.SERVICES_DOMAIN }}/index.php/apps/user_oidc/code'
+            scopes:
+              - 'openid'
+              - 'profile'
+              - 'email'
+              - 'groups'
+            response_types:
+              - 'code'
+            grant_types:
+              - 'authorization_code'
+            access_token_signed_response_alg: 'none'
+            userinfo_signed_response_alg: 'none'
+            # user_oidc defaults to the discovery-advertised method, but set
+            # this explicitly to match the Nextcloud app config.
+            token_endpoint_auth_method: 'client_secret_post'
       log:
         # Deliberate: logtfy parses the Authelia log for login notifications.
         level: debug
@@ -609,6 +634,7 @@ stringData:
   oidc.linkwarden.client-secret: "{{ .Values.AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHED }}"
   oidc.grafana.client-secret: "{{ .Values.AUTHELIA_GRAFANA_CLIENT_SECRET_HASHED }}"
   oidc.filebrowser.client-secret: "{{ .Values.AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHED }}"
+  oidc.nextcloud.client-secret: "{{ .Values.AUTHELIA_NEXTCLOUD_CLIENT_SECRET_HASHED }}"
 ---
 apiVersion: v1
 kind: Secret

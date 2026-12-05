@@ -134,6 +134,7 @@ AUTHELIA_OPENWEBUI_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/aut
 AUTHELIA_HEADLAMP_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
 AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
 AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHABLE: "change_me" # also FileBrowser's OIDC client secret; hash it with: authelia crypto hash generate pbkdf2 --variant sha512 --password '<value>'
+AUTHELIA_NEXTCLOUD_CLIENT_SECRET_HASHABLE: "change_me" # docker run --rm authelia/authelia:4.39.28 authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
 # The precomputed hashes of the *_HASHABLE values above (k3s-chart-only; the
 # chart mounts these into Authelia's OIDC client definitions).
 AUTHELIA_IMMICH_CLIENT_SECRET_HASHED: "change_me"
@@ -141,6 +142,7 @@ AUTHELIA_OPENWEBUI_CLIENT_SECRET_HASHED: "change_me"
 AUTHELIA_HEADLAMP_CLIENT_SECRET_HASHED: "change_me"
 AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHED: "change_me"
 AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHED: "change_me" # hash of the filebrowser plaintext above
+AUTHELIA_NEXTCLOUD_CLIENT_SECRET_HASHED: "change_me" # hash of the nextcloud plaintext above
 
 # ====== App group mapping ======
 # Open WebUI maps these Authelia groups to its allowed/admin roles.
@@ -355,7 +357,11 @@ SONARR_API_KEY: "change_me" # openssl rand -hex 16
 PROWLARR_API_KEY: "change_me" # openssl rand -hex 16
 
 # ====== Nextcloud ======
+# Must match an Authelia username. OIDC maps preferred_username to the
+# Nextcloud UID, so this account is the one that receives admin rights.
 NEXTCLOUD_ADMIN_USER: "admin"
+# The login page defaults to Authelia. This local password remains a
+# break-glass fallback at /login?direct=1.
 NEXTCLOUD_ADMIN_PASSWORD: "change_me" # openssl rand -hex 16
 NEXTCLOUD_DB_PASSWORD: "change_me" # openssl rand -hex 16
 

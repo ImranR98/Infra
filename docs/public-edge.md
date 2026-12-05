@@ -65,6 +65,10 @@ listener and carry `private-access`.
   Authelia forward-auth filter; they rely on their own auth. Home Assistant is
   LAN/VPN-only; `BOOTSTRAP_PRIVATE_APPS` keeps the other five LAN/VPN-only during
   first boot.
+- **Nextcloud OIDC** — Nextcloud is an Authelia OIDC client, not a forward-auth
+  route. The chart seeds `user_oidc` and defaults the login page to Authelia; the
+  local admin fallback is `/login?direct=1`. `NEXTCLOUD_ADMIN_USER` must match an
+  Authelia username because `preferred_username` becomes the Nextcloud UID.
 - **CrowdSec** runs on `vps0` and `srv0`; the srv0 chart includes the LAPI, agent,
   AppSec, and a cert-roll CronJob. Its CA (`crowdsec-pki.yaml`) is a long-lived
   trust anchor so only the 90-day leaves rotate. Do not add personal group names

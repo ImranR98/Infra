@@ -1,0 +1,76 @@
+---
+# Plaintext OIDC client secret. The seed Job mounts this Secret and writes it
+# to a short-lived 0600 file inside the Nextcloud pod; it is never placed in
+# the Nextcloud Deployment environment or the Job command line.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nextcloud-oidc-client-secret
+  namespace: apps
+type: Opaque
+stringData:
+  client-secret: "{{ .Values.AUTHELIA_NEXTCLOUD_CLIENT_SECRET_HASHABLE }}"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nextcloud-oidc-seed
+  namespace: apps
+data:
+  seed.sh: |
+{{ .Files.Get "files/nextcloud-oidc-seed.sh" | indent 4 }}
+  remote.sh: |
+{{ .Files.Get "files/nextcloud-oidc-remote.sh" | indent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nextcloud-oidc-seed
+  namespace: apps
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    helm.sh/hook-weight: "20"
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 480
+  template:
+    metadata:
+      labels:
+        app: nextcloud-oidc-seed
+    spec:
+      serviceAccountName: helm-hooks
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seed
+          image: bitnami/kubectl:latest@sha256:2e3118eead7cc4090a4a682f39b6532e8788955b3560e24694255d5bf6760e07
+          command: ["sh", "/scripts/seed.sh"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: SERVICES_DOMAIN
+              value: "{{ .Values.SERVICES_DOMAIN }}"
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: oidc-secret
+              mountPath: /secrets/nextcloud-oidc
+              readOnly: true
+          {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
+      volumes:
+        - name: scripts
+          configMap:
+            name: nextcloud-oidc-seed
+            defaultMode: 0444
+        - name: oidc-secret
+          secret:
+            secretName: nextcloud-oidc-client-secret
+            defaultMode: 0444

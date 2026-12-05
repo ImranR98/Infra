@@ -22,6 +22,21 @@ Home Assistant (`ha`) is LAN/VPN-only. The other five user-facing apps (Immich,
 Jellyfin, Linkwarden, Navidrome, Opodsync) are public and deliberately rely on their
 own auth. `BOOTSTRAP_PRIVATE_APPS` keeps those five LAN/VPN-only during first boot.
 
+### Nextcloud OIDC
+
+Nextcloud has no forward-auth either, but uses Authelia as its OIDC provider through
+`user_oidc`. Its login page defaults to Authelia; the local admin password remains a
+break-glass fallback at `/login?direct=1`. The `nextcloud-oidc-seed` Helm hook
+installs/enables `user_oidc`, sets Nextcloud's PHP proxy, and upserts the provider on
+every deploy, so there are no UI or `occ` setup steps.
+
+`NEXTCLOUD_ADMIN_USER` must match an Authelia username: the provider maps
+`preferred_username` to the Nextcloud UID, and the OIDC login attaches to that existing
+local admin account (files, shares, calendars and app passwords stay intact). Other
+Authelia users are auto-provisioned as normal Nextcloud users on first login. Authelia
+groups are **not** synced to Nextcloud; additional Nextcloud admins must be promoted in
+Nextcloud.
+
 ### D4TA (multi-module suite)
 
 D4TA is the current multi-module suite: one host, one config checkout.

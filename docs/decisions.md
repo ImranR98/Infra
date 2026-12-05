@@ -36,6 +36,15 @@ the Main tree. See [Platform: storage](platform.md#storage).
 These apps have their own auth and deliberately have no forward-auth filter. Home
 Assistant is also LAN/VPN-only. See [Apps: user-facing apps](apps.md#user-facing-apps).
 
+## Nextcloud OIDC username is the account key
+
+Nextcloud uses `user_oidc` with `mapping-uid=preferred_username` and `unique-uid=0`,
+so the Authelia username is the Nextcloud UID. `NEXTCLOUD_ADMIN_USER` must match an
+Authelia username; the chart fails otherwise. The OIDC identity attaches to the
+existing local admin account, preserving files, shares, calendars and app passwords.
+Other Authelia users are auto-provisioned as normal Nextcloud users. Authelia groups
+are not synced to Nextcloud; additional Nextcloud admins are promoted in Nextcloud.
+
 ## Home Assistant is private-only
 
 Home Assistant has host devices (`NET_ADMIN`/`NET_RAW`, ConBee/BT) and all-LAN
