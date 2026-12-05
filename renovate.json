@@ -168,8 +168,29 @@
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Grafana.com dashboards pinned by gnetId/revision in the Grafana chart values",
+      "managerFilePatterns": [
+        "/targets\\/srv0\\/k3s-base\\/templates\\/monitoring\\.yaml$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate:\\s*depName=\"(?<depName>[^\"]+)\"\\n\\s*gnetId:\\s*(?<packageName>\\d+)\\n\\s*revision:\\s*(?<currentValue>\\d+)"
+      ],
+      "datasourceTemplate": "custom.grafana-dashboards",
+      "versioningTemplate": "regex:^(?<major>\\d+)$"
     }
   ],
+  "customDatasources": {
+    "grafana-dashboards": {
+      "defaultRegistryUrlTemplate": "https://grafana.com/api/dashboards/{{packageName}}",
+      "format": "json",
+      "transformTemplates": [
+        "{\"releases\":[{\"version\": $string(revision)}]}"
+      ]
+    }
+  },
   "packageRules": [
     {
       "description": "One PR for all docker digest pins and refreshes (the noisy batch); version bumps stay separate",

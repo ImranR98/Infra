@@ -1,28 +1,48 @@
 ---
 # Generic device plugin (squat/generic-device-plugin): registers host devices
-# with kubelet so pods can request them as extended resources. The init
-# container generates the config from sysfs and /dev on every node:
+# with kubelet so pods can request them as extended resources. The host
+# hardware is fixed (see docs/platform.md#hardware), so the config is static:
+# a hardware change is a one-line value change, not a runtime discovery script.
 #
-#   infra.local/vaapi     -> one render node, preferring a discrete GPU
-#   infra.local/intel-gpu -> i915/xe render node (OpenVINO)
+#   infra.local/vaapi     -> the VAAPI render node
 #   infra.local/amd-igpu  -> AMD integrated GPU (kfd + DRM nodes, ROCm)
-#   infra.local/amd-dgpu  -> AMD discrete GPU (kfd + DRM nodes, ROCm)
-#   infra.local/conbee    -> ConBee II, discovered by /dev/serial/by-id
+#   infra.local/conbee    -> ConBee II, normalized to /dev/ttyACM0
 #
-# The generator normalizes host device names to card0/renderD128/ttyACM0, so
-# app manifests never depend on enumeration order. Hardware is therefore a
-# capability, not a node-label proxy. The plugin runs unprivileged: spc_t
-# covers SELinux for the host /dev (read-only) and the kubelet device-plugin
-# socket dir, and no capabilities are needed. A config change rolls the
-# DaemonSet via the checksum annotation below.
+# Host names are normalized to stable in-container paths (card0/renderD128/
+# ttyACM0), so app manifests never depend on enumeration order.
+{{- define "generic-device-plugin.config" -}}
+device:
+  - name: amd-igpu
+    groups:
+      - count: 32
+        paths:
+          - path: /dev/kfd
+            mountPath: /dev/kfd
+          - path: /dev/dri/card1
+            mountPath: /dev/dri/card0
+          - path: /dev/dri/renderD128
+            mountPath: /dev/dri/renderD128
+  - name: vaapi
+    groups:
+      - count: 32
+        paths:
+          - path: /dev/dri/renderD128
+            mountPath: /dev/dri/renderD128
+  - name: conbee
+    groups:
+      - count: 32
+        paths:
+          - path: /dev/serial/by-id/usb-dresden_elektronik_ingenieurtechnik_GmbH_ConBee_II_DE2285507-if00
+            mountPath: /dev/ttyACM0
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: generic-device-plugin
   namespace: base
 data:
-  init.sh: |
-    {{- .Files.Get "files/generic-device-plugin-init.sh" | nindent 4 }}
+  config.yaml: |
+{{ include "generic-device-plugin.config" . | indent 4 }}
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -38,9 +58,7 @@ spec:
       labels:
         app: generic-device-plugin
       annotations:
-        # Roll the DaemonSet when the generator changes (the plugin reads the
-        # generated config only at startup).
-        checksum/config: {{ .Files.Get "files/generic-device-plugin-init.sh" | sha256sum }}
+        checksum/config: {{ include "generic-device-plugin.config" . | sha256sum }}
     spec:
       # Run on every node so each node registers its own hardware resources.
       tolerations:
@@ -48,38 +66,6 @@ spec:
       securityContext:
         seLinuxOptions:
           type: spc_t
-      initContainers:
-        # Generate the per-node config from /sys and /dev.
-        - name: config
-          image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
-          command:
-            - /bin/sh
-            - /etc/generic-device-plugin-src/init.sh
-          securityContext:
-            runAsUser: 0
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: [ALL]
-            seccompProfile:
-              type: RuntimeDefault
-          # /dev is the host device tree (read-only); the default
-          # /dev/termination-log cannot be created. Use the writable config
-          # emptyDir instead.
-          terminationMessagePath: /etc/generic-device-plugin/termination-log
-          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
-          volumeMounts:
-            - name: config-src
-              mountPath: /etc/generic-device-plugin-src
-              readOnly: true
-            - name: config
-              mountPath: /etc/generic-device-plugin
-            - name: sys
-              mountPath: /sys
-              readOnly: true
-            - name: dev
-              mountPath: /dev
-              readOnly: true
       containers:
         - name: plugin
           image: squat/generic-device-plugin:0.2.0@sha256:66c8d5c270eb2b721f1064c549b9b7898152a6d2f0163380a5d37dc7636c20ff
@@ -127,13 +113,7 @@ spec:
             path: /dev
             type: Directory
         - name: config
-          emptyDir: {}
-        - name: config-src
           configMap:
             name: generic-device-plugin
-        - name: sys
-          hostPath:
-            path: /sys
-            type: Directory
         - name: tmp
           emptyDir: {}

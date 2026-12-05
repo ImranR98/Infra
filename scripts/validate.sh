@@ -31,7 +31,7 @@ usage() {
     echo "    and placeholder values"
     echo "  - helm lint + helm template of each k3s chart (targets/<target>/k3s-base,"
     echo "    k3s-apps), rejecting '<no value>' renders"
-    echo "  - every HelmChart repo is in the approved project-maintained allowlist"
+    echo "  - every HelmChart repo is in the approved chart allowlist"
     echo "  - local Traefik plugin copies under files/ match their plugins/ sources"
     echo "  - Gateway certificateRefs resolve to the shared edge Certificate and"
     echo "    cross-namespace refs are covered by a"
@@ -706,6 +706,30 @@ ensure_chart_deps() {
     fi
 }
 
+# render_app_template_crs <rendered> — render the upstream app-template
+# HelmChart CRs so the route/NP/security checks cover the charts that K3s
+# installs asynchronously. The outer chart only contains the HelmChart CR.
+render_app_template_crs() {
+    local rendered="$1"
+    local tmp name chart repo version ns values
+    tmp="$(umask 077; mktemp -d)"
+    while IFS=$'\t' read -r name chart repo version ns; do
+        [ -n "$name" ] || continue
+        values="$tmp/$name-values.yaml"
+        yq -r "select(.kind == \"HelmChart\" and .metadata.name == \"$name\") | .spec.valuesContent" \
+            <<<"$rendered" >"$values"
+        if ! helm template "$name" "$chart" --repo "$repo" --version "$version" \
+            -n "$ns" -f "$values" --skip-tests; then
+            rm -rf "$tmp"
+            return 1
+        fi
+    done < <(yq -r '
+        select(.kind == "HelmChart" and .spec.chart == "app-template") |
+        [.metadata.name, .spec.chart, .spec.repo, .spec.version, .spec.targetNamespace] | @tsv' \
+        <<<"$rendered")
+    rm -rf "$tmp"
+}
+
 check_helm() {
     local target_dir="$1"
     local config_file="$INFRA_ROOT/config/$TARGET/values.yaml"
@@ -741,6 +765,14 @@ check_helm() {
         all_out+="$out"$'\n'
     done
 
+    local nested
+    if nested=$(render_app_template_crs "$all_out"); then
+        all_out+="$nested"$'\n'
+    else
+        _err "ERROR: rendering app-template HelmChart CRs failed"
+        ok=0
+    fi
+
     check_rendered_paths "$all_out" "$config_file" || ok=0
     check_san_routes "$all_out" "$config_file" || ok=0
     check_gateway_certrefs "$all_out" || ok=0
@@ -748,10 +780,10 @@ check_helm() {
     [ "$ok" = 1 ]
 }
 
-# check_chart_repos <target_dir> — only project-maintained Helm chart repos are
-# allowed. Home Assistant is the single approved third-party exception (no
-# official Home Assistant chart exists). Apps with version-sensitive charts
-# should pin image.repository/image.tag so Renovate tracks the app image.
+# check_chart_repos <target_dir> — only approved Helm chart repos are allowed:
+# official upstream project charts and maintained bjw-s app-template. Apps with
+# version-sensitive charts pin image.repository/image.tag so Renovate tracks the
+# app image.
 check_chart_repos() {
     local target_dir="$1"
     local allowed=(
@@ -763,12 +795,15 @@ check_chart_repos() {
         "https://kubernetes-sigs.github.io/descheduler"
         "https://grafana.github.io/helm-charts"
         "https://grafana-community.github.io/helm-charts"
+        "https://prometheus-community.github.io/helm-charts"
+        "https://bjw-s-labs.github.io/helm-charts"
         "https://kubernetes-sigs.github.io/headlamp"
         "oci://ghcr.io/immich-app/immich-charts/immich"
         "oci://ghcr.io/seerr-team/seerr/seerr-chart"
         "https://helm.openwebui.com"
         "https://blog.pavelsklenar.com/home-assistant-helm-chart"
         "oci://ghcr.io/imranr98/charts"
+        "oci://ghcr.io/rancher/local-path-provisioner/charts/local-path-provisioner"
     )
     local ok=1 f repo chart
     _allowed() {
@@ -804,7 +839,7 @@ check_chart_repos() {
     done
 
     # Chart.yaml dependencies are not template files; check their repositories
-    # against the same project-maintained allowlist.
+    # against the same approved chart allowlist.
     local chart_file chart_repo
     for chart_file in "$target_dir"/k3s-*/Chart.yaml; do
         [ -f "$chart_file" ] || continue
