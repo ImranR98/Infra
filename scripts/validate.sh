@@ -796,6 +796,7 @@ check_chart_repos() {
         "https://grafana.github.io/helm-charts"
         "https://grafana-community.github.io/helm-charts"
         "https://prometheus-community.github.io/helm-charts"
+        "https://stakater.github.io/stakater-charts"
         "https://bjw-s-labs.github.io/helm-charts"
         "https://kubernetes-sigs.github.io/headlamp"
         "oci://ghcr.io/immich-app/immich-charts/immich"

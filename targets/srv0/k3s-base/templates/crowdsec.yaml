@@ -31,6 +31,10 @@ spec:
 
     appsec:
       enabled: true
+      deployAnnotations:
+        reloader.stakater.com/auto: "true"
+      podAnnotations:
+        reloader.stakater.com/auto: "true"
       {{- include "infra.resources" (dict "tier" "small" "cpuLimit" "500m") | nindent 6 }}
       acquisitions:
         - source: appsec
@@ -61,9 +65,12 @@ spec:
       # Node sensor: run on every Linux node.
       tolerations:
         - operator: Exists
+      daemonsetAnnotations:
+        reloader.stakater.com/auto: "true"
       # Whitelists and the notification config are volume-mounted from a
       # Secret; the pods only read them at startup (no SIGHUP is sent).
       podAnnotations:
+        reloader.stakater.com/auto: "true"
         checksum/lapi-configs: {{ printf "%s|%s|%s" .Values.TARGET .Values.NTFY_WRITE_ONLY_ACCOUNT_TOKEN .Values.SERVICES_DOMAIN | sha256sum }}
       {{- include "infra.resources" (dict "tier" "small" "cpuLimit" "500m") | nindent 6 }}
       podSecurityContext:
@@ -113,7 +120,10 @@ spec:
 
     lapi:
       replicas: 1
+      deployAnnotations:
+        reloader.stakater.com/auto: "true"
       podAnnotations:
+        reloader.stakater.com/auto: "true"
         checksum/lapi-configs: {{ printf "%s|%s|%s" .Values.TARGET .Values.NTFY_WRITE_ONLY_ACCOUNT_TOKEN .Values.SERVICES_DOMAIN | sha256sum }}
         checksum/crowdsec-secrets: {{ printf "%s|%s|%s" .Values.CROWDSEC_BOUNCER_KEY .Values.CROWDSEC_LAPI_SECRET .Values.CROWDSEC_WEBUI_LAPI_PASSWORD | sha256sum }}
       {{- include "infra.resources" (dict "tier" "medium" "cpuLimit" "500m") | nindent 6 }}

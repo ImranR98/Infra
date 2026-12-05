@@ -1,0 +1,391 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opodsync-pvc
+  namespace: apps
+  labels:
+    auto-backup: "true"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fmd-pvc
+  namespace: apps
+  labels:
+    auto-backup: "true"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fmd-stats-pvc
+  namespace: apps
+  labels:
+    auto-backup: "true"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: fmd-secret
+  namespace: apps
+type: Opaque
+stringData:
+  FMD_REGISTRATIONTOKEN: {{ .Values.FMD_REGISTRATIONTOKEN | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: fmd-stats-secret
+  namespace: apps
+type: Opaque
+stringData:
+  ADMIN_TOKEN: {{ .Values.FMD_STATS_ADMIN_TOKEN | quote }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: freshrss-data-pvc
+  namespace: apps
+  labels:
+    auto-backup: "true"
+  annotations:
+    backup.infra/exclude: "cache favicons"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: freshrss-extensions-pvc
+  namespace: apps
+  labels:
+    auto-backup: "true"
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: nfs-apps
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: freshrss-user-credentials
+  namespace: apps
+type: Opaque
+stringData:
+  password: {{ .Values.FRESHRSS_PASSWORD | quote }}
+{{ define "simple.app" }}
+global:
+  nameOverride: {{ .name }}
+  fullnameOverride: {{ .name }}
+  createDefaultServiceAccount: false
+controllers:
+  main:
+    type: deployment
+    replicas: 1
+    strategy: Recreate
+    pod:
+      automountServiceAccountToken: false
+      {{- with .nodeSelector }}
+      nodeSelector:
+{{ toYaml . | indent 8 }}
+      {{- end }}
+      labels:
+        app: {{ .name }}
+        egress-proxy: "true"
+      {{- if .podSecurityContext }}
+      securityContext:
+{{ toYaml .podSecurityContext | indent 8 }}
+      {{- end }}
+    containers:
+      main:
+        image:
+          repository: {{ .image.repository }}
+          tag: {{ .image.tag }}
+        {{- with .env }}
+        env:
+{{ toYaml . | indent 10 }}
+        {{- end }}
+        {{- with .envFrom }}
+        envFrom:
+{{ toYaml . | indent 10 }}
+        {{- end }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+            {{- with .capabilities }}
+            add:
+{{ toYaml . | indent 14 }}
+            {{- end }}
+          {{- with .runAsUser }}
+          runAsUser: {{ . }}
+          runAsGroup: {{ . }}
+          runAsNonRoot: true
+          {{- end }}
+        ports:
+          - containerPort: {{ .port }}
+            name: http
+        {{- if .probes }}
+        probes:
+{{ toYaml .probes | indent 10 }}
+        {{- end }}
+        resources:
+{{ toYaml .resources | indent 10 }}
+service:
+  main:
+    controller: main
+    ports:
+      http:
+        port: {{ .port }}
+        targetPort: {{ .port }}
+{{- with .persistence }}
+persistence:
+{{- range . }}
+  {{ .name }}:
+    type: persistentVolumeClaim
+    existingClaim: {{ .claim }}
+    globalMounts:
+      - path: {{ .mount }}
+{{- end }}
+{{- end }}
+{{- if .host }}
+route:
+  main:
+    kind: HTTPRoute
+    namespaceOverride: base
+    parentRefs:
+      - name: srv0
+        sectionName: websecure
+      {{- if .exposeProxy }}
+      - name: srv0
+        sectionName: websecure-proxy
+      {{- end }}
+    hostnames:
+      - {{ .host }}
+    rules:
+      - matches:
+          - path:
+              type: PathPrefix
+              value: /
+        filters:
+          - type: ExtensionRef
+            extensionRef:
+              group: traefik.io
+              kind: Middleware
+              name: geoblock
+          - type: ExtensionRef
+            extensionRef:
+              group: traefik.io
+              kind: Middleware
+              name: crowdsec-bouncer
+          {{- if .authelia }}
+          - type: ExtensionRef
+            extensionRef:
+              group: traefik.io
+              kind: Middleware
+              name: forwardauth-authelia
+          {{- end }}
+        backendRefs:
+          - identifier: main
+            port: http
+    referenceGrant:
+      enabled: false
+{{- end }}
+{{- with .ingress }}
+networkpolicies:
+  main:
+    controller: main
+    policyTypes: [Ingress]
+    rules:
+      ingress:
+        - from:
+{{ toYaml . | indent 12 }}
+          ports:
+            - port: {{ $.port }}
+{{- end }}
+{{- end }}
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: flaresolverr
+  namespace: apps
+spec:
+  chart: app-template
+  repo: https://bjw-s-labs.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: apps
+  createNamespace: false
+  version: 5.3.0
+  valuesContent: |-
+    {{- include "simple.app" (dict
+        "name" "flaresolverr"
+        "image" (dict "repository" "ghcr.io/flaresolverr/flaresolverr" "tag" "v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767")
+        "port" 8191
+        "env" (dict "TZ" .Values.TZ)
+        "envFrom" (list (dict "configMapRef" (dict "name" "egress-proxy-broad-env")))
+        "capabilities" (list)
+        "runAsUser" 1000
+        "podSecurityContext" (dict "seccompProfile" (dict "type" "RuntimeDefault"))
+        "probes" (dict "readiness" (dict "enabled" true "type" "TCP" "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
+        "resources" (include "infra.resources" (dict "tier" "large") | fromYaml).resources
+        "ingress" (list (dict "podSelector" (dict "matchLabels" (dict "app" "prowlarr"))))) | nindent 6 }}
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: opodsync
+  namespace: apps
+spec:
+  chart: app-template
+  repo: https://bjw-s-labs.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: apps
+  createNamespace: false
+  version: 5.3.0
+  valuesContent: |-
+    {{- include "simple.app" (dict
+        "name" "opodsync"
+        "image" (dict "repository" "ganeshlab/opodsync" "tag" "0.6.0.1-amd64@sha256:cfff2f4811222840efd14975c5a475030065558b7c93f38c7454862ecc2bc0ec")
+        "port" 8080
+        "host" (printf "opodsync.%s" .Values.SERVICES_DOMAIN)
+        "authelia" false
+        "exposeProxy" (ne .Values.BOOTSTRAP_PRIVATE_APPS "true")
+        "envFrom" (list (dict "configMapRef" (dict "name" "egress-proxy-broad-env")))
+        "capabilities" (list)
+        "runAsUser" .Values.MY_UID
+        "podSecurityContext" (dict "seLinuxOptions" (dict "level" "s0") "seccompProfile" (dict "type" "RuntimeDefault"))
+        "nodeSelector" (dict "kubernetes.io/arch" "amd64")
+        "persistence" (list (dict "name" "data" "claim" "opodsync-pvc" "mount" "/var/www/server/data"))
+        "probes" (dict "readiness" (dict "enabled" true "type" "TCP" "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
+        "resources" (include "infra.resources" (dict "tier" "tiny") | fromYaml).resources) | nindent 6 }}
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: fmd
+  namespace: apps
+spec:
+  chart: app-template
+  repo: https://bjw-s-labs.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: apps
+  createNamespace: false
+  version: 5.3.0
+  valuesContent: |-
+    {{- include "simple.app" (dict
+        "name" "fmd"
+        "image" (dict "repository" "registry.gitlab.com/fmd-foss/fmd-server" "tag" "0.17.1@sha256:d1b058980c8fffaf0a49479c6c2d4efa0a4cdc60392fb37734b2a4fb71dd7ce2")
+        "port" 8080
+        "host" (printf "fmd.%s" .Values.SERVICES_DOMAIN)
+        "authelia" false
+        "exposeProxy" true
+        "env" (dict "FMD_REGISTRATIONTOKEN" (dict "valueFrom" (dict "secretKeyRef" (dict "name" "fmd-secret" "key" "FMD_REGISTRATIONTOKEN"))))
+        "envFrom" (list (dict "configMapRef" (dict "name" "egress-proxy-env")))
+        "capabilities" (list)
+        "runAsUser" .Values.MY_UID
+        "podSecurityContext" (dict "fsGroup" .Values.MY_UID "seLinuxOptions" (dict "level" "s0") "seccompProfile" (dict "type" "RuntimeDefault"))
+        "persistence" (list (dict "name" "data" "claim" "fmd-pvc" "mount" "/var/lib/fmd-server/db/"))
+        "probes" (dict "readiness" (dict "enabled" true "type" "TCP" "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
+        "resources" (include "infra.resources" (dict "tier" "tiny") | fromYaml).resources) | nindent 6 }}
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: fmd-stats
+  namespace: apps
+spec:
+  chart: app-template
+  repo: https://bjw-s-labs.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: apps
+  createNamespace: false
+  version: 5.3.0
+  valuesContent: |-
+    {{- include "simple.app" (dict
+        "name" "fmd-stats"
+        "image" (dict "repository" "ghcr.io/imranr98/fmd-stats" "tag" "latest@sha256:a22b456758db5aa05dcfc54a366052160178faa4f47fd1befc2650a9ec25a9e5")
+        "port" 3000
+        "host" (printf "fmdstats.%s" .Values.SERVICES_DOMAIN)
+        "authelia" true
+        "exposeProxy" true
+        "env" (dict
+            "NODE_USE_ENV_PROXY" "1"
+            "DATA_DIR" "/data"
+            "PORT" "3000"
+            "FMD_BASE_URL" (printf "https://fmd.%s" .Values.SERVICES_DOMAIN)
+            "SYNC_INTERVAL_MINUTES" "15"
+            "VAPID_SUBJECT" (printf "https://fmdstats.%s" .Values.SERVICES_DOMAIN)
+            "LOG_LEVEL" "info"
+            "ADMIN_TOKEN" (dict "valueFrom" (dict "secretKeyRef" (dict "name" "fmd-stats-secret" "key" "ADMIN_TOKEN"))))
+        "envFrom" (list (dict "configMapRef" (dict "name" "egress-proxy-env")))
+        "capabilities" (list)
+        "runAsUser" .Values.MY_UID
+        "podSecurityContext" (dict "fsGroup" .Values.MY_UID "seLinuxOptions" (dict "level" "s0") "seccompProfile" (dict "type" "RuntimeDefault"))
+        "persistence" (list (dict "name" "data" "claim" "fmd-stats-pvc" "mount" "/data"))
+        "probes" (dict
+            "liveness" (dict "enabled" true "type" "HTTP" "path" "/healthz" "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3))
+            "readiness" (dict "enabled" true "type" "HTTP" "path" "/readyz" "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
+        "resources" (include "infra.resources" (dict "tier" "medium") | fromYaml).resources) | nindent 6 }}
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: freshrss
+  namespace: apps
+spec:
+  chart: app-template
+  repo: https://bjw-s-labs.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: apps
+  createNamespace: false
+  version: 5.3.0
+  valuesContent: |-
+    {{- include "simple.app" (dict
+        "name" "freshrss"
+        "image" (dict "repository" "freshrss/freshrss" "tag" "1.31.0@sha256:31b0acfcb8e11600aa6ce697ff8d9d7ea620c85d766e5e764f487b433d20d066")
+        "port" 80
+        "host" (printf "rss.%s" .Values.SERVICES_DOMAIN)
+        "authelia" false
+        "exposeProxy" true
+        "env" (list
+            (dict "name" "TZ" "value" .Values.TZ)
+            (dict "name" "CRON_MIN" "value" "2,32")
+            (dict "name" "FRESHRSS_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" "freshrss-user-credentials" "key" "password")))
+            (dict "name" "FRESHRSS_ENV" "value" "production")
+            (dict "name" "TRUSTED_PROXIES" "value" "10.42.0.0/16, 10.43.0.0/16")
+            (dict "name" "FRESHRSS_INSTALL" "value" (printf "--api-enabled\n--base-url https://rss.%s\n--default-user admin\n--language en" .Values.SERVICES_DOMAIN))
+            (dict "name" "FRESHRSS_USER" "value" (printf "--api-password $FRESHRSS_PASSWORD\n--email %s\n--language en\n--password $FRESHRSS_PASSWORD\n--user admin" .Values.DOMAIN_OWNER_EMAIL)))
+        "envFrom" (list (dict "configMapRef" (dict "name" "egress-proxy-broad-env")))
+        "capabilities" (list "CHOWN" "DAC_OVERRIDE" "FOWNER" "SETGID" "SETUID" "NET_BIND_SERVICE")
+        "podSecurityContext" (dict "fsGroup" 33 "seLinuxOptions" (dict "level" "s0") "seccompProfile" (dict "type" "RuntimeDefault"))
+        "persistence" (list
+            (dict "name" "data" "claim" "freshrss-data-pvc" "mount" "/var/www/FreshRSS/data")
+            (dict "name" "extensions" "claim" "freshrss-extensions-pvc" "mount" "/var/www/FreshRSS/extensions"))
+        "probes" (dict "readiness" (dict "enabled" true "type" "TCP" "spec" (dict "initialDelaySeconds" 10 "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
+        "resources" (include "infra.resources" (dict "tier" "small") | fromYaml).resources) | nindent 6 }}

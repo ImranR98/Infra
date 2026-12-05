@@ -1,15 +1,3 @@
-{{- define "prometheus.config" -}}
-global:
-  scrape_interval: 60s
-scrape_configs: []
-rule_files:
-  - /etc/prometheus/rules/*.yaml
-alerting:
-  alertmanagers:
-    - static_configs:
-        - targets:
-            - alertmanager.base.svc.cluster.local:9093
-{{- end -}}
 ---
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
@@ -526,18 +514,9 @@ spec:
       rules:
         enabled: false
 ---
-# Prometheus is the metrics store: Alloy remote-writes the scraped samples
-# (the empty scrape config is intentional). The PVC uses the same NFS storage
-# class as the rest of the app data; metric history starts fresh.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: prometheus-config
-  namespace: base
-data:
-  prometheus.yml: |
-{{ include "prometheus.config" . | indent 4 }}
----
+# Prometheus is the metrics store: Alloy remote-writes the scraped samples.
+# The upstream chart keeps the existing 200Gi NFS PVC and mounts the rule file
+# from the chart, so there is no custom Deployment/Service to maintain.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -551,84 +530,100 @@ spec:
       storage: 200Gi
   storageClassName: nfs-apps
 ---
-apiVersion: apps/v1
-kind: Deployment
+{{- $promResources := include "infra.resources" (dict "tier" "xlarge" "cpuLimit" "1") | fromYaml }}
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
 metadata:
   name: prometheus
   namespace: base
-  labels:
-    app: prometheus
 spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: prometheus
-  template:
-    metadata:
-      labels:
+  chart: prometheus
+  repo: https://prometheus-community.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: base
+  createNamespace: false
+  version: 31.0.2
+  valuesContent: |-
+    alertmanager:
+      enabled: false
+    kube-state-metrics:
+      enabled: false
+    prometheus-node-exporter:
+      enabled: false
+    prometheus-pushgateway:
+      enabled: false
+    networkPolicy:
+      enabled: false
+    # Alloy is the only scraper; disable the chart's built-in discovery jobs
+    # so Prometheus needs no Kubernetes API credentials.
+    scrapeConfigs:
+      prometheus:
+        enabled: false
+      kubernetes-api-servers:
+        enabled: false
+      kubernetes-nodes:
+        enabled: false
+      kubernetes-nodes-cadvisor:
+        enabled: false
+      kubernetes-service-endpoints:
+        enabled: false
+      kubernetes-service-endpoints-slow:
+        enabled: false
+      prometheus-pushgateway:
+        enabled: false
+      kubernetes-services:
+        enabled: false
+      kubernetes-pods:
+        enabled: false
+      kubernetes-pods-slow:
+        enabled: false
+    configmapReload:
+      prometheus:
+        image:
+          repository: quay.io/prometheus-operator/prometheus-config-reloader
+          tag: v0.95.2
+          digest: sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304
+    server:
+      fullnameOverride: prometheus
+      podLabels:
         app: prometheus
-      annotations:
-        checksum/config: {{ printf "%s%s" (include "prometheus.config" .) (.Files.Get "files/alerting/rules.yaml") | sha256sum }}
-    spec:
+      automountServiceAccountToken: false
+      image:
+        repository: docker.io/prom/prometheus
+        tag: v3.16.0
+        digest: sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+      persistentVolume:
+        existingClaim: prometheus-data-pvc
+        mountPath: /data
+      retention: 180d
+      extraFlags:
+        - web.enable-lifecycle
+        - web.enable-remote-write-receiver
+      service:
+        servicePort: 9090
+      resources:
+{{ toYaml $promResources.resources | indent 10 }}
       securityContext:
+        runAsUser: 65534
+        runAsNonRoot: true
+        runAsGroup: 65534
         fsGroup: 65534
-        # NFS volumes are shared across pods; pod-level s0 keeps the files
-        # readable without MCS relabeling.
+        seccompProfile:
+          type: RuntimeDefault
         seLinuxOptions:
           level: s0
-      containers:
-        - name: prometheus
-          image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
-          args:
-            - --config.file=/etc/prometheus/prometheus.yml
-            - --storage.tsdb.path=/data
-            - --storage.tsdb.retention.time=180d
-            - --web.enable-remote-write-receiver
-          ports:
-            - name: http
-              containerPort: 9090
-          volumeMounts:
-            - name: config
-              mountPath: /etc/prometheus/prometheus.yml
-              subPath: prometheus.yml
-              readOnly: true
-            - name: rules
-              mountPath: /etc/prometheus/rules
-              readOnly: true
-            - name: data
-              mountPath: /data
-          {{- include "infra.resources" (dict "tier" "xlarge" "cpuLimit" "1") | nindent 10 }}
-          readinessProbe:
-            httpGet:
-              path: /-/ready
-              port: http
-            initialDelaySeconds: 10
-            periodSeconds: 10
-      volumes:
-        - name: config
-          configMap:
-            name: prometheus-config
-        - name: rules
-          configMap:
-            name: prometheus-rules
-        - name: data
-          persistentVolumeClaim:
-            claimName: prometheus-data-pvc
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: prometheus
-  namespace: base
-spec:
-  selector:
-    app: prometheus
-  ports:
-    - name: http
-      port: 9090
-      targetPort: http
+      containerSecurityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+        readOnlyRootFilesystem: true
+      alertmanagers:
+        - static_configs:
+            - targets:
+                - alertmanager.base.svc.cluster.local:9093
+    serverFiles:
+      alerting_rules.yml:
+{{ .Files.Get "files/alerting/rules.yaml" | fromYaml | toYaml | indent 8 }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

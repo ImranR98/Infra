@@ -1,15 +1,4 @@
 ---
-# Prometheus rule file. The Prometheus Deployment mounts this ConfigMap at
-# /etc/prometheus/rules; Alertmanager routes firing alerts to the ntfy bridge.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: prometheus-rules
-  namespace: base
-data:
-  rules.yaml: |-
-{{ .Files.Get "files/alerting/rules.yaml" | indent 4 }}
----
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
