@@ -223,7 +223,7 @@ services:
     # (files/public-exposure/forwards.conf). Host effects are lifecycle-bound:
     # stopping the container removes the interface, DNAT and firewall rules.
     public-exposure-server-wg:
-        image: lscr.io/linuxserver/wireguard:latest@sha256:30fcd4e2d5793935e3e3d913e3e874ecee27bc2bf01b2cb824a5cb01e02a1043
+        image: lscr.io/linuxserver/wireguard:latest@sha256:46c207bbe7dfaec357eba677f9a636df0f0619a692323a88ba077f803328235c
         container_name: public-exposure-server-wg
         restart: always
         network_mode: host
@@ -246,7 +246,7 @@ services:
 
     # Prints one line per preboot-client handshake so logtfy can alert on it.
     public-exposure-watch:
-        image: lscr.io/linuxserver/wireguard:latest@sha256:30fcd4e2d5793935e3e3d913e3e874ecee27bc2bf01b2cb824a5cb01e02a1043
+        image: lscr.io/linuxserver/wireguard:latest@sha256:46c207bbe7dfaec357eba677f9a636df0f0619a692323a88ba077f803328235c
         container_name: public-exposure-watch
         restart: unless-stopped
         network_mode: host
@@ -593,7 +593,7 @@ services:
     # PixelNtfy - Tracking Pixels
     pixelntfy:
         container_name: pixelntfy
-        image: ghcr.io/imranr98/pixel-ntfy:latest@sha256:b99e1a2ab9e7d5ad3d22c4b3d99488701755b3ffc60c104c93b1b7ef6f5f3415
+        image: ghcr.io/imranr98/pixel-ntfy:latest@sha256:e5f9162c6651c4d5eb2a259593b366bb72640f8412fc8bbc94fd6a9538d55d2e
         restart: unless-stopped
         mem_limit: 128M
         cpus: 0.25
@@ -666,7 +666,7 @@ services:
     # Obtainium Apps
     obtainium_apps:
         container_name: obtainium_apps
-        image: ghcr.io/imranr98/apps.obtainium.imranr.dev:latest@sha256:209f5007f413b8a63668fb4428ae6de46dee553e874f7b5cec58eacb4805bdca
+        image: ghcr.io/imranr98/apps.obtainium.imranr.dev:latest@sha256:1f660ab4beb7c77ef653408f666e92f3b0b891ffc61b54dd0d47983df19a4c3e
         depends_on:
             - traefik
         # Fetch Plausible stats over the local edge, not Cloudflare (Bot Fight Mode
@@ -691,7 +691,7 @@ services:
     # IKOM - Kitchen order manager
     ikom:
         container_name: ikom
-        image: ghcr.io/imranr98/order-manager:latest@sha256:5f3ccb752920488ca360116459eafab0831e94396ef64005b1c25de1f15e03f6
+        image: ghcr.io/imranr98/order-manager:latest@sha256:16f2f53a1c6732d19eee74707405dace0a28f6405ae0a7064b77531db0e99d20
         depends_on:
             - traefik
         labels:
@@ -1067,7 +1067,7 @@ services:
     d4ta-agent:
         profiles:
             - d4ta-agent
-        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:795d564d71d26a7ee1a145272faed0a242d61994bc3633646c7de2f0dc2f5189
+        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:4e8a15c2fc449eef9f673e5bed61663de302430f79f4e9b88a5f088a458077ce
         container_name: d4ta-agent
         restart: unless-stopped
         network_mode: host
