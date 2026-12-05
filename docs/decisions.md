@@ -127,6 +127,26 @@ production reasons. See [Tunnels](tunnels.md).
 ComfyUI is committed but commented out and not deployed. See
 [Apps: optional ComfyUI](apps.md#optional-comfyui-on-pc).
 
+## Alerting is Prometheus-native
+
+Prometheus evaluates the rules; Alertmanager routes them through a small upstream
+ntfy bridge. Grafana's old file-provisioned rules remain in its migrated database but
+unified alerting is disabled so they cannot double-send. See
+[Observability](observability.md#alerting).
+
+## Upstream charts before custom templates
+
+Official upstream project charts and maintained `bjw-s/app-template` are preferred
+over hand-written Deployments. Two replacements stay custom because the upstream
+alternative is worse:
+
+- the system-upgrade controller keeps its least-privilege RBAC; Rancher's chart binds
+  it to `cluster-admin`;
+- the NFS server keeps its tiny Alpine image; the popular containerized alternative
+  has not been updated since 2020.
+
+See [Platform: Helm](platform.md#helm).
+
 ## Backups are label-driven
 
 The backup set follows PVC labels rather than disk layout. See

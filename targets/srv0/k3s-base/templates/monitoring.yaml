@@ -2,27 +2,13 @@
 global:
   scrape_interval: 60s
 scrape_configs: []
-{{- end -}}
-{{- define "grafana.alerting.contactpoints" -}}
-apiVersion: 1
-contactPoints:
-  - orgId: 1
-    name: ntfy
-    receivers:
-      - uid: ntfy
-        type: webhook
-        settings:
-          # The URL is templated, so dynamic ntfy presentation rides as query
-          # params (Extra Headers are static): title = alertname, priority by
-          # state/severity, markdown body from the "ntfy.body" template.
-          # Title encoding order matters: % first, then spaces (otherwise the
-          # % of %20 gets re-escaped).
-          url: '{{ `http://ntfy.base.svc.cluster.local:3000/` }}{{ .Values.TARGET }}{{ `_services_grafana?markdown=yes&title={{ reReplaceAll " " "%20" (reReplaceAll "%" "%25" .CommonLabels.alertname) }}&priority={{ if eq .Status "resolved" }}low{{ else if eq .CommonLabels.severity "critical" }}urgent{{ else if eq .CommonLabels.severity "warning" }}high{{ else }}default{{ end }}` }}'
-          httpMethod: POST
-          authorization_scheme: Bearer
-          authorization_credentials: "{{ .Values.NTFY_WRITE_ONLY_ACCOUNT_TOKEN }}"
-          payload:
-            template: '{{ `{{ template "ntfy.body" . }}` }}'
+rule_files:
+  - /etc/prometheus/rules/*.yaml
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - alertmanager.base.svc.cluster.local:9093
 {{- end -}}
 ---
 apiVersion: helm.cattle.io/v1
@@ -258,12 +244,7 @@ spec:
       fsGroup: {{ .Values.MY_UID }}
       seLinuxOptions:
         level: s0
-    # Restart Grafana when a provisioning input changes: alerting file
-    # provisioning is loaded at startup (upstream requires a restart or the
-    # admin reload API), and env-referenced Secrets never reach a running pod.
     podAnnotations:
-      checksum/alerting-rules: {{ printf "%s%s%s" (.Files.Get "files/alerting/rules.yaml") (.Files.Get "files/alerting/policies.yaml") (.Files.Get "files/alerting/templates.yaml") | sha256sum }}
-      checksum/alerting-contact: {{ include "grafana.alerting.contactpoints" . | sha256sum }}
       checksum/grafana-admin-secret: {{ printf "admin|%s" .Values.GRAFANA_ADMIN_PASSWORD | sha256sum }}
       checksum/grafana-oidc-secret: {{ .Values.AUTHELIA_GRAFANA_CLIENT_SECRET_HASHABLE | sha256sum }}
     # Grafana creates grafana.db 0660 while its sqlstore expects 0640, warning
@@ -290,6 +271,11 @@ spec:
       storageClassName: local-apps
     {{- include "infra.resources" (dict "tier" "xlarge") | nindent 4 }}
     grafana.ini:
+      unified_alerting:
+        # Alerting moved to Prometheus rules + Alertmanager. The old Grafana
+        # rules remain in the migrated database, so disable evaluation rather
+        # than risking duplicate notifications.
+        enabled: false
       server:
         http_addr: 0.0.0.0
         root_url: https://grafana.{{ .Values.SERVICES_DOMAIN }}
@@ -333,29 +319,6 @@ spec:
             url: http://loki.base.svc.cluster.local:3100
             access: proxy
             isDefault: false
-    extraSecretMounts:
-      # ntfy contact point (holds the write-only token).
-      - name: alerting-contact
-        secretName: grafana-alerting-contact
-        mountPath: /etc/grafana/provisioning/alerting/contactpoints.yaml
-        subPath: contactpoints.yaml
-        readOnly: true
-    extraConfigmapMounts:
-      - name: alerting-rules
-        configMap: grafana-alerting-rules
-        mountPath: /etc/grafana/provisioning/alerting/rules.yaml
-        subPath: rules.yaml
-        readOnly: true
-      - name: alerting-policies
-        configMap: grafana-alerting-rules
-        mountPath: /etc/grafana/provisioning/alerting/policies.yaml
-        subPath: policies.yaml
-        readOnly: true
-      - name: alerting-templates
-        configMap: grafana-alerting-rules
-        mountPath: /etc/grafana/provisioning/alerting/templates.yaml
-        subPath: templates.yaml
-        readOnly: true
     dashboardProviders:
       dashboardproviders.yaml:
         apiVersion: 1
@@ -372,7 +335,7 @@ spec:
             orgId: 1
             folder: ""
             type: file
-            disableDeletion: true
+            disableDeletion: false
             editable: true
             options:
               path: /var/lib/grafana/dashboards/kubernetes-logs
@@ -380,7 +343,7 @@ spec:
             orgId: 1
             folder: "Falco"
             type: file
-            disableDeletion: true
+            disableDeletion: false
             editable: true
             options:
               path: /var/lib/grafana/dashboards/falco
@@ -399,29 +362,16 @@ spec:
           url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v3.1.0/dashboards/k8s-system-api-server.json
         k8s-system-coredns:
           url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v3.1.0/dashboards/k8s-system-coredns.json
-    dashboardsConfigMaps:
-      kubernetes-logs: k8s-monitoring-kubernetes-logs-dashboard
-      falco: falco-dashboards
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: k8s-monitoring-kubernetes-logs-dashboard
-  namespace: base
-data:
-  kubernetes-logs.json: |-
-{{ .Files.Get "files/dashboards/kubernetes-logs.json" | indent 4 }}
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: falco-dashboards
-  namespace: base
-data:
-  falco-overview.json: |-
-{{ .Files.Get "files/dashboards/falco-overview.json" | indent 4 }}
-  falco-health.json: |-
-{{ .Files.Get "files/dashboards/falco-health.json" | indent 4 }}
+      kubernetes-logs:
+        loki-kubernetes-logs:
+          url: https://grafana.com/api/dashboards/15141/revisions/latest/download
+      falco:
+        # The Grafana.com overview JSON reuses a fixed internal ID that an old
+        # provisioned dashboard still owns. The existing overview dashboard
+        # remains in Grafana as an unmanaged legacy panel set; the maintained
+        # drill-down dashboard below is the replacement.
+        falco-drilldown:
+          url: https://grafana.com/api/dashboards/24355/revisions/latest/download
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -620,7 +570,7 @@ spec:
       labels:
         app: prometheus
       annotations:
-        checksum/config: {{ include "prometheus.config" . | sha256sum }}
+        checksum/config: {{ printf "%s%s" (include "prometheus.config" .) (.Files.Get "files/alerting/rules.yaml") | sha256sum }}
     spec:
       securityContext:
         fsGroup: 65534
@@ -644,6 +594,9 @@ spec:
               mountPath: /etc/prometheus/prometheus.yml
               subPath: prometheus.yml
               readOnly: true
+            - name: rules
+              mountPath: /etc/prometheus/rules
+              readOnly: true
             - name: data
               mountPath: /data
           {{- include "infra.resources" (dict "tier" "xlarge" "cpuLimit" "1") | nindent 10 }}
@@ -657,6 +610,9 @@ spec:
         - name: config
           configMap:
             name: prometheus-config
+        - name: rules
+          configMap:
+            name: prometheus-rules
         - name: data
           persistentVolumeClaim:
             claimName: prometheus-data-pvc
@@ -798,30 +754,3 @@ type: Opaque
 stringData:
   admin-user: admin
   admin-password: "{{ .Values.GRAFANA_ADMIN_PASSWORD }}"
-
----
-# Grafana alerting provisioning: ntfy contact point (token → Secret) and the
-# alert rules / notification policy tree (ConfigMap, file-backed so the YAML
-# stays readable).
-apiVersion: v1
-kind: Secret
-metadata:
-  name: grafana-alerting-contact
-  namespace: base
-type: Opaque
-stringData:
-  contactpoints.yaml: |
-{{ include "grafana.alerting.contactpoints" . | indent 4 }}
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: grafana-alerting-rules
-  namespace: base
-data:
-  rules.yaml: |-
-{{ .Files.Get "files/alerting/rules.yaml" | indent 4 }}
-  policies.yaml: |-
-{{ .Files.Get "files/alerting/policies.yaml" | indent 4 }}
-  templates.yaml: |-
-{{ .Files.Get "files/alerting/templates.yaml" | indent 4 }}

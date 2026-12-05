@@ -228,4 +228,3 @@ replicates selected data between `srv0`, `pc`, and `bigpc`.
 | `repos.sh` | any machine | Repo list from `config/srv0/values.yaml` |
 | `state-restore.sh` | srv0 | List/stage/restore backups |
 | `check-images.sh` | any machine | Image pinning policy |
-| `test-device-plugin.sh` | CI | Device-plugin fixtures |

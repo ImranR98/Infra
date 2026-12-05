@@ -1,0 +1,260 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: radarr-config-pvc
+  namespace: apps
+  labels:
+    auto-backup: "true"
+  annotations:
+    backup.infra/exclude: "logs MediaCover Backups logs.db"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sonarr-config-pvc
+  namespace: apps
+  labels:
+    auto-backup: "true"
+  annotations:
+    backup.infra/exclude: "logs MediaCover Backups logs.db"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: prowlarr-config-pvc
+  namespace: apps
+  labels:
+    auto-backup: "true"
+  annotations:
+    backup.infra/exclude: "logs logs.db Backups Definitions"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps
+{{- define "arr.app" -}}
+global:
+  nameOverride: {{ .name }}
+  fullnameOverride: {{ .name }}
+  createDefaultServiceAccount: false
+controllers:
+  main:
+    type: deployment
+    replicas: 1
+    strategy: Recreate
+    pod:
+      automountServiceAccountToken: false
+      labels:
+        app: {{ .name }}
+        egress-proxy: "true"
+      securityContext:
+        seLinuxOptions:
+          level: s0
+        seccompProfile:
+          type: RuntimeDefault
+    containers:
+      main:
+        image:
+          repository: {{ .image.repository }}
+          tag: {{ .image.tag }}
+        env:
+          PUID: {{ .root.MY_UID | quote }}
+          PGID: {{ .root.MY_UID | quote }}
+          TZ: {{ .root.TZ | quote }}
+          {{ .apiKeyEnv }}:
+            valueFrom:
+              secretKeyRef:
+                name: {{ .name }}
+                key: {{ .apiKeyEnv }}
+        envFrom:
+          - configMapRef:
+              name: {{ .proxyConfigMap }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+            add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL]
+        probes:
+          readiness:
+            enabled: true
+            type: TCP
+            spec:
+              periodSeconds: 30
+              timeoutSeconds: 5
+              failureThreshold: 3
+        resources:
+{{ toYaml .resources | indent 10 }}
+service:
+  main:
+    controller: main
+    ports:
+      http:
+        port: {{ .port }}
+        targetPort: {{ .port }}
+persistence:
+  config:
+    type: persistentVolumeClaim
+    existingClaim: {{ .name }}-config-pvc
+    globalMounts:
+      - path: /config
+{{- if .data }}
+  data:
+    type: persistentVolumeClaim
+    existingClaim: arrstack-media-pvc
+    globalMounts:
+      - path: /data
+{{- end }}
+secrets:
+  api:
+    stringData:
+      {{ .apiKeyEnv }}: {{ .apiKey | quote }}
+route:
+  main:
+    kind: HTTPRoute
+    namespaceOverride: base
+    parentRefs:
+      - name: srv0
+        sectionName: websecure
+      - name: srv0
+        sectionName: websecure-proxy
+    hostnames:
+      - {{ .host }}
+    rules:
+      - matches:
+          - path:
+              type: PathPrefix
+              value: /
+        filters:
+          - type: ExtensionRef
+            extensionRef:
+              group: traefik.io
+              kind: Middleware
+              name: geoblock
+          - type: ExtensionRef
+            extensionRef:
+              group: traefik.io
+              kind: Middleware
+              name: crowdsec-bouncer
+          - type: ExtensionRef
+            extensionRef:
+              group: traefik.io
+              kind: Middleware
+              name: forwardauth-authelia
+        backendRefs:
+          - identifier: main
+            port: http
+    referenceGrant:
+      enabled: false
+networkpolicies:
+  main:
+    controller: main
+    policyTypes: [Ingress]
+    rules:
+      ingress:
+        - from:
+{{ toYaml .ingress | indent 12 }}
+          ports:
+            - port: {{ .port }}
+{{- end -}}
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: radarr
+  namespace: apps
+spec:
+  chart: app-template
+  repo: https://bjw-s-labs.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: apps
+  createNamespace: false
+  version: 5.3.0
+  valuesContent: |-
+    {{- include "arr.app" (dict
+        "name" "radarr"
+        "root" .Values
+        "image" (dict "repository" "lscr.io/linuxserver/radarr" "tag" "latest@sha256:77dff080a4596fc5d13ed3af0753aa34747d7b600b8d7b831b6f5bb9e1cbeb9b")
+        "apiKeyEnv" "RADARR__AUTH__APIKEY"
+        "apiKey" .Values.RADARR_API_KEY
+        "proxyConfigMap" "egress-proxy-env"
+        "port" 7878
+        "host" (printf "radarr.%s" .Values.SERVICES_DOMAIN)
+        "data" true
+        "resources" (include "infra.resources" (dict "tier" "large") | fromYaml).resources
+        "ingress" (list
+            (dict "podSelector" (dict "matchLabels" (dict "app" "prowlarr")))
+            (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "prowlarr")))
+            (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/instance" "seerr"))))) | nindent 6 }}
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: sonarr
+  namespace: apps
+spec:
+  chart: app-template
+  repo: https://bjw-s-labs.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: apps
+  createNamespace: false
+  version: 5.3.0
+  valuesContent: |-
+    {{- include "arr.app" (dict
+        "name" "sonarr"
+        "root" .Values
+        "image" (dict "repository" "lscr.io/linuxserver/sonarr" "tag" "latest@sha256:5c943771636f8f13b833efc0eae81b9373737435a262503a29157842c052ed0b")
+        "apiKeyEnv" "SONARR__AUTH__APIKEY"
+        "apiKey" .Values.SONARR_API_KEY
+        "proxyConfigMap" "egress-proxy-env"
+        "port" 8989
+        "host" (printf "sonarr.%s" .Values.SERVICES_DOMAIN)
+        "data" true
+        "resources" (include "infra.resources" (dict "tier" "large") | fromYaml).resources
+        "ingress" (list
+            (dict "podSelector" (dict "matchLabels" (dict "app" "prowlarr")))
+            (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "prowlarr")))
+            (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/instance" "seerr"))))) | nindent 6 }}
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: prowlarr
+  namespace: apps
+spec:
+  chart: app-template
+  repo: https://bjw-s-labs.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: apps
+  createNamespace: false
+  version: 5.3.0
+  valuesContent: |-
+    {{- include "arr.app" (dict
+        "name" "prowlarr"
+        "root" .Values
+        "image" (dict "repository" "lscr.io/linuxserver/prowlarr" "tag" "latest@sha256:2806c9b763810589c42157730d547c293639e55c7610e9f5069314854639ec48")
+        "apiKeyEnv" "PROWLARR__AUTH__APIKEY"
+        "apiKey" .Values.PROWLARR_API_KEY
+        "proxyConfigMap" "egress-proxy-broad-env"
+        "port" 9696
+        "host" (printf "prowlarr.%s" .Values.SERVICES_DOMAIN)
+        "data" false
+        "resources" (include "infra.resources" (dict "tier" "large") | fromYaml).resources
+        "ingress" (list
+            (dict "podSelector" (dict "matchLabels" (dict "app" "radarr")))
+            (dict "podSelector" (dict "matchLabels" (dict "app" "sonarr")))
+            (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "radarr")))
+            (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "sonarr"))))) | nindent 6 }}

@@ -102,8 +102,9 @@ Frigate recordings and other replaceable bulk media are deliberately not labelle
 
 ## Adding an app
 
-1. Add a Deployment/StatefulSet template in `targets/srv0/k3s-apps/templates/` or a
-   Compose service in the target's `compose.yaml`.
+1. Prefer an official upstream chart or `bjw-s/app-template` for a simple app; add a
+   Deployment/StatefulSet template only for a workload that cannot be expressed
+   through those. Or add a Compose service in the target's `compose.yaml`.
 2. Pick resources from the tier ladder and request hardware via
    `infra.local/*` if needed.
 3. Add ingress and edge exposure per

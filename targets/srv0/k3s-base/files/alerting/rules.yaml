@@ -1,1504 +1,235 @@
-apiVersion: 1
-# File-provisioned rules must only be created here. A rule created through the
-# Grafana API/UI (provenance "api") cannot be updated by file provisioning;
-# Grafana 13 then refuses to start with alerting.provenanceMismatch. Delete
-# such a rule through the API, then restart Grafana to re-create it from here.
-# Rules removed from groups[] (the old Longhorn, pvc-backup and geoip alerts).
-# Grafana's file provisioning only prunes rules listed here; the source file
-# no longer defines them.
-deleteRules:
-  - orgId: 1
-    uid: cronjob-stale-pvc-backup
-  - orgId: 1
-    uid: longhorn-volume-space
-  - orgId: 1
-    uid: longhorn-volume-fault
-  - orgId: 1
-    uid: longhorn-volume-degraded
-  - orgId: 1
-    uid: longhorn-node-storage
-  - orgId: 1
-    uid: longhorn-disk-storage
-  - orgId: 1
-    uid: longhorn-node-down
-  - orgId: 1
-    uid: geoip-unavailable
+---
 groups:
-  - orgId: 1
-    name: infra
-    folder: Falco
+  - name: infra
     interval: 1m
     rules:
-      # Only this rule pages on a Prometheus query failure. Everything else
-      # uses execErrState: Error so a datasource outage does not masquerade as
-      # an NFS/disk/Falco detection (2026-11-26 incident).
-      - uid: prometheus-unreachable
-        title: Prometheus unreachable
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: vector(1)
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [1], type: lt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: Alerting
-        execErrState: Alerting
-        for: 2m
-        annotations:
-          summary: Prometheus is not answering; monitoring is degraded and other rules are suppressed from paging.
-        labels:
-          severity: critical
-
-      - uid: io-pressure-srv0
-        title: srv0 I/O pressure (PSI)
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: rate(node_pressure_io_waiting_seconds_total{node="srv0"}[5m])
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0.2], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
+      - alert: Srv0IoPressure
+        expr: rate(node_pressure_io_waiting_seconds_total{node="srv0"}[5m]) > 0.2
         for: 10m
+        labels:
+          severity: warning
         annotations:
           summary: srv0 is waiting on I/O more than 20% of the time
+
+      - alert: Srv0RootDiskSaturated
+        expr: rate(node_disk_io_time_seconds_total{node="srv0",device="dm-0"}[5m]) > 0.8
+        for: 10m
         labels:
           severity: warning
-
-      - uid: disk-saturation-srv0
-        title: srv0 root disk saturated
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: rate(node_disk_io_time_seconds_total{node="srv0",device="dm-0"}[5m])
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0.8], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
-        for: 10m
         annotations:
           summary: srv0 root disk (dm-0) is over 80% utilized
+
+      - alert: EtcdRequestLatencyHigh
+        expr: histogram_quantile(0.99, sum by (le) (rate(etcd_request_duration_seconds_bucket[5m]))) > 5
+        for: 5m
         labels:
           severity: warning
-
-      # Disk stalls on srv0 spike etcd/API latency; lease renewals fail next and
-      # every leader-elected controller (including k3s) restarts. These two page
-      # on that leading indicator instead of waiting for the restart spike below.
-      - uid: etcd-latency-srv0
-        title: etcd request latency high
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 900, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: histogram_quantile(0.99, sum by (le) (rate(etcd_request_duration_seconds_bucket[5m])))
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [5], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
-        for: 5m
         annotations:
           summary: etcd request p99 is over 5s — lease renewals fail next, taking controllers down with them
+
+      - alert: APIServerRequestLatencyHigh
+        expr: histogram_quantile(0.99, sum by (le) (rate(apiserver_request_sli_duration_seconds_bucket[5m]))) > 5
+        for: 5m
         labels:
           severity: warning
-
-      - uid: apiserver-latency-srv0
-        title: API server request latency high
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 900, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: histogram_quantile(0.99, sum by (le) (rate(apiserver_request_sli_duration_seconds_bucket[5m])))
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [5], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
-        for: 5m
         annotations:
           summary: API server p99 is over 5s — the cluster is in an I/O stall and controllers may restart
+
+      - alert: FilesystemSpaceLow
+        expr: (node_filesystem_avail_bytes{node="srv0",mountpoint="/"} / node_filesystem_size_bytes{node="srv0",mountpoint="/"}) * 100 < 15
+        for: 15m
         labels:
           severity: warning
-
-      - uid: disk-space-low
-        title: Filesystem space low
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: (node_filesystem_avail_bytes{node="srv0",mountpoint="/"} / node_filesystem_size_bytes{node="srv0",mountpoint="/"}) * 100
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [15], type: lt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
-        for: 15m
         annotations:
           summary: srv0 filesystem is under 15% free
-        labels:
-          severity: warning
 
-      - uid: node-not-ready
-        title: Node not Ready
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: kube_node_status_condition{condition="Ready",status="true"} < 1
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
+      - alert: NodeNotReady
+        expr: kube_node_status_condition{condition="Ready",status="true"} < 1
         for: 5m
+        labels:
+          severity: critical
         annotations:
           summary: A Kubernetes node has been NotReady for 5 minutes
-        labels:
-          severity: critical
 
-      - uid: container-restarts
-        title: Container restart spike
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 1200, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: increase(kube_pod_container_status_restarts_total[15m]) > 3
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
+      - alert: ContainerRestartSpike
+        expr: increase(kube_pod_container_status_restarts_total[15m]) > 3
         for: 10m
+        labels:
+          severity: warning
         annotations:
           summary: A container restarted more than 3 times in 15 minutes
+
+      - alert: ContainerOOMKilled
+        expr: kube_pod_container_status_terminated_reason{reason="OOMKilled"} > 0
+        for: 5m
         labels:
           severity: warning
-
-      - uid: container-oomkilled
-        title: Container OOMKilled
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: kube_pod_container_status_terminated_reason{reason="OOMKilled"} > 0
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
-        for: 5m
         annotations:
           summary: A container was OOM-killed
-        labels:
-          severity: warning
 
-      - uid: pvc-lost
-        title: PVC Lost
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: kube_persistentvolumeclaim_status_phase{phase="Lost"} == 1
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
+      - alert: PVCLost
+        expr: kube_persistentvolumeclaim_status_phase{phase="Lost"} == 1
         for: 5m
+        labels:
+          severity: critical
         annotations:
           summary: A PersistentVolumeClaim is in the Lost phase
-        labels:
-          severity: critical
 
-      - uid: cronjob-stale-renovate
-        title: Renovate daily job has not succeeded in 26h
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: time() - kube_cronjob_status_last_successful_time{cronjob="renovate-daily"} > 93600
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
+      - alert: RenovateDailyJobStale
+        expr: time() - kube_cronjob_status_last_successful_time{cronjob="renovate-daily"} > 93600
         for: 10m
-        annotations:
-          summary: The Renovate daily job (apps, Infra, and digest pins) has not completed successfully in 26 hours
         labels:
           severity: warning
+        annotations:
+          summary: The Renovate daily job has not completed successfully in 26 hours
 
-      - uid: renovate-daily-job-failed
-        title: Renovate daily job failed
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: >
-                kube_job_status_failed{namespace="base",job_name=~"renovate-daily-.*"} > 0
-                and on(namespace, job_name) kube_job_status_active{namespace="base",job_name=~"renovate-daily-.*"} == 0
-                unless on(namespace, job_name) kube_job_status_completion_time{namespace="base",job_name=~"renovate-daily-.*"} > 0
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
+      - alert: RenovateDailyJobFailed
+        expr: kube_job_status_failed{namespace="base",job_name=~"renovate-daily-.*"} > 0 and on(namespace, job_name) kube_job_status_active{namespace="base",job_name=~"renovate-daily-.*"} == 0 unless on(namespace, job_name) kube_job_status_completion_time{namespace="base",job_name=~"renovate-daily-.*"} > 0
         for: 5m
-        annotations:
-          summary: The scheduled Renovate daily job failed; check the job logs and the ntfy failure digest.
         labels:
           severity: warning
+        annotations:
+          summary: The scheduled Renovate daily job failed; check the job logs and the ntfy failure digest
 
-      - uid: task-runner-metrics-missing
-        title: D4TA Jobs scheduled-task metrics are missing
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: d4ta_jobs_schedules_enabled
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [1], type: lt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: Alerting
-        execErrState: Error
+      - alert: D4TAJobMetricsMissing
+        expr: absent(d4ta_jobs_schedules_enabled)
         for: 10m
-        annotations:
-          summary: D4TA Jobs is not exposing its scheduled-task metrics; it may be down or the metrics endpoint is unreachable.
         labels:
           severity: critical
+        annotations:
+          summary: D4TA Jobs is not exposing its scheduled-task metrics
 
-      - uid: task-runner-no-tasks
-        title: D4TA Jobs loaded no tasks
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: 1 - d4ta_jobs_configured_tasks
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        # A missing series means the scrape timed out or the app restarted;
-        # task-runner-metrics-missing is the dedicated outage signal. Keep this
-        # rule for a present-but-zero task count only, so a single 10s scrape
-        # timeout does not churn the alert activity feed.
-        noDataState: OK
-        execErrState: Error
+      - alert: D4TAJobNoTasks
+        expr: absent(d4ta_jobs_configured_tasks) or d4ta_jobs_configured_tasks < 1
         for: 15m
-        annotations:
-          summary: D4TA Jobs has no configured tasks; check config.mjs and the config mount.
         labels:
           severity: critical
+        annotations:
+          summary: D4TA Jobs has no configured tasks; check config.mjs and the config mount
 
-      - uid: task-runner-deployment-down
-        title: D4TA Jobs has no available replica
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: kube_deployment_status_replicas_available{namespace="apps",deployment="d4ta-flow"}
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [1], type: lt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: Alerting
-        execErrState: Error
+      - alert: D4TAJobNoReplica
+        expr: absent(kube_deployment_status_replicas_available{namespace="apps",deployment="d4ta-flow"}) or kube_deployment_status_replicas_available{namespace="apps",deployment="d4ta-flow"} < 1
         for: 5m
-        annotations:
-          summary: D4TA Jobs has no available replica, so no scheduled backup or export will run.
         labels:
           severity: critical
-
-      - uid: task-runner-state-backups-stale
-        title: State Backups has not run for 2 days
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: time() - d4ta_jobs_task_last_run_timestamp_seconds{task="State Backups"}
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [172800], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
-        for: 15m
         annotations:
-          summary: The nightly State Backups task has not completed successfully in over 2 days.
+          summary: D4TA Jobs has no available replica, so no scheduled backup or export will run
+
+      - alert: StateBackupsStale
+        expr: absent(d4ta_jobs_task_last_run_timestamp_seconds{task="State Backups"}) or time() - d4ta_jobs_task_last_run_timestamp_seconds{task="State Backups"} > 172800
+        for: 15m
         labels:
           severity: warning
-
-      - uid: task-runner-contacts-stale
-        title: Contacts export has not run for 8 days
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: time() - d4ta_jobs_task_last_run_timestamp_seconds{task="Contacts + Calendar"}
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [691200], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
-        for: 15m
         annotations:
-          summary: The weekly Contacts + Calendar export has not completed in over 8 days.
+          summary: The nightly State Backups task has not completed successfully in over 2 days
+
+      - alert: ContactsExportStale
+        expr: absent(d4ta_jobs_task_last_run_timestamp_seconds{task="Contacts + Calendar"}) or time() - d4ta_jobs_task_last_run_timestamp_seconds{task="Contacts + Calendar"} > 691200
+        for: 15m
         labels:
           severity: warning
-
-      - uid: task-runner-ytmusic-stale
-        title: YTMusic has not run for 2 days
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: time() - d4ta_jobs_task_last_run_timestamp_seconds{task="YTMusic Downloads"}
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [172800], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
-        for: 15m
         annotations:
-          summary: The daily YTMusic Downloads task has not completed in over 2 days.
+          summary: The weekly Contacts + Calendar export has not completed in over 8 days
+
+      - alert: YTMusicStale
+        expr: absent(d4ta_jobs_task_last_run_timestamp_seconds{task="YTMusic Downloads"}) or time() - d4ta_jobs_task_last_run_timestamp_seconds{task="YTMusic Downloads"} > 172800
+        for: 15m
         labels:
           severity: warning
-
-      - uid: task-runner-wine-stale
-        title: Wine game saves have not run for 8 days
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: time() - d4ta_jobs_task_last_run_timestamp_seconds{task="Wine Game Saves"}
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [691200], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
-        for: 15m
         annotations:
-          summary: The weekly Wine Game Saves task has not completed in over 8 days.
+          summary: The daily YTMusic Downloads task has not completed in over 2 days
+
+      - alert: WineGameSavesStale
+        expr: absent(d4ta_jobs_task_last_run_timestamp_seconds{task="Wine Game Saves"}) or time() - d4ta_jobs_task_last_run_timestamp_seconds{task="Wine Game Saves"} > 691200
+        for: 15m
         labels:
           severity: warning
+        annotations:
+          summary: The weekly Wine Game Saves task has not completed in over 8 days
 
-      - uid: task-runner-scheduled-run-failed
-        title: A scheduled D4TA Jobs task failed
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: 1 - d4ta_jobs_task_last_run_ok{task=~"State Backups|Contacts.*|YTMusic.*|Wine Game Saves"}
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
+      - alert: D4TAScheduledTaskFailed
+        expr: absent(d4ta_jobs_task_last_run_ok{task=~"State Backups|Contacts.*|YTMusic.*|Wine Game Saves"}) or d4ta_jobs_task_last_run_ok{task=~"State Backups|Contacts.*|YTMusic.*|Wine Game Saves"} < 1
         for: 10m
-        annotations:
-          summary: A scheduled D4TA Jobs task reported a failed last run.
         labels:
           severity: critical
+        annotations:
+          summary: A scheduled D4TA Jobs task reported a failed last run
 
-      - uid: cert-manager-expiry
-        title: Certificate expiring soon
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: certmanager_certificate_expiration_timestamp_seconds - time()
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [1814400], type: lt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: Alerting
-        execErrState: Error
+      - alert: CertificateExpiringSoon
+        expr: certmanager_certificate_expiration_timestamp_seconds - time() < 1814400
         for: 1h
-        annotations:
-          summary: A cert-manager certificate expires in less than 21 days.
         labels:
           severity: warning
-
-      - uid: cert-manager-not-ready
-        title: Certificate not Ready
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: certmanager_certificate_ready_status{condition="False"}
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: Alerting
-        execErrState: Error
-        for: 15m
         annotations:
-          summary: A cert-manager certificate is not Ready.
+          summary: A cert-manager certificate expires in less than 21 days
+
+      - alert: CertificateNotReady
+        expr: certmanager_certificate_ready_status{condition="False"} > 0
+        for: 15m
         labels:
           severity: critical
+        annotations:
+          summary: A cert-manager certificate is not Ready
 
-      - uid: nfs-server-unavailable
-        title: NFS server unavailable
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: kube_deployment_status_replicas_available{namespace="base",deployment="nfs-server"}
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [1], type: lt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: Alerting
-        execErrState: Error
+      - alert: NFSServerUnavailable
+        expr: absent(kube_deployment_status_replicas_available{namespace="base",deployment="nfs-server"}) or kube_deployment_status_replicas_available{namespace="base",deployment="nfs-server"} < 1
         for: 2m
-        annotations:
-          summary: The NFS server has no available replicas; nfs-apps PVCs will fail.
         labels:
           severity: critical
+        annotations:
+          summary: The NFS server has no available replicas; nfs-apps PVCs will fail
 
-      # The only Falco alert enabled during the rule-tuning window: readiness
-      # is independent of which rules match. A node that is not Ready (and so
-      # has no Falco pod) is explained by the node-not-ready alert.
-      - uid: falco-daemonset-not-ready
-        title: Falco not ready
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: kube_daemonset_status_number_ready{namespace="base",daemonset="falco"} < bool on() group_left() count(kube_node_status_condition{condition="Ready",status="true"} == 1)
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
+      - alert: FalcoNotReady
+        expr: kube_daemonset_status_number_ready{namespace="base",daemonset="falco"} < bool on() group_left() count(kube_node_status_condition{condition="Ready",status="true"} == 1)
         for: 15m
-        annotations:
-          summary: Falco is not ready on a Ready node.
         labels:
           severity: critical
-
-      # A rule's Prometheus counter series is created at its first match, so
-      # increase() is 0 for that event. present_over_time's first-5m window
-      # catches the new series; recurring matches use increase.
-      - uid: falco-critical-events
-        title: Falco critical event
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: >
-                sum by (rule_name) (increase(falcosecurity_falco_rules_matches_total{priority=~"0|1|2|3"}[5m]) > 0)
-                or sum by (rule_name) (
-                  present_over_time(falcosecurity_falco_rules_matches_total{priority=~"0|1|2|3"}[5m])
-                  unless present_over_time(falcosecurity_falco_rules_matches_total{priority=~"0|1|2|3"}[5m] offset 5m)
-                )
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
-        for: 0m
         annotations:
-          summary: Falco detected a critical/error runtime event on srv0.
+          summary: Falco is not ready on a Ready node
+
+      - alert: FalcoCriticalEvent
+        expr: sum by (rule_name) (increase(falcosecurity_falco_rules_matches_total{priority=~"0|1|2|3"}[5m]) > 0) or sum by (rule_name) (present_over_time(falcosecurity_falco_rules_matches_total{priority=~"0|1|2|3"}[5m]) unless present_over_time(falcosecurity_falco_rules_matches_total{priority=~"0|1|2|3"}[5m] offset 5m))
         labels:
           severity: critical
+        annotations:
+          summary: Falco detected a critical/error runtime event on srv0
 
-      # A first warning series is only visible to present_over_time for 5m,
-      # so the 30m for requires recurring warnings (increase). One-off app
-      # warnings stay log-only and do not page.
-      - uid: falco-warning-events
-        title: Falco warning events recurring
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: >
-                sum by (rule_name) (increase(falcosecurity_falco_rules_matches_total{priority="4"}[5m]) > 0)
-                or sum by (rule_name) (
-                  present_over_time(falcosecurity_falco_rules_matches_total{priority="4"}[5m])
-                  unless present_over_time(falcosecurity_falco_rules_matches_total{priority="4"}[5m] offset 5m)
-                )
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
+      - alert: FalcoWarningEventsRecurring
+        expr: sum by (rule_name) (increase(falcosecurity_falco_rules_matches_total{priority="4"}[5m]) > 0) or sum by (rule_name) (present_over_time(falcosecurity_falco_rules_matches_total{priority="4"}[5m]) unless present_over_time(falcosecurity_falco_rules_matches_total{priority="4"}[5m] offset 5m))
         for: 30m
-        annotations:
-          summary: Falco warning events have recurred for 30 minutes.
         labels:
           severity: warning
+        annotations:
+          summary: Falco warning events have recurred for 30 minutes
 
-      - uid: falco-event-drops
-        title: Falco event drops
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: sum(rate(falcosecurity_scap_n_drops_total[10m]))
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
+      - alert: FalcoEventDrops
+        expr: sum(rate(falcosecurity_scap_n_drops_total[10m])) > 0
         for: 15m
-        annotations:
-          summary: Falco is dropping syscall events; detections may be incomplete.
         labels:
           severity: warning
+        annotations:
+          summary: Falco is dropping syscall events; detections may be incomplete
 
-      # 1-up is 1 when the target is down; absent() covers a missing
-      # ServiceMonitor target entirely. The same update/down gap as above.
-      - uid: falco-metrics-missing
-        title: Falco metrics missing
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: absent(up{job="falco-metrics"}) or (1 - up{job="falco-metrics"})
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
+      - alert: FalcoMetricsMissing
+        expr: absent(up{job="falco-metrics"}) or (1 - up{job="falco-metrics"}) > 0
         for: 10m
-        annotations:
-          summary: Prometheus cannot scrape the Falco metrics endpoint.
         labels:
           severity: warning
+        annotations:
+          summary: Prometheus cannot scrape the Falco metrics endpoint
 
-      - uid: nfsd-thread-saturation
-        title: NFS thread pool saturated
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: sum(nfsd_threads{state=~"R|D"}) / sum(nfsd_threads_total)
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [0.8], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: Alerting
-        execErrState: Error
+      - alert: NFSThreadPoolSaturated
+        expr: sum(nfsd_threads{state=~"R|D"}) / sum(nfsd_threads_total) > 0.8
         for: 2m
+        labels:
+          severity: warning
         annotations:
           summary: More than 80% of nfsd kernel threads are busy (R/D) for 2 minutes
+
+      - alert: JellyfinHealthSlow
+        expr: max(jellyfin_health_ttfb_seconds) > 2
+        for: 3m
         labels:
           severity: warning
-
-      - uid: jellyfin-health-slow
-        title: Jellyfin health endpoint slow
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: {from: 600, to: 0}
-            datasourceUid: prometheus
-            model:
-              editorMode: code
-              expr: max(jellyfin_health_ttfb_seconds)
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model:
-              datasource: {type: __expr__, uid: __expr__}
-              expression: A
-              intervalMs: 1000
-              maxDataPoints: 43200
-              reducer: last
-              refId: B
-              type: reduce
-          - refId: C
-            datasourceUid: __expr__
-            model:
-              conditions:
-                - evaluator: {params: [2], type: gt}
-                  operator: {type: and}
-                  query: {params: [C]}
-                  reducer: {type: last}
-                  type: query
-              datasource: {type: __expr__, uid: __expr__}
-              expression: B
-              intervalMs: 1000
-              maxDataPoints: 43200
-              refId: C
-              type: threshold
-        noDataState: OK
-        execErrState: Error
-        for: 3m
         annotations:
           summary: Jellyfin /health TTFB above 2s for 3 minutes
-        labels:
-          severity: warning
