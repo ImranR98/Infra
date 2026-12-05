@@ -1,0 +1,240 @@
+{{- define "egress-proxy.config" -}}
+visible_hostname egress-proxy
+# 3128 = strict allowlist; 3129 = broad arbitrary HTTP/HTTPS.
+http_port 3128 name=strict
+http_port 3129 name=broad
+
+acl strict_port myportname strict
+acl broad_port myportname broad
+
+acl SSL_ports port 443
+acl SSL_ports port 8443
+acl SSL_ports port 5228
+acl SSL_ports port 5229
+acl SSL_ports port 5230
+acl Safe_ports port 80
+acl Safe_ports port 443
+acl Safe_ports port 8443
+acl Safe_ports port 5228
+acl Safe_ports port 5229
+acl Safe_ports port 5230
+acl CONNECT method CONNECT
+
+# Non-functional telemetry and vendor callbacks. Denied on both listeners.
+acl telemetry_dst dstdomain www.google-analytics.com sentry.servarr.com sentry.sonarr.tv sentry.io surveyserver.nextcloud.com insights.navidrome.org analytics.home-assistant.io checkpoint.prisma.io
+
+# Shared strict baseline: source releases, update checks, model/config downloads.
+acl common_dst dstdomain .github.com .githubusercontent.com .githubassets.com .{{ required "SERVICES_DOMAIN must be set in config/srv0/values.yaml" .Values.SERVICES_DOMAIN }}
+
+# Strict app groups. Apps using the broad port (Linkwarden, Opodsync,
+# FreshRSS, Prowlarr, FlareSolverr, Home Assistant, Open WebUI) are not listed
+# here because 3129 allows any destination.
+acl frigate_dst dstdomain .frigate.video .ntfy.sh
+acl jellyfin_dst dstdomain .jellyfin.org .themoviedb.org .tmdb.org .thetvdb.com .opensubtitles.com .opensubtitles.org .omdbapi.com .musicbrainz.org .coverartarchive.org .fanart.tv .trakt.tv .subdl.com
+acl navidrome_dst dstdomain .navidrome.org .last.fm .audioscrobbler.com .spotify.com
+acl nextcloud_dst dstdomain .nextcloud.com
+acl radarr_dst dstdomain .servarr.com .themoviedb.org .tmdb.org .trakt.tv
+acl sonarr_dst dstdomain .sonarr.tv .thetvdb.com .themoviedb.org .tmdb.org .trakt.tv
+acl seerr_dst dstdomain .themoviedb.org .tmdb.org .npmjs.org
+acl immich_dst dstdomain .huggingface.co .hf.co .openstreetmap.org .immich.app .immich.cloud
+acl fmd_dst dstdomain .fmd-foss.org .gitlab.com .googleapis.com .push.apple.com .push.services.mozilla.com .notify.windows.com
+acl fmdstats_dst dstdomain .fmd-foss.org .gitlab.com .googleapis.com .push.apple.com .push.services.mozilla.com .notify.windows.com
+acl logtfy_dst dstdomain .ntfy.sh
+acl headlamp_dst dstdomain .headlamp.dev
+# D4TA home/notify and TAG5 web-push endpoints. FL0W and its browser use the
+# broad listener because tasks/pipelines fetch arbitrary URLs.
+acl d4ta_dst dstdomain .ntfy.sh .googleapis.com .push.apple.com .push.services.mozilla.com .notify.windows.com
+
+http_access deny !Safe_ports
+http_access deny CONNECT !SSL_ports
+http_access deny telemetry_dst
+{{- if eq .Values.EGRESS_PROXY_MODE "enforce" }}
+# Broad apps: arbitrary HTTP/HTTPS; still logged and telemetry-blocked.
+http_access allow broad_port
+# Strict apps: shared baseline plus their group.
+http_access allow strict_port common_dst
+http_access allow strict_port frigate_dst
+http_access allow strict_port jellyfin_dst
+http_access allow strict_port navidrome_dst
+http_access allow strict_port nextcloud_dst
+http_access allow strict_port radarr_dst
+http_access allow strict_port sonarr_dst
+http_access allow strict_port seerr_dst
+http_access allow strict_port immich_dst
+http_access allow strict_port fmd_dst
+http_access allow strict_port fmdstats_dst
+http_access allow strict_port logtfy_dst
+http_access allow strict_port headlamp_dst
+http_access allow strict_port d4ta_dst
+{{- else }}
+# Log-only observation: both listeners allow every destination except
+# telemetry. Apps keep direct egress as a fallback until enforcement.
+http_access allow all
+{{- end }}
+http_access deny all
+
+cache deny all
+access_log stdio:/var/log/squid/access.log squid
+cache_log /var/log/squid/cache.log
+logfile_rotate 0
+pid_filename /run/squid.pid
+coredump_dir /var/spool/squid
+forwarded_for delete
+# The proxy has no NET_RAW; ICMP probing is not needed for TCP CONNECT.
+pinger_enable off
+{{- end -}}
+# Egress proxy for opted-in app workloads.
+#
+# Two listeners:
+#   3128 strict — shared GitHub baseline plus per-app media/metadata domains.
+#   3129 broad  — any HTTP/HTTPS destination for apps that fetch arbitrary
+#                 user-supplied links, feeds, indexers, or integrations.
+#
+# Neither listener intercepts TLS; Squid sees the CONNECT host, not plaintext.
+# In enforce mode only pods labeled egress-proxy=true lose direct egress.
+# Telemetry is denied on both listeners. This is deliberately explicit-proxy
+# only; transparent interception needs per-pod iptables or a CNI with FQDN
+# policy.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egress-proxy-config
+  namespace: base
+data:
+  squid.conf: |
+{{ include "egress-proxy.config" . | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: egress-proxy
+  namespace: base
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: egress-proxy
+  template:
+    metadata:
+      labels:
+        app: egress-proxy
+      annotations:
+        checksum/config: {{ include "egress-proxy.config" . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 13
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: squid
+          image: ubuntu/squid:7.2-26.04@sha256:51e524f1b8c72b5ce15c288ba0b1618771cee09dc1a317b0dd7d81dc4f441312
+          # The image's default entrypoint is Pebble; bypass it so the
+          # read-only root only needs the explicitly mounted cache/log/run
+          # directories. The image entrypoint prepares those directories and
+          # execs squid-gnutls in the foreground.
+          command:
+            - /usr/local/bin/entrypoint.sh
+            - -f
+            - /etc/squid/squid.conf
+            - -NYC
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+              add:
+                # The entrypoint prepares the cache/log directories and drops
+                # from root to the proxy user.
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - SETGID
+                - SETUID
+          ports:
+            - name: proxy
+              containerPort: 3128
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: 3128
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/squid/squid.conf
+              subPath: squid.conf
+              readOnly: true
+            - name: cache
+              mountPath: /var/spool/squid
+            - name: logs
+              mountPath: /var/log/squid
+            - name: run
+              mountPath: /run
+            - name: tmp
+              mountPath: /tmp
+            - name: pebble
+              mountPath: /var/lib/pebble
+      volumes:
+        - name: config
+          configMap:
+            name: egress-proxy-config
+        - name: cache
+          emptyDir: {}
+        - name: logs
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: pebble
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: egress-proxy
+  namespace: base
+spec:
+  selector:
+    app: egress-proxy
+  ports:
+    - name: proxy
+      port: 3128
+      targetPort: 3128
+      protocol: TCP
+    - name: proxy-broad
+      port: 3129
+      targetPort: 3129
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-apps-egress-proxy
+  namespace: base
+spec:
+  podSelector:
+    matchLabels:
+      app: egress-proxy
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: apps
+      ports:
+        - protocol: TCP
+          port: 3128
+        - protocol: TCP
+          port: 3129
+  policyTypes:
+    - Ingress

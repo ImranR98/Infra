@@ -43,6 +43,11 @@ spec:
             group: traefik.io
             kind: Middleware
             name: crowdsec-bouncer
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: ntfy-ratelimit
       backendRefs:
         - name: ntfy
           port: 3000

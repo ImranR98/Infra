@@ -104,17 +104,32 @@ spec:
     metadata:
       labels:
         app: prowlarr
+        egress-proxy: "true"
       annotations:
         checksum/prowlarr-secret: {{ .Values.PROWLARR_API_KEY | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         seLinuxOptions:
           level: s0
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: prowlarr
           image: lscr.io/linuxserver/prowlarr:latest@sha256:2806c9b763810589c42157730d547c293639e55c7610e9f5069314854639ec48
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                # s6-overlay starts as root and drops to PUID/PGID.
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - SETGID
+                - SETUID
+                - KILL
           ports:
             - containerPort: 9696
           {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
@@ -124,6 +139,7 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
+          {{- include "infra.proxyEnvFromBroad" . | nindent 10 }}
           env:
             - name: PUID
               value: "{{ .Values.MY_UID }}"

@@ -35,8 +35,8 @@ metadata:
   namespace: base
 spec:
   parentRefs:
-    # LAN/VPN-only: not attached to websecure-proxy (the public-exposure listener),
-    # so it is unreachable from the internet.
+    # LAN/VPN-only: not attached to websecure-proxy (the public-exposure listener).
+    # private-access is the independent gate if this route is ever misattached.
     - name: srv0
       sectionName: websecure
   hostnames:
@@ -46,6 +46,12 @@ spec:
         - path:
             type: PathPrefix
             value: /
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: private-access
       backendRefs:
         - name: filebrowser
           namespace: apps
@@ -87,9 +93,11 @@ spec:
     metadata:
       labels:
         app: filebrowser
+        egress-proxy: "true"
       annotations:
         checksum/config: {{ printf "%s%s%s" (include "filebrowser.config" .) .Values.AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHABLE .Values.FILEBROWSER_JWT_TOKEN_SECRET | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsUser: {{ .Values.MY_UID }}
         runAsGroup: {{ .Values.MY_UID }}
@@ -98,12 +106,22 @@ spec:
         seLinuxOptions:
           type: spc_t
           level: s0
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: fix-perms
           image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
           command: ["sh", "-c", "chown -R {{ .Values.MY_UID }}:{{ .Values.MY_UID }} /home/filebrowser/data"]
           securityContext:
             runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
           volumeMounts:
             - name: filebrowser-data
               mountPath: /home/filebrowser/data
@@ -111,6 +129,7 @@ spec:
         - name: filebrowser
           image: gtstef/filebrowser:2.1.0-stable@sha256:17de8d0ac6a6bcfd5ef9aca43d6c0aa2fd031a07d6ee9b8a3b7c6c646efe35bf
           securityContext:
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop:
@@ -118,6 +137,7 @@ spec:
               add:
                 # The image runs as UID 1000 but binds :80.
                 - NET_BIND_SERVICE
+          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
           env:
             # The image bakes FILEBROWSER_CONFIG; point it at our ConfigMap.
             - name: FILEBROWSER_CONFIG

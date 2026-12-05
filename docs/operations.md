@@ -102,6 +102,41 @@ kubectl get --raw /readyz
 kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -20
 ```
 
+## Egress proxy
+
+`base/egress-proxy` is the explicit HTTP(S) forward proxy. Check it with:
+
+```bash
+kubectl -n base get deploy,pod,svc egress-proxy
+kubectl -n base logs deploy/egress-proxy --tail=100
+```
+
+`EGRESS_PROXY_MODE` in `targets/srv0/k3s-base/values.yaml` controls the phase:
+
+- `log-only` allows every HTTP/HTTPS destination on both listeners and keeps
+  direct egress for all apps. Use it to observe dependencies.
+- `enforce` applies the strict allowlist on `:3128`, allows arbitrary destinations
+  on `:3129`, blocks telemetry, and removes direct egress from labelled proxies.
+  Apps on the broad listener: Linkwarden, Opodsync, FreshRSS, Prowlarr,
+  FlareSolverr, Home Assistant, Open WebUI, plus D4TA FL0W and its Selenium
+  browser. D4TA `home`/`dscpln`/`watxt` use strict; `tags` stays direct because
+  its web-push client ignores Node proxy env.
+
+```bash
+bash scripts/egress-report.sh 24h
+```
+
+The report maps Squid client IPs to app pods and prints `pod, domain, count`.
+Add a missing strict-app domain to the matching ACL in
+`targets/srv0/k3s-base/templates/egress-proxy.yaml`, deploy `srv0-base`, and
+retest. The `egress-proxy-broad-env` ConfigMap points at `:3129`; native apps use
+`infra.proxyEnvFromBroad`, chart apps use `infra.proxyEnvBroad`.
+
+Linkwarden is unlabelled on purpose: its monolith archiver uses an internal SSRF
+proxy with a direct connection, while Playwright/safeFetch still use `PROXY` on
+`:3129`. HostNetwork apps (Syncthing) and OpenCanary stay direct. DNS filtering is
+not part of this proxy.
+
 ## Updates
 
 Renovate runs as the six-hourly `renovate-daily` CronJob in `base`. App repos extend
@@ -161,7 +196,7 @@ replicates selected data between `srv0`, `pc`, and `bigpc`.
 - **NFS changes**: static PVs are immutable. Changing a `share` requires stopping the
   consuming app, deleting/recreating the PV/PVC, and re-deploying; data lives on the
   host paths. Test subdirectory mounts from the CSI node pod before switching.
-- **Certificates**: `edge-public-tls`/`edge-private-tls` are re-issued on the next
+- **Certificates**: `edge-tls` is re-issued on the next
   `srv0-base` deploy after `PUBLIC_HOSTS`/`PRIVATE_HOSTS` changes.
 - **Docker cleanup**: keep `targets/vps0/docker-prune` installed on vps0; pinned
   digests leave old images behind.
@@ -176,6 +211,7 @@ replicates selected data between `srv0`, `pc`, and `bigpc`.
 | `kubeconfig-unlock.sh` | srv0 | Temporary dev kubeconfig; root-only admin config stays 0600 |
 | `k3s-server.sh` / `k3s-join.sh` | node | Provision/replace K3s nodes |
 | `k3s-node-prep.sh` | node | Sysctls/firewall; called by the K3s scripts |
+| `egress-report.sh` | any machine with kubectl | Squid client-IP → pod → domain report |
 | `update-node-ip.sh` | srv0 | Node-IP/etcd/flannel update |
 | `preboot.sh` | srv0 | Initramfs LUKS unlock |
 | `public-exposure-keygen.sh` | srv0 | Tunnel keys + confs |

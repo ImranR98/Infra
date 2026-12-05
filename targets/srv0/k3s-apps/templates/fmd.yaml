@@ -15,20 +15,28 @@ spec:
     metadata:
       labels:
         app: fmd
+        egress-proxy: "true"
       annotations:
         checksum/fmd-secret: {{ .Values.FMD_REGISTRATIONTOKEN | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         fsGroup: {{ .Values.MY_UID }}
         seLinuxOptions:
           level: s0
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: fmd
           image: registry.gitlab.com/fmd-foss/fmd-server:0.17.1@sha256:d1b058980c8fffaf0a49479c6c2d4efa0a4cdc60392fb37734b2a4fb71dd7ce2
           securityContext:
             runAsUser: {{ .Values.MY_UID }}
             runAsGroup: {{ .Values.MY_UID }}
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           ports:
             - containerPort: 8080
           {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
@@ -38,6 +46,7 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
+          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
           env:
             - name: FMD_REGISTRATIONTOKEN
               valueFrom:

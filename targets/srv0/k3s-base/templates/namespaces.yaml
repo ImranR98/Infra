@@ -5,7 +5,9 @@
 #   deny-all-ingress      — block all ingress by default
 #   allow-traefik-ingress — HTTP from kube-system/traefik
 #
-# Egress is unrestricted — there are no egress NetworkPolicies.
+# Egress: `apps` has the baseline in app-egress.yaml (DNS, internet,
+# same-namespace, apiserver/ntfy, plus exceptions). `base` currently has no
+# egress NetworkPolicies.
 #
 # ───────────────────────────────────────────────────────────────────
 
@@ -224,10 +226,10 @@ spec:
 # PSA labels. enforce stays `privileged` — legitimate holdouts remain:
 # nfs-server (kernel NFS), syncthing hostNetwork, mosquitto hostPorts,
 # opencanary hostPorts, falco (modern-eBPF sensor: spc_t + host reads).
-# `audit: restricted` surfaces every remaining
-# violation in metrics/logs so the distance to a real policy is measurable;
-# `warn: privileged` is a no-op kept for visibility that enforcement is
-# relaxed here.
+# `audit: restricted` records every remaining violation; `apps` also uses
+# `warn: restricted` so new workloads surface missing runAsNonRoot/caps/
+# seccomp fields at admission time without blocking them. `base` keeps
+# `warn: privileged` because infra charts legitimately need privileged pods.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -243,5 +245,5 @@ metadata:
   name: apps
   labels:
     pod-security.kubernetes.io/audit: restricted
-    pod-security.kubernetes.io/warn: privileged
+    pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/enforce: privileged

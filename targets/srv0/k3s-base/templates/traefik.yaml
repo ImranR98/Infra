@@ -1,3 +1,4 @@
+{{- $lanCidr := required "LAN_CIDR must be set in config/srv0/values.yaml" .Values.LAN_CIDR -}}
 # Geoblock — allowlist-mode plugin that restricts access by country of origin.
 # Uses a self-hosted MaxMind GeoLite2 service instead of a third-party API.
 apiVersion: traefik.io/v1alpha1
@@ -80,19 +81,20 @@ spec:
     customResponseHeaders:
       Cache-Control: "no-store"
 ---
-# The opencode v2 server requires Basic auth on its API. Browsers can't attach
-# it to every request type (the UI's fetches do, but streams/subresources fall
-# back to the native browser prompt), so inject the pinned credentials at the
-# proxy. Authelia stays the human gate — this filter runs last on the route.
+# Whole-app private routes. These hosts are only attached to websecure, but
+# apply this middleware as the independent network gate as well: if a private
+# route is ever accidentally attached to websecure-proxy, public clients still
+# receive 403 instead of reaching the app.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
-  name: opencode-basic-auth
+  name: private-access
   namespace: base
 spec:
-  headers:
-    customRequestHeaders:
-      Authorization: "Basic {{ printf "opencode:%s" .Values.OPENCODE_SERVER_PASSWORD | b64enc }}"
+  ipAllowList:
+    sourceRange:
+      - {{ $lanCidr | quote }}
+      - "10.100.0.0/24" # remote-access AmneziaWG clients
 ---
 apiVersion: helm.cattle.io/v1
 kind: HelmChartConfig
@@ -215,6 +217,11 @@ spec:
             group: traefik.io
             kind: Middleware
             name: forwardauth-authelia
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: admin-ratelimit
       backendRefs:
         - group: traefik.io
           kind: TraefikService

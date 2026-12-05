@@ -36,9 +36,6 @@ k3s-common library chart.
 {{- .Values.MAIN_PARENT_DIR -}}/.local/share/syncthing-data
 {{- end -}}
 
-{{- define "path.sandbox" -}}
-{{- include "path.main" . -}}/Code/sandbox
-{{- end -}}
 
 {{- define "path.d4taConfig" -}}
 {{- if .Values.D4TA_CONFIG_PATH -}}{{ .Values.D4TA_CONFIG_PATH }}{{- else -}}{{ include "path.main" . }}/Code/Apps/D4TA/config{{- end -}}

@@ -1,0 +1,34 @@
+# Shared proxy environment for app containers.
+#
+# Native Deployments consume this with envFrom (include "infra.proxyEnvFrom").
+# Helm chart apps inject the same values through their env/extraEnv fields.
+# During the log-only observation phase the proxy allows every destination, so
+# this cannot break an app's internet access; apps that ignore the variables
+# simply keep using direct egress.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egress-proxy-env
+  namespace: apps
+data:
+  HTTP_PROXY: {{ include "infra.proxyUrl" . | quote }}
+  HTTPS_PROXY: {{ include "infra.proxyUrl" . | quote }}
+  http_proxy: {{ include "infra.proxyUrl" . | quote }}
+  https_proxy: {{ include "infra.proxyUrl" . | quote }}
+  NO_PROXY: {{ include "infra.noProxy" . | quote }}
+  no_proxy: {{ include "infra.noProxy" . | quote }}
+---
+# Broad apps (arbitrary links, feeds, indexers, integrations) use the second
+# Squid listener, which allows any HTTP/HTTPS destination but still logs it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egress-proxy-broad-env
+  namespace: apps
+data:
+  HTTP_PROXY: {{ include "infra.proxyBroadUrl" . | quote }}
+  HTTPS_PROXY: {{ include "infra.proxyBroadUrl" . | quote }}
+  http_proxy: {{ include "infra.proxyBroadUrl" . | quote }}
+  https_proxy: {{ include "infra.proxyBroadUrl" . | quote }}
+  NO_PROXY: {{ include "infra.noProxy" . | quote }}
+  no_proxy: {{ include "infra.noProxy" . | quote }}

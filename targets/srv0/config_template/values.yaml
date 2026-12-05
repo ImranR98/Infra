@@ -23,16 +23,16 @@
 SERVICES_DOMAIN: "home.example.org"
 DOMAIN_OWNER_EMAIL: "contact@example.org"
 TZ: "America/Toronto"
-# Exact public/private SAN labels appended to SERVICES_DOMAIN. Keep this list
-# in sync with the HTTPRoutes; validate.sh checks route/SAN drift.
+# Exact hostname labels appended to SERVICES_DOMAIN. Both lists feed the single
+# edge-tls certificate; PRIVATE_HOSTS additionally drives private-route
+# validation (websecure-only + private-access middleware). Keep both in sync
+# with the HTTPRoutes; validate.sh checks route/SAN drift.
 PUBLIC_HOSTS:
   - data
   - fmd
   - fmdstats
   - rss
   - frigate
-  - k8s
-  - ha
   - immich
   - tv
   - links
@@ -40,9 +40,7 @@ PUBLIC_HOSTS:
   - nextcloud
   - gpt
   - models
-  - opencode
   - opodsync
-  - win
   - send
   - prowlarr
   - qbittorrent
@@ -56,6 +54,8 @@ PUBLIC_HOSTS:
   - traefik
 PRIVATE_HOSTS:
   - files
+  - k8s
+  - ha
 
 # ====== Ntfy ======
 NTFY_WRITE_ONLY_ACCOUNT_TOKEN: "change_me" # "tk_$(openssl rand -hex 16)"
@@ -154,9 +154,9 @@ BIGPC_HOST: "<bigpc-ip>"
 
 # ====== Bootstrap-private apps (optional) ======
 # Set BOOTSTRAP_PRIVATE_APPS: "true" in config/srv0/values.yaml during a
-# first bootstrap to keep Home Assistant, Immich, Jellyfin, Linkwarden,
-# Navidrome and Opodsync on the LAN/VPN listener only until Authelia is
-# Ready. Leave it unset (default false) afterwards.
+# first bootstrap to keep Immich, Jellyfin, Linkwarden, Navidrome and
+# Opodsync on the LAN/VPN listener only until Authelia is Ready. Home
+# Assistant is always LAN/VPN-only. Leave this unset (default false) afterwards.
 
 # ====== Crowdsec ======
 CROWDSEC_BOUNCER_KEY: "change_me" # openssl rand -hex 32
@@ -346,13 +346,6 @@ FMD_STATS_ADMIN_TOKEN: "change_me" # openssl rand -hex 32
 
 # ====== OpenCanary ======
 OPENCANARY_NTFY_SECRET_TOPIC: "change_me" # openssl rand -base64 32
-
-# ====== OpenCode ======
-# Server password (OPENCODE_PASSWORD) for the in-cluster agent's v2 web UI and
-# API. Without it the server generates a new random password on every pod
-# restart. Use it when logging in at opencode.$SERVICES_DOMAIN (Authelia is
-# still the front gate).
-OPENCODE_SERVER_PASSWORD: "change_me" # openssl rand -hex 24
 
 # ====== Radarr / Sonarr ======
 RADARR_API_KEY: "change_me" # openssl rand -hex 16

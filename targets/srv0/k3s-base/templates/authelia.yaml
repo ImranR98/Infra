@@ -310,6 +310,43 @@ spec:
   hostnames:
     - auth.{{ .Values.SERVICES_DOMAIN }}
   rules:
+    # The SPA loads dozens of hashed JS chunks under /static on first paint.
+    # Rate-limiting those causes a blank login page (429 on the dynamic imports).
+    # Keep CrowdSec/geoblock, but exempt static assets from the edge limiter.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /static
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: crowdsec-bouncer
+      backendRefs:
+        - name: authelia
+          port: 80
+    # Limit the authentication API, where brute-force attempts land. Authelia's
+    # own regulation and CrowdSec still apply on top of this.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: crowdsec-bouncer
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: auth-ratelimit
+      backendRefs:
+        - name: authelia
+          port: 80
+    # SPA shell, favicon, manifests, and everything else.
     - matches:
         - path:
             type: PathPrefix

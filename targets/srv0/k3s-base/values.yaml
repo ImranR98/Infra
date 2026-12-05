@@ -13,3 +13,11 @@ AUTHELIA_ACCESS_CONTROL_RULES: ""
 
 # LAN CIDR used by the egress/NFS/readiness NetworkPolicies. Set in config.
 LAN_CIDR: ""
+
+# Egress-proxy phase.
+#   log-only: allow every proxy destination and keep direct app egress as a
+#             fallback. Use this while observing which apps honor the proxy.
+#   enforce:  only pods labeled egress-proxy=true may use the proxy, and direct
+#             80/443 egress is removed from those pods; Squid applies its
+#             allowlist.
+EGRESS_PROXY_MODE: "enforce"

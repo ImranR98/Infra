@@ -2,11 +2,11 @@
 # because Traefik resolves Middleware ExtensionRefs only in the route's
 # namespace (and the shared Middlewares live there).
 #
-# TLS is two shared exact-name certificates in this namespace (see
-# edge-certs.yaml): edge-public-tls is attached to both secure listeners and
-# edge-private-tls only to websecure, so files/traefik never reach the
-# public-exposure listener. scripts/validate.sh checks every ref against the
-# rendered Certificates.
+# TLS is one shared exact-name certificate in this namespace (see
+# edge-certs.yaml): edge-tls is attached to both secure listeners. Route
+# placement and the private-access middleware decide which hostnames are
+# reachable from the public-exposure listener; scripts/validate.sh checks that
+# every private host stays off websecure-proxy and carries that middleware.
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -27,8 +27,7 @@ spec:
       tls:
         mode: Terminate
         certificateRefs:
-          - {name: edge-public-tls}
-          - {name: edge-private-tls}
+          - {name: edge-tls}
       allowedRoutes:
         namespaces:
           from: Same
@@ -38,7 +37,7 @@ spec:
       tls:
         mode: Terminate
         certificateRefs:
-          - {name: edge-public-tls}
+          - {name: edge-tls}
       allowedRoutes:
         namespaces:
           from: Same

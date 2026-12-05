@@ -258,3 +258,51 @@
           - /var/log/dnf5.log
   override:
     exceptions: append
+
+# --- Hostile-action coverage (2026-12-04) ---
+
+# kubectl exec -it lands as a shell with a controlling TTY. Non-interactive
+# exec still shows up in the default "Terminal shell in container" rule; this
+# rule adds a WARNING for the interactive case so it pages through the existing
+# Falco warning alert.
+- rule: Interactive Shell in Container
+  desc: An interactive shell was spawned in a workload container.
+  condition: >
+    evt.type = execve and evt.dir = < and
+    proc.name in (bash, sh, zsh, ash, dash, ksh, fish) and
+    proc.tty != 0 and
+    k8s.ns.name in (apps, base)
+  output: >
+    Interactive shell in container (user=%user.name user_uid=%user.uid
+    command=%proc.cmdline parent=%proc.pname pod=%k8s.pod.name
+    ns=%k8s.ns.name container=%container.name
+    image=%container.image.repository)
+  priority: WARNING
+  tags: [container, shell, mitre_execution]
+
+# A container reading its projected service-account token is the leading
+# indicator of in-cluster credential theft. Most workloads no longer mount a
+# token; the exceptions are the controllers that legitimately call the API.
+- rule: Service Account Token Read
+  desc: A workload container read the Kubernetes service account token.
+  condition: >
+    evt.type in (open, openat, openat2) and evt.dir = < and
+    fd.name = /var/run/secrets/kubernetes.io/serviceaccount/token and
+    k8s.ns.name = apps
+  output: >
+    Service account token read (user=%user.name command=%proc.cmdline
+    pod=%k8s.pod.name ns=%k8s.ns.name container=%container.name
+    image=%container.image.repository)
+  priority: WARNING
+  tags: [container, kubernetes, credential_access]
+  exceptions:
+    - name: expected_api_consumers
+      fields: [k8s.ns.name, k8s.pod.name]
+      comps: ["=", startswith]
+      values:
+        - [apps, headlamp-]
+        - [apps, d4ta-flow-]
+        - [apps, d4ta-flow-backup-]
+        - [apps, logtfy-]
+        - [apps, immich-seed-]
+        - [apps, helm-install-]

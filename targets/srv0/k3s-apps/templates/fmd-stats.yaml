@@ -16,20 +16,28 @@ spec:
     metadata:
       labels:
         app: fmd-stats
+        egress-proxy: "true"
       annotations:
         checksum/fmd-stats-secret: {{ .Values.FMD_STATS_ADMIN_TOKEN | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         fsGroup: {{ .Values.MY_UID }}
         seLinuxOptions:
           level: s0
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: fmd-stats
           image: ghcr.io/imranr98/fmd-stats:latest@sha256:a22b456758db5aa05dcfc54a366052160178faa4f47fd1befc2650a9ec25a9e5
           securityContext:
             runAsUser: {{ .Values.MY_UID }}
             runAsGroup: {{ .Values.MY_UID }}
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           ports:
             - containerPort: 3000
           {{- include "infra.resources" (dict "tier" "medium") | nindent 10 }}
@@ -47,7 +55,10 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
+          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
           env:
+            - name: NODE_USE_ENV_PROXY
+              value: "1"
             - name: DATA_DIR
               value: /data
             - name: PORT

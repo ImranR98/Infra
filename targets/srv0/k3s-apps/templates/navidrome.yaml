@@ -52,17 +52,25 @@ spec:
     metadata:
       labels:
         app: navidrome
+        egress-proxy: "true"
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsUser: {{ .Values.MY_UID }}
         runAsGroup: {{ .Values.MY_UID }}
         seLinuxOptions:
           level: s0
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: navidrome
           image: deluan/navidrome:0.65.0@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
           securityContext:
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           ports:
             - containerPort: 4533
           {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
@@ -73,6 +81,7 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
+          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
           env:
             - name: ND_SCANSCHEDULE
               value: "1h"

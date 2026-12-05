@@ -27,7 +27,10 @@ Targets, request paths, and design goals: `docs/architecture.md`.
 - **Keep secrets out of git** — `config/`, `compose.private.yaml`, and
   `targets/*/compose/.env` are ignored. See `docs/configuration.md`.
 - **New components need NetworkPolicies and `infra.resources` tiers** — raw
-  `memory:`/`cpu:` keys are rejected by `validate.sh`.
+  `memory:`/`cpu:` keys are rejected by `validate.sh`. Native app workloads also keep
+  the security baseline (no token automount unless the API is used,
+  `allowPrivilegeEscalation: false`, drop `ALL`, `RuntimeDefault` seccomp); validation
+  fails on regressions.
 - **Storage**: `nfs-apps` is the default RWX class, `local-apps` is the RWO local
   twin, and the static `hostpath` PV/PVCs pin the Main tree. Don't add other dynamic
   PVs or raw hostPath app data. See `docs/platform.md#storage`.
@@ -42,11 +45,22 @@ Targets, request paths, and design goals: `docs/architecture.md`.
   exception. Pin app-version-sensitive chart images so Renovate tracks the app. See
   `docs/platform.md#helm`.
 - **D4TA is one suite, one host** — `data.<SERVICES_DOMAIN>` carries the dashboard and
-  modules. Don't reintroduce per-app hosts/deployment names. See
-  `docs/apps.md#d4ta-multi-module-suite`.
-- **TLS** — `edge-public-tls` (SANs from `PUBLIC_HOSTS`) and `edge-private-tls`
-  (`PRIVATE_HOSTS`, websecure only). No per-app certs or wildcards. See
-  `docs/public-edge.md`.
+  modules. Don't reintroduce per-app hosts/deployment names. Chart `0.1.5+` owns
+  proxy env/labels; FL0W and its browser are broad, the other modules are strict.
+  See `docs/apps.md#d4ta-multi-module-suite` and
+  `docs/apps.md#d4ta-proxy-support`.
+- **TLS** — one `edge-tls` certificate covers `PUBLIC_HOSTS` + `PRIVATE_HOSTS` on
+  both secure listeners. Private whole-app routes are websecure-only and must carry
+  `private-access`. No per-app certs or wildcards. See `docs/public-edge.md`.
+- **App egress** — `apps` allows DNS, public internet, same-namespace, apiserver and
+  `base/ntfy`; do not restore broad `10.42/10.43` egress. Destination ingress policies
+  are the app-to-app boundary. The proxy has a strict `:3128` allowlist and a
+  broad `:3129` listener for arbitrary user-supplied content; add strict-app
+  domains to `egress-proxy.yaml` instead of bypassing it. HostNetwork apps,
+  OpenCanary, and Linkwarden's monolith fallback stay direct.
+- **Base egress** — `base` allows DNS, same-namespace, internet, apiserver, kubelet
+  metrics, Alloy app metrics and the Jellyfin health probe; do not add base→LAN or
+  general base→app egress.
 - **Authelia access control is dual-source** — structural bypasses/catch-all stay in
   the charts; group/user rules live in `config/`. Don't add personal group names to
   the chart. See `docs/public-edge.md#authentication-and-access-control`.

@@ -15,12 +15,23 @@ spec:
     metadata:
       labels:
         app: flaresolverr
+        egress-proxy: "true"
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: flaresolverr
           image: ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767
           securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           ports:
             - containerPort: 8191
           {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
@@ -30,6 +41,7 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
+          {{- include "infra.proxyEnvFromBroad" . | nindent 10 }}
           env:
             - name: TZ
               value: "{{ .Values.TZ }}"

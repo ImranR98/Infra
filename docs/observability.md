@@ -50,7 +50,10 @@ use Grafana Explore or `kubectl port-forward`.
 - **Falco** is a modern-eBPF runtime sensor in `base`. It watches syscalls (CrowdSec
   covers HTTP/L7), writes JSON events, and exposes metrics to Alloy. Custom rules live
   in `targets/srv0/k3s-base/files/falco/custom-rules.yaml`; the
-  `falco-exception-triage` skill documents the exception workflow.
+  `falco-exception-triage` skill documents the exception workflow. The app-scoped
+  rules add warnings for interactive shells and unexpected service-account token
+  reads; known API consumers are excepted. Base controllers keep their tokens but
+  are outside the token-read rule to avoid alert noise.
 - **OpenCanary** is a hostPort honeypot in `apps` (`21/3306/5000/8082/9418`). It has a
   restricted egress policy and posts alerts to an external `ntfy.sh` topic; it is not
   part of the Authelia/CrowdSec edge.

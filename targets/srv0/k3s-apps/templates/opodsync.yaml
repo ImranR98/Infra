@@ -52,7 +52,9 @@ spec:
     metadata:
       labels:
         app: opodsync
+        egress-proxy: "true"
     spec:
+      automountServiceAccountToken: false
       # The upstream image is amd64-only; this is an image-architecture
       # constraint on a multi-arch cluster, not a node pin.
       nodeSelector:
@@ -60,13 +62,20 @@ spec:
       securityContext:
         seLinuxOptions:
           level: s0
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: opodsync
           image: ganeshlab/opodsync:0.6.0.1-amd64@sha256:cfff2f4811222840efd14975c5a475030065558b7c93f38c7454862ecc2bc0ec
           securityContext:
             runAsUser: {{ .Values.MY_UID }}
             runAsGroup: {{ .Values.MY_UID }}
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          {{- include "infra.proxyEnvFromBroad" . | nindent 10 }}
           ports:
             - containerPort: 8080
           {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}

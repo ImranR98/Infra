@@ -80,19 +80,31 @@ spec:
     metadata:
       labels:
         app: plik
+        egress-proxy: "true"
       annotations:
         checksum/plik-config: {{ printf "%s|%s" .Values.PLIK_ADMIN_PASSWORD (include "plik.config" .) | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         fsGroup: {{ .Values.MY_UID }}
         seLinuxOptions:
           level: s0
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: fix-perms
           image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
           command: ["sh", "-c", "chown -R {{ .Values.MY_UID }}:{{ .Values.MY_UID }} /data"]
           securityContext:
             runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
           volumeMounts:
             - name: data
               mountPath: /data/files
@@ -108,6 +120,9 @@ spec:
             runAsGroup: {{ .Values.MY_UID }}
             runAsNonRoot: true
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           volumeMounts:
             - name: data
               mountPath: /data/files
@@ -118,6 +133,7 @@ spec:
               subPath: plikd.cfg
               readOnly: true
           {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
           env:
             - name: PLIKD_FEATURE_AUTHENTICATION
               value: "forced"

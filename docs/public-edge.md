@@ -36,16 +36,21 @@ defined by the Compose labels under `CLOUD_SERVICES_DOMAIN` / `BASE_SERVICES_DOM
 | `websecure-proxy` | 8443 | public-exposure tunnel only |
 
 Gateway API is the routing layer: one `Gateway/srv0` in `base`, with `HTTPRoute`s in
-the `base` namespace. The two shared certificates are:
+the `base` namespace. There is one shared certificate:
 
-- `edge-public-tls` — every hostname in `PUBLIC_HOSTS`; attached to `websecure` and
-  `websecure-proxy`
-- `edge-private-tls` — every hostname in `PRIVATE_HOSTS`; attached only to
-  `websecure`
+- `edge-tls` — every hostname in `PUBLIC_HOSTS` + `PRIVATE_HOSTS`; attached to both
+  `websecure` and `websecure-proxy`
 
-Exact SANs, no wildcards and no per-app certificates. Adding a public host means
-adding its label to `PUBLIC_HOSTS` and its `HTTPRoute`, then re-issuing the edge
-certificate. `validate.sh` checks route/SAN drift and Gateway certificate references.
+Exact SANs, no wildcards and no per-app certificates. The certificate no longer
+distinguishes public from private. Private whole-app routes are attached only to
+`websecure` and carry the `private-access` middleware (`ipAllowList` for `LAN_CIDR` +
+the VPN subnet); public routes attach both listeners. `validate.sh` checks route/SAN
+drift, the public/private host lists, listener attachment, the private middleware, and
+Gateway certificate references.
+
+`PUBLIC_HOSTS`/`PRIVATE_HOSTS` are still the intent source: the certificate is their
+union, while `PRIVATE_HOSTS` tells validation which routes must stay off the public
+listener and carry `private-access`.
 
 ## Authentication and access control
 
@@ -56,15 +61,21 @@ certificate. `validate.sh` checks route/SAN drift and Gateway certificate refere
 - On `vps0`, structural bypasses live in the chart and deployment-specific rules live
   in `config/vps0/authelia/access_control.yml`, rendered by
   `scripts/render-vps0-authelia.sh`.
-- The [six user-facing apps](apps.md#user-facing-apps) deliberately have **no**
-  Authelia forward-auth filter; they rely on their own auth. `BOOTSTRAP_PRIVATE_APPS`
-  keeps them LAN/VPN-only during first boot.
+- The [user-facing apps](apps.md#user-facing-apps) deliberately have **no**
+  Authelia forward-auth filter; they rely on their own auth. Home Assistant is
+  LAN/VPN-only; `BOOTSTRAP_PRIVATE_APPS` keeps the other five LAN/VPN-only during
+  first boot.
 - **CrowdSec** runs on `vps0` and `srv0`; the srv0 chart includes the LAPI, agent,
   AppSec, and a cert-roll CronJob. Its CA (`crowdsec-pki.yaml`) is a long-lived
   trust anchor so only the 90-day leaves rotate. Do not add personal group names
   to charts.
 - **Falco** and **OpenCanary** are separate detection systems, documented in
   [Observability](observability.md#falco-and-opencanary).
+- **Rate limits** — Traefik per-IP limits protect the Authelia `/api` paths
+  (20/s, burst 60), `ntfy` (20/s, burst 50), and the admin dashboards (20/s,
+  burst 50). Authelia `/static` assets are exempt because the SPA loads many
+  hashed chunks on first paint. They are defined in `rate-limits.yaml` and
+  complement CrowdSec and Authelia regulation.
 
 ## Adding a public app
 
@@ -73,8 +84,10 @@ certificate. `validate.sh` checks route/SAN drift and Gateway certificate refere
 3. If the app lives on `vps0`, add its Traefik labels under the right domain.
 4. Choose auth: Authelia forward-auth, app-native auth, or private-only.
 5. Run `bash scripts/validate.sh srv0` (and `vps0` if touched).
-6. Re-issue `edge-public-tls` via the next `srv0-base` deploy; verify the certificate
+6. Re-issue `edge-tls` via the next `srv0-base` deploy; verify the certificate
    covers the new SAN.
 
-For private-only names, add to `PRIVATE_HOSTS` instead and keep the route off the
-`websecure-proxy` listener.
+For private-only names, add to `PRIVATE_HOSTS` instead, keep the route off
+`websecure-proxy`, and add `private-access` as the first route filter. Headlamp
+(`k8s`), FileBrowser (`files`) and Home Assistant (`ha`) are the current private
+routes.

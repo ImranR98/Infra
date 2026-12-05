@@ -33,8 +33,8 @@ usage() {
     echo "    k3s-apps), rejecting '<no value>' renders"
     echo "  - every HelmChart repo is in the approved project-maintained allowlist"
     echo "  - local Traefik plugin copies under files/ match their plugins/ sources"
-    echo "  - Gateway certificateRefs resolve to rendered Certificates (the two"
-    echo "    shared edge Certificates) and cross-namespace refs are covered by a"
+    echo "  - Gateway certificateRefs resolve to the shared edge Certificate and"
+    echo "    cross-namespace refs are covered by a"
     echo "    ReferenceGrant"
     echo "  - compose mounts under ../../../config/ point at existing files"
     echo "  - raw image refs are exact-tagged (or allowlisted) and digest-pinned"
@@ -245,14 +245,9 @@ check_gateway_certrefs() {
         fi
     fi
 
-    # The edge TLS inventory is exactly the two shared Certificates.
-    local edge edge_missing=""
-    for edge in edge-public-tls edge-private-tls; do
-        grep -qx "base/$edge" <<<"$certs" || edge_missing+="$edge"$'\n'
-    done
-    if [ -n "$edge_missing" ]; then
-        _err "ERROR: missing shared edge Certificate(s):"
-        awk 'NF {print "  " $0}' <<<"$edge_missing" >&2
+    # The edge TLS inventory is exactly one shared Certificate.
+    if ! grep -qx 'base/edge-tls' <<<"$certs"; then
+        _err "ERROR: missing shared edge Certificate: edge-tls"
         ok=0
     fi
 
@@ -309,27 +304,107 @@ EOF
     [ "$ok" = 1 ]
 }
 
-# check_san_routes <rendered> — every srv0 public route must have a SAN, and
-# report public SANs with no srv0 route (vps0-owned names are acceptable but
-# should be reviewed).
+# check_san_routes <rendered> [config] — edge-tls covers every configured host;
+# every route has a SAN; public routes attach websecure-proxy; private routes
+# stay off it and carry the private-access middleware. Also rejects the old
+# broad 10.42/10.43 app egress.
 check_san_routes() {
-    local rendered="$1" ok=1
-    local cert private routes public_routes missing stale
-    cert=$(yq -N 'select(.kind == "Certificate" and .metadata.name == "edge-public-tls") | .spec.dnsNames[]' <<<"$rendered" | sort -u)
-    private=$(yq -N 'select(.kind == "Certificate" and .metadata.name == "edge-private-tls") | .spec.dnsNames[]' <<<"$rendered" | sort -u)
+    local rendered="$1" config_file="${2:-}" ok=1
+    local cert routes domain private_hosts public_hosts hosts
+    local missing stale overlap name host parents filters
+    cert=$(yq -N 'select(.kind == "Certificate" and .metadata.name == "edge-tls") | .spec.dnsNames[]' <<<"$rendered" | sort -u)
     routes=$(yq -N 'select(.kind == "HTTPRoute") | .spec.hostnames[]?' <<<"$rendered" | sort -u)
-    public_routes=$(comm -23 <(printf '%s\n' "$routes") <(printf '%s\n' "$private"))
-    missing=$(comm -23 <(printf '%s\n' "$public_routes") <(printf '%s\n' "$cert"))
-    stale=$(comm -13 <(printf '%s\n' "$public_routes") <(printf '%s\n' "$cert"))
+
+    if [ -n "$config_file" ]; then
+        domain=$(yq -r '.SERVICES_DOMAIN // ""' "$config_file")
+        if [ -z "$domain" ] || [ "$domain" = "null" ]; then
+            _err "ERROR: SERVICES_DOMAIN missing from $config_file"
+            return 1
+        fi
+        public_hosts=$(yq -r '.PUBLIC_HOSTS[]?' "$config_file" | sed "s/\$/.$domain/" | sort -u)
+        private_hosts=$(yq -r '.PRIVATE_HOSTS[]?' "$config_file" | sed "s/\$/.$domain/" | sort -u)
+        hosts=$(printf '%s\n%s\n' "$public_hosts" "$private_hosts" | awk 'NF' | sort -u)
+
+        overlap=$(comm -12 <(printf '%s\n' "$public_hosts") <(printf '%s\n' "$private_hosts"))
+        if [ -n "$overlap" ]; then
+            _err "ERROR: hosts present in both PUBLIC_HOSTS and PRIVATE_HOSTS:"
+            awk 'NF {print "  " $0}' <<<"$overlap" >&2
+            ok=0
+        fi
+
+        missing=$(comm -23 <(printf '%s\n' "$hosts") <(printf '%s\n' "$cert"))
+        if [ -n "$missing" ]; then
+            _err "ERROR: configured hosts missing from edge-tls:"
+            awk 'NF {print "  " $0}' <<<"$missing" >&2
+            ok=0
+        fi
+        stale=$(comm -13 <(printf '%s\n' "$hosts") <(printf '%s\n' "$cert"))
+        if [ -n "$stale" ]; then
+            _err "WARNING: edge-tls names without a PUBLIC_HOSTS/PRIVATE_HOSTS entry:"
+            awk 'NF {print "  " $0}' <<<"$stale" >&2
+        fi
+    else
+        private_hosts=""
+        public_hosts=""
+    fi
+
+    missing=$(comm -23 <(printf '%s\n' "$routes") <(printf '%s\n' "$cert"))
     if [ -n "$missing" ]; then
-        _err "ERROR: public routes missing from edge-public-tls:"
+        _err "ERROR: HTTPRoute hostnames missing from edge-tls:"
         awk 'NF {print "  " $0}' <<<"$missing" >&2
         ok=0
     fi
+    stale=$(comm -13 <(printf '%s\n' "$routes") <(printf '%s\n' "$cert"))
     if [ -n "$stale" ]; then
-        _err "WARNING: edge-public-tls names without an srv0 HTTPRoute (vps0-owned or stale):"
+        _err "WARNING: edge-tls names without an srv0 HTTPRoute (vps0-owned or stale):"
         awk 'NF {print "  " $0}' <<<"$stale" >&2
     fi
+
+    # Per-rule route exposure checks. Each line is name, host, parent
+    # listeners, and filter names for one rule.
+    while IFS=$'\t' read -r name host parents filters; do
+        [ -n "$host" ] || continue
+        if printf '%s\n' "$private_hosts" | grep -qxF "$host"; then
+            if grep -q 'websecure-proxy' <<<"$parents"; then
+                _err "ERROR: private route $name ($host) is attached to websecure-proxy"
+                ok=0
+            fi
+            if ! grep -q 'private-access' <<<"$filters"; then
+                _err "ERROR: private route $name ($host) is missing the private-access middleware"
+                ok=0
+            fi
+        elif [ -n "$public_hosts" ] && printf '%s\n' "$public_hosts" | grep -qxF "$host"; then
+            if ! grep -q 'websecure-proxy' <<<"$parents"; then
+                _err "ERROR: public route $name ($host) is missing websecure-proxy"
+                ok=0
+            fi
+        elif [ -n "$public_hosts$private_hosts" ]; then
+            _err "ERROR: route $name host $host is not in PUBLIC_HOSTS or PRIVATE_HOSTS"
+            ok=0
+        fi
+    done < <(yq -o=json -N 'select(.kind == "HTTPRoute")' <<<"$rendered" |
+        jq -r '.metadata.name as $n | (.spec.hostnames // [])[] as $h |
+            .spec.rules[]? as $r |
+            [$n, $h,
+             ([.spec.parentRefs[]?.sectionName // empty] | join(",")),
+             ([$r.filters[]?.extensionRef.name // empty] | unique | join(","))] | @tsv')
+
+    if ! yq -N 'select(.kind == "Middleware" and .metadata.namespace == "base" and .metadata.name == "private-access") | .metadata.name' \
+        <<<"$rendered" | grep -qx private-access; then
+        _err "ERROR: base/private-access middleware is missing"
+        ok=0
+    fi
+
+    local broad
+    broad=$(yq -N 'select(.kind == "NetworkPolicy" and .metadata.namespace == "apps") |
+        .spec.egress[]?.to[]?.ipBlock.cidr |
+        select(. == "10.42.0.0/16" or . == "10.43.0.0/16")' <<<"$rendered")
+    if [ -n "$broad" ]; then
+        _err "ERROR: apps namespace still has broad cluster egress (remove 10.42/10.43 ipBlocks):"
+        awk 'NF {print "  " $0}' <<<"$broad" >&2
+        ok=0
+    fi
+
     [ "$ok" = 1 ]
 }
 
@@ -420,6 +495,190 @@ check_resource_tiers() {
     return 0
 }
 
+# check_pod_security <rendered> — native app workloads carry the baseline
+# container hardening: no privilege escalation, all capabilities dropped, and
+# RuntimeDefault seccomp at pod or container level. HelmChart CRs are rendered
+# by their operators, not by `helm template`, so this check covers the
+# templates this repo owns; the chart values are checked separately below.
+check_pod_security() {
+    local rendered="$1" ok=1
+    local warn name cname ape drop sec automount
+
+    warn=$(yq -N 'select(.kind == "Namespace" and .metadata.name == "apps") |
+        .metadata.labels["pod-security.kubernetes.io/warn"]' <<<"$rendered" | head -1)
+    if [ "$warn" != "restricted" ]; then
+        _err "ERROR: apps namespace pod-security warn is '$warn', expected restricted"
+        ok=0
+    fi
+
+    while IFS=$'\t' read -r name automount; do
+        [ -n "$name" ] || continue
+        case "$name" in
+            logtfy) ;; # dedicated SA: the pod reads pod logs through the API
+            d4ta-flow) ;; # dedicated SA: backup tasks use pods/exec
+            *)
+                if [ "$automount" != "false" ]; then
+                    _err "ERROR: native app workload $name does not disable service-account token automount"
+                    ok=0
+                fi
+                ;;
+        esac
+    done < <(yq -N -o=json 'select((.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet") and
+        .metadata.namespace == "apps") |
+        {"name": .metadata.name, "automount": (.spec.template.spec.automountServiceAccountToken != false)}' \
+        <<<"$rendered" 2>/dev/null | jq -r 'select(.name != null) | [.name, (.automount | tostring)] | @tsv' 2>/dev/null || true)
+
+    while IFS=$'\t' read -r name cname ape drop sec; do
+        [ -n "$name" ] || continue
+        [ "$ape" = "true" ] || {
+            _err "ERROR: $name container $cname allows privilege escalation"
+            ok=0
+        }
+        [ "$drop" = "true" ] || {
+            _err "ERROR: $name container $cname does not drop ALL capabilities"
+            ok=0
+        }
+        [ "$sec" = "true" ] || {
+            _err "ERROR: $name container $cname has no RuntimeDefault seccomp profile"
+            ok=0
+        }
+    done < <(yq -N -o=json 'select((.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet") and
+        .metadata.namespace == "apps") |
+        .metadata.name as $n | .spec.template.spec as $p |
+        $p.containers[] |
+        {"name": $n, "cname": .name,
+         "ape": (.securityContext.allowPrivilegeEscalation == false),
+         "drop": ((.securityContext.capabilities.drop // []) | index("ALL") != null),
+         "sec": ((.securityContext.seccompProfile.type // "") == "RuntimeDefault" or
+                 ($p.securityContext.seccompProfile.type // "") == "RuntimeDefault")}' \
+        <<<"$rendered" 2>/dev/null | jq -r 'select(.name != null) |
+        [.name, .cname, (.ape|tostring), (.drop|tostring), (.sec|tostring)] | @tsv' 2>/dev/null || true)
+
+    while IFS=$'\t' read -r name cname ape drop sec; do
+        [ -n "$name" ] || continue
+        [ "$ape" = "true" ] || {
+            _err "ERROR: $name init container $cname allows privilege escalation"
+            ok=0
+        }
+        [ "$drop" = "true" ] || {
+            _err "ERROR: $name init container $cname does not drop ALL capabilities"
+            ok=0
+        }
+        [ "$sec" = "true" ] || {
+            _err "ERROR: $name init container $cname has no RuntimeDefault seccomp profile"
+            ok=0
+        }
+    done < <(yq -N -o=json 'select((.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet") and
+        .metadata.namespace == "apps") |
+        .metadata.name as $n | .spec.template.spec as $p |
+        ($p.initContainers // [])[] |
+        {"name": $n, "cname": .name,
+         "ape": (.securityContext.allowPrivilegeEscalation == false),
+         "drop": ((.securityContext.capabilities.drop // []) | index("ALL") != null),
+         "sec": ((.securityContext.seccompProfile.type // "") == "RuntimeDefault" or
+                 ($p.securityContext.seccompProfile.type // "") == "RuntimeDefault")}' \
+        <<<"$rendered" 2>/dev/null | jq -r 'select(.name != null) |
+        [.name, .cname, (.ape|tostring), (.drop|tostring), (.sec|tostring)] | @tsv' 2>/dev/null || true)
+
+    # The egress proxy has two phases. In log-only mode every app may use the
+    # proxy and direct egress remains as a fallback. In enforce mode only opted-in
+    # pods can reach the proxy and their direct 80/443 allowance is removed.
+    local proxy_policy internet_exclusion ha_exclusion mode proxy_config
+    proxy_policy=$(yq -N 'select(.kind == "NetworkPolicy" and .metadata.namespace == "apps" and
+        .metadata.name == "allow-egress-proxy") | .metadata.name' <<<"$rendered" | head -1)
+    if [ "$proxy_policy" != "allow-egress-proxy" ]; then
+        _err "ERROR: apps/allow-egress-proxy NetworkPolicy is missing"
+        ok=0
+    fi
+
+    local proxy_cm strict_cm broad_cm proxy_ports
+    proxy_cm=$(yq -N 'select(.kind == "ConfigMap" and .metadata.namespace == "apps" and
+        .metadata.name == "egress-proxy-env") | .metadata.name' <<<"$rendered" | head -1)
+    broad_cm=$(yq -N 'select(.kind == "ConfigMap" and .metadata.namespace == "apps" and
+        .metadata.name == "egress-proxy-broad-env") | .metadata.name' <<<"$rendered" | head -1)
+    if [ "$proxy_cm" != "egress-proxy-env" ] || [ "$broad_cm" != "egress-proxy-broad-env" ]; then
+        _err "ERROR: strict/broad egress-proxy env ConfigMaps are missing"
+        ok=0
+    fi
+
+    proxy_ports=$(yq -N -o=json 'select(.kind == "Service" and .metadata.name == "egress-proxy")' \
+        <<<"$rendered" | jq -r '[.spec.ports[]?.port] | sort | join(",")' | head -1)
+    if [ "$proxy_ports" != "3128,3129" ]; then
+        _err "ERROR: egress-proxy Service ports are '$proxy_ports' (expected 3128,3129)"
+        ok=0
+    fi
+
+    mode=$(yq -r '.EGRESS_PROXY_MODE // "log-only"' \
+        "$INFRA_ROOT/targets/$TARGET/k3s-base/values.yaml" 2>/dev/null || echo log-only)
+    case "$mode" in
+        log-only|enforce) ;;
+        *)
+            _err "ERROR: EGRESS_PROXY_MODE is '$mode' (expected log-only or enforce)"
+            ok=0
+            ;;
+    esac
+
+    internet_exclusion=$(yq -N -o=json 'select(.kind == "NetworkPolicy" and .metadata.namespace == "apps" and
+        .metadata.name == "allow-internet-egress")' <<<"$rendered" |
+        jq -r '[.spec.podSelector.matchExpressions[]? |
+         select(.key == "egress-proxy" and .operator == "NotIn") |
+         .values[]? | tostring] | join(",")' | head -1)
+    ha_exclusion=$(yq -N -o=json 'select(.kind == "NetworkPolicy" and .metadata.namespace == "apps" and
+        .metadata.name == "allow-internet-egress")' <<<"$rendered" |
+        jq -r '[.spec.podSelector.matchExpressions[]? |
+         select(.key == "app.kubernetes.io/name" and .operator == "NotIn") |
+         .values[]? | tostring] | join(",")' | head -1)
+    if [ "$mode" = "enforce" ] && { [ "$internet_exclusion" != "true" ] || [ "$ha_exclusion" != "home-assistant" ]; }; then
+        _err "ERROR: enforce mode requires allow-internet-egress to exclude proxied apps and Home Assistant"
+        ok=0
+    elif [ "$mode" = "log-only" ] && [ -n "$internet_exclusion$ha_exclusion" ]; then
+        _err "ERROR: log-only mode must keep direct egress as a fallback"
+        ok=0
+    fi
+
+    proxy_config=$(yq -N -o=json 'select(.kind == "ConfigMap" and .metadata.name == "egress-proxy-config")' \
+        <<<"$rendered" | jq -r '.data["squid.conf"] // ""')
+    if [ "$mode" = "enforce" ]; then
+        if ! grep -q '^http_port 3128 name=strict' <<<"$proxy_config" ||
+           ! grep -q '^http_port 3129 name=broad' <<<"$proxy_config" ||
+           ! grep -q '^http_access allow broad_port' <<<"$proxy_config" ||
+           ! grep -q '^http_access allow strict_port common_dst' <<<"$proxy_config" ||
+           ! grep -q '^http_access deny telemetry_dst' <<<"$proxy_config"; then
+            _err "ERROR: enforce mode requires strict/broad Squid listeners, allowlists and telemetry deny"
+            ok=0
+        fi
+    elif ! grep -q '^http_access allow all' <<<"$proxy_config" ||
+         ! grep -q '^http_port 3129 name=broad' <<<"$proxy_config"; then
+        _err "ERROR: log-only mode requires both listeners and allow-all"
+        ok=0
+    fi
+
+    if ! yq -N -o=json 'select(.kind == "NetworkPolicy" and .metadata.namespace == "apps" and
+        .metadata.name == "allow-homeassistant-egress-proxy")' <<<"$rendered" |
+        jq -r '[.spec.egress[]?.ports[]?.port] | sort | join(",")' | grep -qx '3128,3129'; then
+        _err "ERROR: Home Assistant proxy NetworkPolicy is missing both proxy ports"
+        ok=0
+    fi
+    if ! yq -N -o=json 'select(.kind == "NetworkPolicy" and .metadata.namespace == "apps" and
+        .metadata.name == "allow-linkwarden-egress-proxy")' <<<"$rendered" |
+        jq -r '[.spec.egress[]?.ports[]?.port] | sort | join(",")' | grep -qx '3128,3129'; then
+        _err "ERROR: Linkwarden proxy NetworkPolicy is missing both proxy ports"
+        ok=0
+    fi
+
+    # Edge rate limits are part of the hardening baseline.
+    local mw
+    for mw in auth-ratelimit ntfy-ratelimit admin-ratelimit; do
+        if ! yq -N -o=json 'select(.kind == "Middleware" and .metadata.namespace == "base")' \
+            <<<"$rendered" | jq -r 'select(.metadata.name != null) | .metadata.name' | grep -qx "$mw"; then
+            _err "ERROR: base/$mw middleware is missing"
+            ok=0
+        fi
+    done
+
+    [ "$ok" = 1 ]
+}
+
 # ensure_chart_deps <chart_dir> — Helm dependencies are vendored under charts/
 # (gitignored). Build them when missing or older than Chart.lock. This is the
 # only step in validate.sh that may touch the network and the chart directory;
@@ -481,8 +740,9 @@ check_helm() {
     done
 
     check_rendered_paths "$all_out" "$config_file" || ok=0
-    check_san_routes "$all_out" || ok=0
+    check_san_routes "$all_out" "$config_file" || ok=0
     check_gateway_certrefs "$all_out" || ok=0
+    check_pod_security "$all_out" || ok=0
     [ "$ok" = 1 ]
 }
 
@@ -698,11 +958,11 @@ if [ "$TARGET" = vps0 ] && [ -d "$target_dir/compose" ] && [ "$(hostname)" = vps
     bash "$INFRA_ROOT/scripts/render-vps0-authelia.sh" --check || ok=0
 fi
 
-# First-boot safety: the six user-facing apps are LAN/VPN-only while this is on.
+# First-boot safety: the remaining user-facing apps are LAN/VPN-only while this is on.
 if [ -f "$config_values" ]; then
     bootstrap=$(yq '.BOOTSTRAP_PRIVATE_APPS // "false"' "$config_values" 2>/dev/null || echo "false")
     if [ "$bootstrap" = "true" ]; then
-        echo "WARNING: BOOTSTRAP_PRIVATE_APPS=true — Home Assistant/Immich/Jellyfin/Linkwarden/Navidrome/Opodsync are LAN/VPN-only; set it to false after Authelia is Ready." >&2
+        echo "WARNING: BOOTSTRAP_PRIVATE_APPS=true — Immich/Jellyfin/Linkwarden/Navidrome/Opodsync are LAN/VPN-only; set it to false after Authelia is Ready." >&2
     fi
 fi
 

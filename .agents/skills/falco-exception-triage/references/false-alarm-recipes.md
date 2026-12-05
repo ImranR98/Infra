@@ -56,8 +56,8 @@ are stable across rollouts.
 
 ## Init containers and package managers
 
-Home Assistant's integration installer, opencode/Homebrew/npm, and Renovate can
-trigger `Package Management in Container`, `Drop and execute new binary`, and
+Home Assistant's integration installer and Renovate can trigger
+`Package Management in Container`, `Drop and execute new binary`, and
 `Run shell untrusted` during startup or dependency work.
 
 Scope by pod prefix + process, e.g. Home Assistant's installer, not the whole

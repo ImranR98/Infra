@@ -42,15 +42,22 @@ spec:
         # a manual restart (the cert content can't be hashed at render time).
         checksum/mosquitto-credentials: {{ .Values.MOSQUITTO_CREDENTIALS | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         fsGroup: 1883
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: mosquitto
           image: eclipse-mosquitto:2.0.23-openssl@sha256:6a332cc7a8dbe011cbc076180cbb76b37c6f0f55809682ea08e7980ef0112ad9
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
             runAsUser: 1883
             runAsGroup: 1883
+            runAsNonRoot: true
           ports:
             - containerPort: 1883
             - containerPort: 8883

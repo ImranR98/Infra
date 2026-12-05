@@ -94,6 +94,11 @@ spec:
     # OIDC client secret is an env secretKeyRef inside the chart values.
     podAnnotations:
       checksum/openwebui-oidc: {{ .Values.AUTHELIA_OPENWEBUI_CLIENT_SECRET_HASHABLE | sha256sum }}
+    # Egress-proxy canary. The pod label is what app-egress.yaml selects; the
+    # env vars make Python/httpx use the proxy. Keep cluster and LAN traffic
+    # direct so llama.cpp and the in-cluster service calls stay off the proxy.
+    podLabels:
+      egress-proxy: "true"
     ollama:
       enabled: false
     # The OpenAI connection is the llama.cpp router behind the llama-cpp
@@ -111,12 +116,39 @@ spec:
     websocket:
       redis:
         {{- include "infra.resources" (dict "tier" "tiny") | nindent 8 }}
+        podSecurityContext:
+          seccompProfile:
+            type: RuntimeDefault
+        containerSecurityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+            add:
+              # The redis image starts as root and switches to the redis user.
+              - CHOWN
+              - DAC_OVERRIDE
+              - FOWNER
+              - SETGID
+              - SETUID
+          seccompProfile:
+            type: RuntimeDefault
     persistence:
       enabled: true
       existingClaim: open-webui-data-pvc
     pipelines:
       persistence:
         existingClaim: open-webui-pipelines-pvc
+      podSecurityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containerSecurityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
       {{- include "infra.resources" (dict "tier" "small") | nindent 6 }}
     extraEnvVars:
       - name: ENABLE_OAUTH_SIGNUP
@@ -127,6 +159,7 @@ spec:
         value: "Authelia"
       - name: OPENID_PROVIDER_URL
         value: "https://auth.{{ .Values.SERVICES_DOMAIN }}/.well-known/openid-configuration"
+{{ include "infra.proxyEnvBroad" . | indent 6 }}
       - name: OAUTH_CLIENT_ID
         value: "open-webui"
       - name: OAUTH_CLIENT_SECRET
@@ -161,8 +194,23 @@ spec:
       fsGroup: {{ .Values.MY_UID }}
       seLinuxOptions:
         level: s0
+      seccompProfile:
+        type: RuntimeDefault
     containerSecurityContext:
       allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+        add:
+          # The chart's init container copies data as root into a PVC owned
+          # by UID 1000; the app also starts as root.
+          - CHOWN
+          - DAC_OVERRIDE
+          - FOWNER
+          - SETGID
+          - SETUID
+      seccompProfile:
+        type: RuntimeDefault
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

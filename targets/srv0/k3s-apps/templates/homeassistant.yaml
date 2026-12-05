@@ -85,6 +85,8 @@ spec:
       # Pinned to the chart's appVersion (chart tracks latest HA release) so
       # Renovate can manage bumps; a floating "stable" would only get digest-pinned.
       tag: 2026.12.0
+    env:
+{{ include "infra.proxyEnvBroad" . | indent 6 }}
     podSecurityContext:
       # spc_t (not privileged): SELinux blocks container_t from the host dbus
       # socket (Bluetooth integration -> host bluez) and the ConBee II device.
@@ -94,6 +96,8 @@ spec:
       seLinuxOptions:
         type: spc_t
         level: s0
+      seccompProfile:
+        type: RuntimeDefault
     # No hostNetwork: LAN auto-discovery (mDNS/HomeKit/Cast) is not used.
     # NET_ADMIN/NET_RAW then apply to the pod netns only, not the host stack.
     securityContext:
@@ -101,9 +105,17 @@ spec:
       # habluetooth manages the host BT adapter via direct HCI sockets
       # (needs NET_ADMIN/NET_RAW) in addition to the bluez dbus socket.
       capabilities:
+        drop:
+          - ALL
         add:
           - NET_ADMIN
           - NET_RAW
+          # The container starts as root and writes the config volume.
+          - CHOWN
+          - DAC_OVERRIDE
+          - FOWNER
+          - SETGID
+          - SETUID
     persistence:
       enabled: true
       existingClaim: homeassistant-config-pvc
@@ -183,6 +195,18 @@ spec:
       # differs — no GitHub release API polling at pod start.
       - name: integration-update
         image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+            add:
+              - CHOWN
+              - DAC_OVERRIDE
+              - FOWNER
+        envFrom:
+          - configMapRef:
+              name: egress-proxy-env
         command:
           - /bin/sh
           - -ec
@@ -265,12 +289,10 @@ metadata:
   namespace: base
 spec:
   parentRefs:
+    # LAN/VPN-only. Home Assistant has host devices and all-LAN egress; the
+    # private-access filter is the gate if this route is ever misattached.
     - name: srv0
       sectionName: websecure
-    {{- if ne .Values.BOOTSTRAP_PRIVATE_APPS "true" }}
-    - name: srv0
-      sectionName: websecure-proxy
-    {{- end }}
   hostnames:
     - ha.{{ .Values.SERVICES_DOMAIN }}
   rules:
@@ -290,6 +312,11 @@ spec:
           extensionRef:
             group: traefik.io
             kind: Middleware
+            name: private-access
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
             name: geoblock
         - type: ExtensionRef
           extensionRef:
@@ -305,6 +332,11 @@ spec:
             type: PathPrefix
             value: /
       filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: private-access
         - type: ExtensionRef
           extensionRef:
             group: traefik.io

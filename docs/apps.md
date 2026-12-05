@@ -7,29 +7,52 @@ inventory.
 
 | Area | Apps | Exposure |
 |---|---|---|
-| Personal | Home Assistant (`ha`), Immich (`immich`), Jellyfin (`tv`), Linkwarden (`links`), Navidrome (`music`), Nextcloud (`nextcloud`), Opodsync (`opodsync`) | Public + LAN/VPN; no Authelia forward-auth |
+| Personal | Home Assistant (`ha`), Immich (`immich`), Jellyfin (`tv`), Linkwarden (`links`), Navidrome (`music`), Nextcloud (`nextcloud`), Opodsync (`opodsync`) | HA is LAN/VPN-only; the rest are public + LAN/VPN. No Authelia forward-auth. |
 | Media | Frigate (`frigate`), Mosquitto, go2rtc consumer | Public/private as configured |
 | *arr stack | Prowlarr, qBittorrent, Radarr, Sonarr, Seerr, Flaresolverr | Public with app auth; qBittorrent has its own WireGuard sidecar |
 | Reading/files | FreshRSS (`rss`), FileBrowser (`files`), Plik (`send`) | `files` is private-only |
-| AI/tools | Open WebUI (`gpt`), OpenCode (`opencode`), llama.cpp endpoint (`models`) | App auth / Authelia; `models` forwards to bigpc |
+| AI/tools | Open WebUI (`gpt`), llama.cpp endpoint (`models`) | App auth / Authelia; `models` forwards to bigpc. Open WebUI is the egress-proxy canary. |
 | D4TA | Dashboard + D$CPLN, W@TXT, FL0W, TAG5, Lockdown | `data.<SERVICES_DOMAIN>` |
 | Tracking | FMD (`fmd`), FMD Stats (`fmdstats`) | Public |
-| Support | Syncthing, ntfy, Headlamp, Grafana, CrowdSec UI, Logtfy, Renovate, observability | See the linked pages |
+| Support | Syncthing, ntfy, Headlamp (private-only), Grafana, CrowdSec UI, Logtfy, Renovate, observability | See the linked pages |
 
 ### User-facing apps
 
-The six user-facing apps (Home Assistant, Immich, Jellyfin, Linkwarden, Navidrome,
-Opodsync) deliberately rely on their own auth. `BOOTSTRAP_PRIVATE_APPS` keeps them
-LAN/VPN-only during first boot.
+Home Assistant (`ha`) is LAN/VPN-only. The other five user-facing apps (Immich,
+Jellyfin, Linkwarden, Navidrome, Opodsync) are public and deliberately rely on their
+own auth. `BOOTSTRAP_PRIVATE_APPS` keeps those five LAN/VPN-only during first boot.
 
 ### D4TA (multi-module suite)
 
 D4TA is the current multi-module suite: one host, one config checkout.
 `data.<SERVICES_DOMAIN>` serves the dashboard and all modules
-(`/dscpln`, `/watxt`, `/flow`, `/tags`, `/lockdown`). The app repo publishes the
-`d4ta-*` images and a standalone Helm chart; `srv0-apps` consumes it as an OCI
-dependency. The private config is one `d4ta-config` checkout at `D4TA_CONFIG_PATH`;
-do not reintroduce the old per-app hosts/deployment names.
+(`/dscpln`, `/watxt`, `/flow`, `/tags`, `/lockdown`). The internal `/api/notify`
+endpoint is edge-gated with `private-access`; the modules call `d4ta-home` over the
+Service directly. The app repo publishes the `d4ta-*` images and a standalone Helm
+chart; `srv0-apps` consumes it as an OCI dependency. The private config is one
+`d4ta-config` checkout at `D4TA_CONFIG_PATH`; do not reintroduce the old per-app
+hosts/deployment names.
+
+### D4TA proxy support
+
+D4TA chart `0.1.5+` has opt-in `proxy` values. Infra enables them:
+
+- `home`, `dscpln`, and `watxt` use the strict `:3128` listener.
+- `flow` and its Selenium browser use the broad `:3129` listener because tasks
+  and pipelines can fetch arbitrary user-configured URLs.
+- `tags` stays direct because TAG5's `web-push` uses Node `https.request`, which
+  ignores `NODE_USE_ENV_PROXY`; proxying it needs an app-level proxy agent.
+- Each proxied module gets `envFrom` from
+  `egress-proxy-env`/`egress-proxy-broad-env`, the `egress-proxy: "true"` pod
+  label, and `NODE_USE_ENV_PROXY=1`.
+- The Selenium sidecar gets `SE_BROWSER_ARGS_PROXY` and
+  `SE_BROWSER_ARGS_PROXY_BYPASS` so Chromium uses the broad proxy.
+- The shared `NO_PROXY` covers cluster and LAN services; `*.home.imranr.dev`
+  goes through the proxy and is allowed on the strict listener.
+
+The chart does not create the ConfigMaps; Infra does. If a new module is added,
+add it to `d4ta.proxy.modules` and to the strict listener's ACL when its
+dependencies are known. Do not edit the vendored `charts/d4ta` directory.
 
 ## vps0 (Compose)
 
@@ -71,9 +94,17 @@ Frigate recordings and other replaceable bulk media are deliberately not labelle
 3. Add ingress and edge exposure per
    [Public edge: adding a public app](public-edge.md#adding-a-public-app).
 4. Add NetworkPolicies for pod-to-pod access.
-5. Label persistent app state `auto-backup: "true"` and exclude rebuildable caches.
-6. Pin images by immutable tag/digest; let Renovate manage upgrades.
-7. Run `bash scripts/validate.sh <target>` and deploy through
+5. Set the pod security baseline: no service-account token unless the app calls the
+   API, `allowPrivilegeEscalation: false`, drop `ALL` capabilities with explicit
+   adds, and `RuntimeDefault` seccomp. `validate.sh` checks native workloads.
+6. Decide egress: direct internet, strict proxy, or broad proxy. Native strict
+   apps use `envFrom: egress-proxy-env`; broad apps use
+   `egress-proxy-broad-env`. Chart workloads get the same values through their
+   env fields. Label the pod `egress-proxy: "true"` only when it is ready to lose
+   direct egress. `bash scripts/egress-report.sh 24h` shows what it uses.
+7. Label persistent app state `auto-backup: "true"` and exclude rebuildable caches.
+8. Pin images by immutable tag/digest; let Renovate manage upgrades.
+9. Run `bash scripts/validate.sh <target>` and deploy through
    [Operations: deploy](operations.md#deploy).
 
 ## Frigate model

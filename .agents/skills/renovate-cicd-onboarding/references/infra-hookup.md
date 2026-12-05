@@ -51,7 +51,7 @@ lives only in `config/srv0/values.yaml`.
 
 ```json
 {
-  "description": "One PR for every first-party image digest pin; one rollout covers the apps, nfs-server, and opencode-sandbox",
+  "description": "One PR for every first-party image digest pin; one rollout covers the apps and nfs-server",
   "matchDatasources": ["docker"],
   "matchUpdateTypes": ["digest", "pinDigest"],
   "matchPackageNames": ["/^ghcr\\.io\\/imranr98\\//"],

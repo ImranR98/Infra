@@ -1,0 +1,40 @@
+# Edge rate limits for unauthenticated or cheap-to-hit endpoints.
+#
+# These are per-client-IP limits (Traefik uses the forwarded client address;
+# the public listener trusts only the vps0 tunnel source). They complement
+# CrowdSec and Authelia's own regulation rather than replacing them.
+#
+# The auth route only applies auth-ratelimit to /api. Its /static assets are
+# exempt because the SPA loads many hashed chunks on first paint; limiting them
+# produces a blank login page. Authelia's regulation is the primary login
+# brute-force control, so this is defense in depth, not the only gate.
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: auth-ratelimit
+  namespace: base
+spec:
+  rateLimit:
+    average: 20
+    burst: 60
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: ntfy-ratelimit
+  namespace: base
+spec:
+  rateLimit:
+    average: 20
+    burst: 50
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: admin-ratelimit
+  namespace: base
+spec:
+  rateLimit:
+    average: 20
+    burst: 50

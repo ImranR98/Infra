@@ -17,6 +17,11 @@ spec:
           main:
             securityContext:
               allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+              seccompProfile:
+                type: RuntimeDefault
             env:
               DB_HOSTNAME: "immich-postgresql"
               DB_USERNAME: "postgres"
@@ -28,6 +33,8 @@ spec:
                     key: password
 
     defaultPodOptions:
+      labels:
+        egress-proxy: "true"
       # The DB credentials Secret feeds env secretKeyRefs in both Immich pods.
       annotations:
         checksum/immich-db-credentials: {{ .Values.IMMICH_DB_PASSWORD | sha256sum }}
@@ -37,11 +44,14 @@ spec:
       securityContext:
         runAsUser: {{ .Values.MY_UID }}
         runAsGroup: {{ .Values.MY_UID }}
+        runAsNonRoot: true
         fsGroup: {{ .Values.MY_UID }}
         # The library PVC holds >120k files; the default recursive chown on
         # every pod start is expensive and triggers VolumePermissionChange
         # warnings. Root ownership already matches, so only check the root.
         fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
         # container_t + s0 (verified): SELinux allows container_t the
         # /dev/dri device grant, the media-PV library read, and the
         # library PVC; s0 keeps files category-free so server/ML and the
@@ -59,11 +69,18 @@ spec:
                 tag: v3.4.2
               securityContext:
                 allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                seccompProfile:
+                  type: RuntimeDefault
               # Resources are per-component (the top-level controllers.main is
               # shared across all Immich components, so anything set there
               # leaks into valkey/ML). The vaapi grant is for transcoding.
               {{- include "infra.resources" (dict "tier" "3xlarge" "device" "vaapi") | nindent 14 }}
               env:
+{{ include "infra.proxyEnvMap" . | indent 16 }}
+                NODE_USE_ENV_PROXY: "1"
                 HWACCEL_VAAPI_ENABLED: "true"
                 # Some external-library JPEGs are truncated at the tail but
                 # still decodable leniently. Without this, vips rejects the
@@ -90,7 +107,13 @@ spec:
                 tag: v3.4.2-rocm
               securityContext:
                 allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                seccompProfile:
+                  type: RuntimeDefault
               env:
+{{ include "infra.proxyEnvMap" . | indent 16 }}
                 # Phoenix-class iGPU: without the gfx1100 ISA target the CLIP
                 # text model segfaults the ML worker.
                 HSA_OVERRIDE_GFX_VERSION: "11.0.0"
@@ -135,6 +158,13 @@ spec:
               image:
                 repository: valkey/valkey
                 tag: "9.2"
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                seccompProfile:
+                  type: RuntimeDefault
               # The chart's top-level controllers.main is shared across all
               # components, so the server's DRI grant + 8Gi limit would leak
               # into valkey; override with the tiny tier (no device).
@@ -316,16 +346,29 @@ spec:
       annotations:
         checksum/immich-db-credentials: {{ .Values.IMMICH_DB_PASSWORD | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         fsGroup: {{ .Values.MY_UID }}
         # The DB PVC is NFS-backed and its pgdata tree is owned by the
         # postgres image user; avoid a recursive chown on every pod start.
         fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: postgresql
           image: ghcr.io/immich-app/postgres:18-vectorchord1.1.1-pgvector0.8.5@sha256:4c3a3696605d5e436ca35b703c4918c46fedf8ddd3597c5610ba91c1ee3b0dd1
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                # The image entrypoint starts as root and drops to postgres.
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - SETGID
+                - SETUID
           readinessProbe:
             exec:
               command:

@@ -107,15 +107,29 @@ spec:
         app.kubernetes.io/name: frigate
         app.kubernetes.io/instance: frigate
         app.kubernetes.io/version: "0.18.2"
+        egress-proxy: "true"
       annotations:
         checksum/config: {{ printf "%s-%s-%s" (.Values.FRIGATE_ADDITIONAL_CONFIG | sha256sum) .Values.FRIGATE_MODEL_URL .Values.FRIGATE_MODEL_SHA256 | sha256sum }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       # Frigate always runs on srv0's media GPU. It never tolerates the
       # srv0-only hardware, so it can never move off the host.
       initContainers:
         - name: copyconfig
           image: ghcr.io/blakeblackshear/frigate:0.18.3-rocm
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
           volumeMounts:
             - mountPath: /config.yml
               subPath: config.yml
@@ -138,6 +152,15 @@ spec:
             runAsGroup: 0
             seLinuxOptions:
               level: s0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -170,6 +193,14 @@ spec:
         - name: clear-preview-cache
           image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
           command: ["sh", "-c", "rm -rf /media/frigate/clips/preview_restart_cache"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - DAC_OVERRIDE
+                - FOWNER
           volumeMounts:
             - name: frigate-media
               mountPath: /media/frigate
@@ -180,7 +211,16 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
+              drop:
+                - ALL
               add:
+                # s6-overlay starts as root, prepares /dev/shm and drops to
+                # the frigate user; the ROCm/VAAPI path also needs perfmon.
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - SETGID
+                - SETUID
                 - PERFMON
             seLinuxOptions:
               level: s0
@@ -222,6 +262,7 @@ spec:
             initialDelaySeconds: 30
             failureThreshold: 5
             timeoutSeconds: 10
+          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
           env:
             - name: FRIGATE_MQTT_PASSWORD
               valueFrom:

@@ -104,17 +104,32 @@ spec:
     metadata:
       labels:
         app: sonarr
+        egress-proxy: "true"
       annotations:
         checksum/sonarr-secret: {{ .Values.SONARR_API_KEY | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         seLinuxOptions:
           level: s0
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: sonarr
           image: lscr.io/linuxserver/sonarr:latest@sha256:5c943771636f8f13b833efc0eae81b9373737435a262503a29157842c052ed0b
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                # s6-overlay starts as root and drops to PUID/PGID.
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - SETGID
+                - SETUID
+                - KILL
           ports:
             - containerPort: 8989
           {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
@@ -124,6 +139,7 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
+          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
           env:
             - name: PUID
               value: "{{ .Values.MY_UID }}"

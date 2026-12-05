@@ -55,6 +55,10 @@ spec:
       annotations:
         checksum/linkwarden-secrets: {{ printf "%s|%s|%s|%s" .Values.LINKWARDEN_NEXTAUTH_SECRET .Values.AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHABLE .Values.LINKWARDEN_DB_PASSWORD .Values.LINKWARDEN_MEILI_MASTER_KEY | sha256sum }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       # The worker exits 1 (killing the container) when PostgreSQL is briefly
       # unreachable; that is upstream behaviour. This only prevents the app
       # from racing the database during startup after a node reboot.
@@ -68,13 +72,28 @@ spec:
           securityContext:
             runAsUser: 999
             runAsGroup: 999
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
       containers:
         - name: linkwarden
           image: ghcr.io/linkwarden/linkwarden:v2.17.0@sha256:7c11fde57d1a0c819b6de0079966eba3a33584d718464af7dacde22bd470ae46
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                # The image starts as root; Chromium needs to fork/exec and
+                # the app writes its data directory.
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - SETGID
+                - SETUID
           ports:
             - containerPort: 3000
           readinessProbe:
@@ -84,7 +103,16 @@ spec:
             timeoutSeconds: 5
             failureThreshold: 3
             initialDelaySeconds: 15
+          {{- include "infra.proxyEnvFromBroad" . | nindent 10 }}
           env:
+            - name: NODE_USE_ENV_PROXY
+              value: "1"
+            # Linkwarden's worker uses PROXY for Playwright/Chromium and
+            # safeFetch (the generic HTTP(S)_PROXY vars are not enough).
+            - name: PROXY
+              value: {{ include "infra.proxyBroadUrl" . | quote }}
+            - name: PROXY_BYPASS
+              value: {{ include "infra.noProxy" . | quote }}
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -177,8 +205,11 @@ spec:
       annotations:
         checksum/linkwarden-db-password: {{ .Values.LINKWARDEN_DB_PASSWORD | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: volume-permissions
           image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
@@ -190,6 +221,14 @@ spec:
               chown -R 999:999 /var/lib/postgresql/data
           securityContext:
             runAsUser: 0  # root required: chown on PVC for postgresql (uid 999)
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
           {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
           volumeMounts:
             - name: data
@@ -200,7 +239,11 @@ spec:
           securityContext:
             runAsUser: 999
             runAsGroup: 999
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           ports:
             - containerPort: 5432
           readinessProbe:
@@ -266,11 +309,18 @@ spec:
       annotations:
         checksum/linkwarden-meili-key: {{ .Values.LINKWARDEN_MEILI_MASTER_KEY | sha256sum }}
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: meilisearch
           image: getmeili/meilisearch:v1.59.0@sha256:159db8c7967f7443f7f4b73fe0382e31cbdc27727641d9867d246c71685ad0e5
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           ports:
             - containerPort: 7700
           readinessProbe:

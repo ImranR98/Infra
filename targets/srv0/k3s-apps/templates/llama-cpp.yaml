@@ -3,7 +3,7 @@ llama.cpp runs in Compose on bigpc now, not in this cluster. This file keeps
 the in-cluster address and the Models route stable:
 
   - A selectorless Service plus a hand-managed EndpointSlice points at the
-    host's LAN IP, so open-webui/opencode keep using
+    host's LAN IP, so Open WebUI keeps using
     http://llama-cpp.apps.svc.cluster.local:8080 and srv0 Traefik can route
     models.<SERVICES_DOMAIN> to the same backend (public and LAN/VPN).
   - The EndpointSlice is the only cluster object that names bigpc's address.
@@ -86,8 +86,7 @@ spec:
           port: 8080
 ---
 # The endpoint is outside the pod network, so the baseline cluster egress
-# allows do not cover it. open-webui and opencode are the only in-cluster
-# consumers.
+# allows do not cover it. Open WebUI is the only in-cluster consumer.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -97,25 +96,6 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/component: open-webui
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - ipBlock:
-            cidr: {{ $llamaHost }}/32
-      ports:
-        - protocol: TCP
-          port: 8080
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-opencode-to-llama-cpp
-  namespace: apps
-spec:
-  podSelector:
-    matchLabels:
-      app: opencode
   policyTypes:
     - Egress
   egress:

@@ -143,9 +143,22 @@ spec:
       labels:
         app: qbittorrent
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: seed-conf
           image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
           command:
             - sh
             - -c
@@ -193,6 +206,17 @@ spec:
                 command: ["sh", "-c", "mkdir -p /data/downloads/incomplete /data/Movies /data/TV && chown -R {{ .Values.MY_UID }}:{{ .Values.MY_UID }} /data/downloads /data/Movies /data/TV"]
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                # s6-overlay starts as root and drops to PUID/PGID.
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - SETGID
+                - SETUID
+                - KILL
           ports:
             - containerPort: 8080
             - containerPort: 56881
@@ -206,6 +230,8 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
+          # BitTorrent peers/trackers use arbitrary ports and the public
+          # traffic already goes through the WireGuard sidecar; keep direct.
           env:
             - name: PUID
               value: "{{ .Values.MY_UID }}"

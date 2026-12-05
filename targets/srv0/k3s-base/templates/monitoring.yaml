@@ -457,6 +457,11 @@ spec:
             group: traefik.io
             kind: Middleware
             name: forwardauth-authelia
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: admin-ratelimit
       backendRefs:
         - name: grafana
           port: 80

@@ -70,4 +70,4 @@ ip route | grep 10.100.0.0/24
 
 For path-MTU issues, inspect the `mtu-watch` logs on both tunnel containers before
 changing the MTU. For a failed public route, verify the vps0 TCP router, the srv0
-`websecure-proxy` listener, and the `edge-public-tls` certificate in that order.
+`websecure-proxy` listener, and the `edge-tls` certificate in that order.

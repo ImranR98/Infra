@@ -16,13 +16,20 @@ spec:
       repository: seerr-team/seerr
       tag: v3.5.2
     fullnameOverride: seerr
+    serviceAccount:
+      automount: false
     config:
       persistence:
         # existingClaim is used instead of inline PVC because the seerr Helm
         # chart does not support PVC labels — we need auto-backup: "true" on
         # the PVC, so we create it ourselves below.
         existingClaim: seerr-config
+    podLabels:
+      egress-proxy: "true"
     extraEnv:
+{{ include "infra.proxyEnv" . | indent 6 }}
+      - name: NODE_USE_ENV_PROXY
+        value: "1"
       - name: TZ
         value: {{ .Values.TZ }}
     {{- include "infra.resources" (dict "tier" "large") | nindent 4 }}

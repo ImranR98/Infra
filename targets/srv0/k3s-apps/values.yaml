@@ -1,13 +1,12 @@
 # values.yaml — committed defaults: machine-independent built-ins. All secrets
 # and target-specific config live in the gitignored config/srv0/values.yaml
 # (passed as a later -f, so it wins on conflicts).
-# Must match the UID/GID baked into the opencode-sandbox image (default 1000);
-# rebuild the image with --build-arg UID/GID if this changes.
+# Host UID/GID used by app workloads and hostPath ownership.
 MY_UID: 1000
 
-# First-boot switch: "true" keeps the user-facing apps (Home Assistant,
-# Immich, Jellyfin, Linkwarden, Navidrome, Opodsync) on the LAN/VPN listener
-# only until Authelia is Ready. Normally false.
+# First-boot switch: "true" keeps the remaining user-facing apps (Immich,
+# Jellyfin, Linkwarden, Navidrome, Opodsync) on the LAN/VPN listener only
+# until Authelia is Ready. Home Assistant is always LAN/VPN-only now.
 BOOTSTRAP_PRIVATE_APPS: "false"
 
 # ====== Deployment paths / LAN ======
@@ -81,3 +80,23 @@ d4ta:
     tags:
       tier: 2xlarge
       cpu: "1"
+  # The D4TA chart opts into the platform egress proxy. strict modules use the
+  # :3128 allowlist; FL0W and its Selenium browser use the :3129 broad listener
+  # because scheduled tasks/pipelines fetch arbitrary user-configured URLs.
+  proxy:
+    enabled: true
+    strictConfigMap: egress-proxy-env
+    broadConfigMap: egress-proxy-broad-env
+    strictUrl: http://egress-proxy.base.svc.cluster.local:3128
+    broadUrl: http://egress-proxy.base.svc.cluster.local:3129
+    browserBypass: "localhost;127.0.0.1;10.0.0.0/8;172.16.0.0/12;192.168.0.0/16;*.svc;*.cluster.local"
+    nodeUseEnvProxy: true
+    modules:
+      home: strict
+      dscpln: strict
+      watxt: strict
+      flow: broad
+      # TAG5 web-push uses Node https.request, which ignores
+      # NODE_USE_ENV_PROXY; keep it direct until the app supports a proxy agent.
+      tags: ""
+      browser: broad

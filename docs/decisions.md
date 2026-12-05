@@ -31,15 +31,62 @@ NFS latency is accepted because several apps share bulk data and the observabili
 stores. `local-apps` covers SQLite/POSIX workloads and the static `hostpath` PVs pin
 the Main tree. See [Platform: storage](platform.md#storage).
 
-## The six user-facing apps skip Authelia
+## User-facing apps skip Authelia
 
-These apps have their own auth and deliberately have no forward-auth filter. See
-[Apps: user-facing apps](apps.md#user-facing-apps).
+These apps have their own auth and deliberately have no forward-auth filter. Home
+Assistant is also LAN/VPN-only. See [Apps: user-facing apps](apps.md#user-facing-apps).
 
-## Exact-SAN certificates
+## Home Assistant is private-only
 
-The shared edge certificates use exact hostnames from `PUBLIC_HOSTS`/`PRIVATE_HOSTS`;
-there are no wildcards or per-app certificates. See [Public edge](public-edge.md).
+Home Assistant has host devices (`NET_ADMIN`/`NET_RAW`, ConBee/BT) and all-LAN
+egress. It stays on `websecure` with `private-access`; public exposure would be a
+larger risk than the app-to-app paths this stack accepts.
+
+## One exact-SAN edge certificate
+
+`edge-tls` covers the union of `PUBLIC_HOSTS`/`PRIVATE_HOSTS` and is attached to both
+secure listeners. There are no wildcards or per-app certificates. Private whole-app
+routes are gated by `websecure`-only placement plus the `private-access` middleware.
+See [Public edge](public-edge.md).
+
+## App egress is broad at L3; ingress is the boundary
+
+`apps` uses one default-deny egress, DNS/internet, same-namespace egress, apiserver,
+and `base/ntfy`. App-to-app acceptance is decided by each destination's
+`deny-all-ingress` plus explicit allows, not by a per-app egress matrix. This keeps
+the policy set small; a new app is reachable only from Traefik until it gets an
+explicit ingress allow.
+
+## The egress proxy is two-tier and opt-in, not transparent
+
+`base/egress-proxy` has a strict `:3128` allowlist and a broad `:3129` listener for
+apps that fetch arbitrary user-supplied content. In `enforce` mode opted-in pods
+lose direct 80/443 egress; unlabelled apps stay direct. Telemetry is denied on both
+listeners. Linkwarden keeps direct fallback because its monolith archiver uses an
+internal SSRF proxy with a direct connection; Playwright/safeFetch still use the
+broad proxy. This is weaker than a transparent/CNI FQDN policy but avoids per-pod
+iptables, TLS interception, or a CNI migration. DNS filtering is separate and
+intentionally not part of this deploy.
+
+## Native app pods keep a security baseline
+
+Owned app Deployments/StatefulSets disable service-account token automount unless
+they use the API, disable privilege escalation, drop `ALL` capabilities with explicit
+adds, and use `RuntimeDefault` seccomp. `apps` warns on PSA restricted violations
+without enforcing, because root/s6/hostNetwork holdouts are legitimate. `validate.sh`
+fails on regressions in the owned templates.
+
+## Edge rate limits are defense in depth
+
+Authelia, ntfy, and the admin dashboards carry Traefik per-IP rate limits. They
+complement CrowdSec and Authelia regulation; they are not a substitute for either.
+
+## Base egress is default-deny
+
+`base` allows DNS, same-namespace, internet 80/443, apiserver, kubelet metrics from
+Alloy, Alloy→app metrics, and the Jellyfin health probe. It does not allow base→LAN
+or general base→app/kube-system traffic. See `docs/platform.md` and
+`targets/srv0/k3s-base/templates/base-egress.yaml`.
 
 ## Hardware is fixed
 

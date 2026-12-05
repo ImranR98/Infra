@@ -43,11 +43,64 @@ Apply `base` first, then `apps`; delete in reverse order. Both use
 `helm.cattle.io/HelmChart` CRs, so the Helm release completing is not the end of the
 rollout.
 
+## NetworkPolicy model
+
+Ingress is default-deny per namespace, with Traefik ingress plus per-app allows.
+App egress allows DNS, internet, same-namespace, apiserver and `base/ntfy`; app-to-app
+acceptance is decided by the destination ingress policy. Base egress allows DNS,
+same-namespace, internet, apiserver, kubelet metrics, Alloy→app metrics and the
+Jellyfin health probe; it does not allow base→LAN or general base→app traffic.
+
+### Egress proxy
+
+`base/egress-proxy` is an explicit HTTP(S) forward proxy. It does not intercept TLS:
+Squid sees the CONNECT host, not plaintext. It has two listeners:
+
+- **`:3128` strict** — shared GitHub baseline plus per-app media/metadata domains
+  (Jellyfin, Nextcloud, *arr, Seerr, Immich, Frigate, Navidrome, FileBrowser,
+  Plik, Logtfy, Headlamp, FMD/FMD Stats).
+- **`:3129` broad** — arbitrary HTTP/HTTPS for apps that fetch user-supplied links,
+  feeds, indexers, integrations, or model endpoints: Linkwarden, Opodsync,
+  FreshRSS, Prowlarr, FlareSolverr, Home Assistant, Open WebUI.
+
+`NO_PROXY` covers cluster services, pod/service CIDRs, and the LAN; public
+`*.<SERVICES_DOMAIN>` hosts are intentionally **not** bypassed, so they are
+proxied and logged like any other destination. The strict listener allows the home
+domain for OIDC/internal app calls.
+
+Both listeners deny telemetry (`google-analytics`, Servarr/Sonarr Sentry,
+Nextcloud surveys, Navidrome insights, HA analytics, Prisma checkpoint). In
+`enforce` mode only pods labeled `egress-proxy: "true"` plus Home Assistant (via a
+dedicated policy) lose direct internet; unlabelled apps keep direct egress. Node
+apps use `NODE_USE_ENV_PROXY=1` so fetch/undici honors the env; Linkwarden
+additionally uses its native `PROXY` variable for Playwright/safeFetch.
+
+Linkwarden keeps direct egress because its monolith archiver intentionally uses an
+internal SSRF proxy with a direct connection; Playwright/safeFetch still go through
+`:3129`. HostNetwork apps (Syncthing) and OpenCanary stay direct because they cannot
+resolve or must not use the proxy. D4TA chart `0.1.5+` opts its internal modules
+into `:3128` and FL0W plus its Selenium browser into `:3129`; see
+[Apps](apps.md#d4ta-proxy-support).
+
+`EGRESS_PROXY_MODE` in `targets/srv0/k3s-base/values.yaml` selects `log-only` or
+`enforce`. Use `bash scripts/egress-report.sh 24h` to map proxy client IPs to pods
+and collapse destinations to domains.
+
+## Pod security baseline
+
+Native app workloads set `automountServiceAccountToken: false` (except Logtfy, which
+reads pod logs through the API), `allowPrivilegeEscalation: false`, drop `ALL`
+capabilities with explicit adds, and use `RuntimeDefault` seccomp. The `apps`
+namespace has PSA `audit: restricted` and `warn: restricted`; `enforce` stays
+`privileged` for the legitimate hostNetwork/hostPort/root holdouts. `validate.sh`
+checks the baseline on the rendered native app workloads. Helm chart apps carry the
+same fields through their chart values.
+
 ## Edge and routing
 
 - Traefik runs as a DaemonSet with hostPorts and no Service; the Gateway API is the
   routing layer. See [Public edge](public-edge.md).
-- cert-manager issues the two shared edge certificates from `edge-certs.yaml`.
+- cert-manager issues the shared `edge-tls` certificate from `edge-certs.yaml`.
 - The `srv0` Gateway has `web`, `websecure`, and `websecure-proxy` listeners; all
   `HTTPRoute`s live in `base` so they can reference the shared Middlewares.
 
@@ -91,8 +144,8 @@ allocatable (16 CPU / ~30GiB).
 
 Three narrow deviations, each with an inline comment:
 
-- `memLimit` raises the ceiling for rare real bursts (`linkwarden` 16Gi, `opencode`
-  4Gi); the request stays on the tier.
+- `memLimit` raises the ceiling for rare real bursts (`linkwarden` 16Gi); the
+  request stays on the tier.
 - `cpu` overrides the CPU request when CPU and memory disagree (`d4ta-tags` 1,
   `syncthing` 500m, `logtfy` 50m).
 - `custom` is for model/cache memory (`immich-machine-learning` 1Gi/8Gi) and requires
@@ -117,7 +170,6 @@ The NFS server exports:
 - `/exports/media` — read-only `Main/Media`, used as `/media/Music`, `/media/TV`,
   `/media/YouTube`
 - `/exports/apps` — dynamic `nfs-apps` volumes
-- `/exports/code-sandbox` — OpenCode sandbox host path
 
 The static `hostpath` claims cover the Main tree (`main`, `devicesync`,
 `d4ta-watxt`, `file-pipelines`, `backups`, `media`, `documents`, `whatsapp`), the

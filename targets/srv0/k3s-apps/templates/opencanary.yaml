@@ -199,15 +199,30 @@ spec:
       annotations:
         checksum/opencanary-config: {{ include "opencanary.config" . | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         fsGroup: {{ .Values.MY_UID }}
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: opencanary
           image: thinkst/opencanary:0.9.10@sha256:4e51338e3b6e349652b0604be656d9b8fc1cde2cd40409b2e956f1da3eb673a1
           securityContext:
             # runs as root: entrypoint uses sudo internally, needs low ports for honeypot
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - NET_BIND_SERVICE
+                - SETGID
+                - SETUID
           {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
+          # Deliberately no proxy env: OpenCanary has its own strict egress
+          # policy (external HTTPS only) and must not use the shared proxy.
           readinessProbe:
             tcpSocket:
               port: 21

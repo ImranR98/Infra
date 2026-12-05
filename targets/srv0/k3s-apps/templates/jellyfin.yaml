@@ -1,17 +1,6 @@
 {{- $lanCidr := required "LAN_CIDR must be set in config/srv0/values.yaml" .Values.LAN_CIDR -}}
 ---
 apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: jellyfin
-  namespace: apps
-  labels:
-    app.kubernetes.io/name: jellyfin
-    app.kubernetes.io/instance: jellyfin
-    app.kubernetes.io/version: "12.2"
-automountServiceAccountToken: true
----
-apiVersion: v1
 kind: Service
 metadata:
   name: jellyfin
@@ -55,8 +44,10 @@ spec:
         app.kubernetes.io/name: jellyfin
         app.kubernetes.io/instance: jellyfin
         app.kubernetes.io/version: "12.2"
+        egress-proxy: "true"
     spec:
-      serviceAccountName: jellyfin
+      automountServiceAccountToken: false
+      serviceAccountName: default
       # Jellyfin's libraries are NFS. The vaapi device resource is srv0-only,
       # so placement stays on srv0.
       securityContext:
@@ -64,12 +55,19 @@ spec:
         runAsGroup: {{ .Values.MY_UID }}
         seLinuxOptions:
           level: s0
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         # Jellyfin applies X-Forwarded-For only when KnownProxies is non-empty.
         # Traefik's pod IP is dynamic, so trust the k3s pod CIDR. Idempotent:
         # patches an existing network.xml, seeds a minimal one on a fresh volume.
         - name: known-proxies
           image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           command:
             - sh
             - -c
@@ -100,9 +98,14 @@ spec:
       containers:
         - name: jellyfin
           securityContext:
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           image: jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
           imagePullPolicy: IfNotPresent
+          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
           ports:
             - name: http
               containerPort: 8096

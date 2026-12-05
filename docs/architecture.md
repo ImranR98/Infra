@@ -30,27 +30,28 @@ Internet
       · home.* traffic: TLS passthrough (TCP) to 10.99.0.2:8443
   → public-exposure WireGuard (vps0 10.99.0.1 ↔ srv0 10.99.0.2)
   → srv0 Traefik websecure-proxy :8443
-      · terminates edge-public-tls
+      · terminates edge-tls
       · geoblock + CrowdSec + Authelia, then HTTPRoute
   → app Service
 ```
 
 `vps0` owns the public IP and the per-host Let's Encrypt certificates for its own
 apps. The `home.<SERVICES_DOMAIN>` tree is passed through to `srv0`, which owns the
-`edge-public-tls` certificate and its own auth/IPS policy. This keeps private hosts
-off the public listener and lets `srv0` stay functional if the public edge changes.
+`edge-tls` certificate and its own auth/IPS policy. Private hosts stay off the
+public listener through route placement plus `private-access`, and `srv0` stays
+functional if the public edge changes.
 
 ### LAN and VPN
 
 ```text
 client → remote-access AmneziaWG (10.100.0.0/24)
-       → srv0 Traefik :443 (edge-private-tls)
+       → srv0 Traefik :443 (edge-tls + private-access for private routes)
        → app Service
 ```
 
 The remote-access DNS pod answers `*.<SERVICES_DOMAIN>` with `10.100.0.1`, so normal
-service URLs keep working. `files.<SERVICES_DOMAIN>` is private-only; the six
-user-facing apps are LAN/VPN-reachable without a forward-auth filter.
+service URLs keep working. `files` and `ha` are private-only; the remaining
+public user-facing apps are LAN/VPN-reachable without a forward-auth filter.
 
 ### Management paths
 

@@ -33,6 +33,7 @@ spec:
       labels:
         app: syncthing
     spec:
+      automountServiceAccountToken: false
       hostNetwork: true
       securityContext:
         runAsUser: {{ .Values.MY_UID }}
@@ -43,12 +44,22 @@ spec:
         seLinuxOptions:
           type: spc_t
           level: s0
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: fix-perms
           image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
           command: ["sh", "-c", "chown -R {{ .Values.MY_UID }}:{{ .Values.MY_UID }} /var/syncthing/config; chown {{ .Values.MY_UID }}:{{ .Values.MY_UID }} /var/syncthing/data"]
           securityContext:
             runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
           volumeMounts:
             - name: syncthing-config
               mountPath: /var/syncthing/config
@@ -70,7 +81,14 @@ spec:
             - "--data"
             - "/var/syncthing/data"
           securityContext:
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          # hostNetwork: the pod uses the node resolver, which cannot resolve
+          # the in-cluster egress-proxy Service. Keep Syncthing on direct
+          # egress and out of the observation set.
           env:
             - name: STGUIADDRESS
               value: "127.0.0.1:8384"

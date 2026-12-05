@@ -3,7 +3,6 @@
 /exports *(rw,fsid=0,crossmnt,no_subtree_check,insecure,root_squash)
 /exports/media *(ro,fsid=9,no_subtree_check,insecure,root_squash)
 /exports/apps *(rw,fsid=8,crossmnt,no_subtree_check,insecure,no_root_squash)
-/exports/code-sandbox *(rw,fsid=7,no_subtree_check,insecure,root_squash)
 {{- end -}}
 ---
 apiVersion: apps/v1
@@ -90,8 +89,6 @@ spec:
               name: media-storage
             - mountPath: /exports/apps
               name: apps-storage
-            - mountPath: /exports/code-sandbox
-              name: code-sandbox-storage
 
             - mountPath: /var/lib/nfs/etab
               name: nfs-exports
@@ -116,10 +113,7 @@ spec:
           hostPath:
             path: {{ include "path.infraState" . }}/k3s_live_state/app-data
             type: DirectoryOrCreate
-        - name: code-sandbox-storage
-          hostPath:
-            path: {{ include "path.sandbox" . }}
-            type: DirectoryOrCreate
+
 ---
 ---
 apiVersion: v1

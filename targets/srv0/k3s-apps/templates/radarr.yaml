@@ -104,17 +104,32 @@ spec:
     metadata:
       labels:
         app: radarr
+        egress-proxy: "true"
       annotations:
         checksum/radarr-secret: {{ .Values.RADARR_API_KEY | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       securityContext:
         seLinuxOptions:
           level: s0
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: radarr
           image: lscr.io/linuxserver/radarr:latest@sha256:77dff080a4596fc5d13ed3af0753aa34747d7b600b8d7b831b6f5bb9e1cbeb9b
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                # s6-overlay starts as root and drops to PUID/PGID.
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - SETGID
+                - SETUID
+                - KILL
           ports:
             - containerPort: 7878
           {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
@@ -124,6 +139,7 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
+          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
           env:
             - name: PUID
               value: "{{ .Values.MY_UID }}"

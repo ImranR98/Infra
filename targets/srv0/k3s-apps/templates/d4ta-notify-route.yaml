@@ -1,0 +1,34 @@
+# The D4TA notification relay endpoint is called by the D4TA modules over the
+# in-cluster Service, never by an external client. The chart's catch-all route
+# would otherwise expose /api/notify publicly and it is auth-exempt in
+# d4ta-home. This more-specific route gates it with private-access; LAN/VPN
+# clients keep the old behavior, public clients receive 403.
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: d4ta-notify-private
+  namespace: base
+spec:
+  parentRefs:
+    - name: srv0
+      sectionName: websecure
+    - name: srv0
+      sectionName: websecure-proxy
+  hostnames:
+    - data.{{ .Values.SERVICES_DOMAIN }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/notify
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: private-access
+      backendRefs:
+        - name: d4ta-home
+          namespace: apps
+          port: 8080
