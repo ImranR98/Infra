@@ -180,7 +180,7 @@ groups:
           summary: The NFS server has no available replicas; nfs-apps PVCs will fail
 
       - alert: FalcoNotReady
-        expr: kube_daemonset_status_number_ready{namespace="base",daemonset="falco"} < bool on() group_left() count(kube_node_status_condition{condition="Ready",status="true"} == 1)
+        expr: kube_daemonset_status_number_ready{namespace="base",daemonset="falco"} < on() group_left() count(kube_node_status_condition{condition="Ready",status="true"} == 1)
         for: 15m
         labels:
           severity: critical
