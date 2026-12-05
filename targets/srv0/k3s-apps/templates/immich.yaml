@@ -90,10 +90,29 @@ spec:
                 # Phoenix-class iGPU: without the gfx1100 ISA target the CLIP
                 # text model segfaults the ML worker.
                 HSA_OVERRIDE_GFX_VERSION: "11.0.0"
-              # ML memory tracks the loaded model (spikes to ~6Gi when the
-              # model loads, ~170Mi idle), so it is sized explicitly rather
-              # than from the request tier; 6Gi OOM-killed it once, 8Gi fits.
-              {{- include "infra.resources" (dict "tier" "custom" "cpu" "500m" "memRequest" "1Gi" "memLimit" "8Gi" "device" "amd-igpu") | nindent 14 }}
+                # v2 exports avoid the MIGraphX GPU wedge seen on gfx1103
+                # during model compilation:
+                # https://github.com/immich-app/immich/issues/32046
+                MACHINE_LEARNING_MODEL_REVISION: "v2"
+                # Each request thread keeps its own MIGraphX host buffers until
+                # the model unloads; cap the pool so a backlog cannot grow the
+                # worker past its limit:
+                # https://github.com/immich-app/immich/issues/32816
+                MACHINE_LEARNING_REQUEST_THREADS: "2"
+                # The default ROCm worker timeout is 900s. The first compile of
+                # a new OCR canvas can exceed it, killing the worker mid-build:
+                # https://github.com/immich-app/immich/issues/32046
+                MACHINE_LEARNING_WORKER_TIMEOUT: "3600"
+              # ML memory tracks the loaded models plus every resident compiled
+              # graph. 8Gi was sized before OCR/v2; an OCR backlog now holds
+              # several hundred MB per shape and can approach the old ceiling:
+              # https://github.com/immich-app/immich/issues/32816
+              {{- include "infra.resources" (dict "tier" "custom" "cpu" "500m" "memRequest" "2Gi" "memLimit" "12Gi" "device" "amd-igpu") | nindent 14 }}
+      persistence:
+        cache:
+          enabled: true
+          type: persistentVolumeClaim
+          existingClaim: immich-ml-cache-pvc
       defaultPodOptions:
         securityContext:
           seLinuxOptions:
@@ -242,6 +261,27 @@ spec:
     requests:
       storage: 50Gi
   storageClassName: nfs-apps
+---
+# MIGraphX compiles one program per model/input shape and keeps every compiled
+# program resident; OCR alone has 7 detection canvases and 6 recognition widths
+# (https://github.com/immich-app/immich/issues/32816). The cache must survive
+# pod recreation, otherwise every deploy/eviction recompiles for tens of
+# minutes at full CPU (https://github.com/immich-app/immich/issues/32046).
+# The compiled manifests are keyed by ORT/MIGraphX versions, so an Immich
+# update can still invalidate this cache; re-run the one-off preload_models
+# warm-up after such an update before resuming ML jobs.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: immich-ml-cache-pvc
+  namespace: apps
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: local-apps
 ---
 apiVersion: v1
 kind: Secret
