@@ -106,20 +106,19 @@ same fields through their chart values.
 
 ## Hardware
 
-The generic device plugin generates resources from sysfs and `/dev` at startup:
+The generic device plugin uses a static config rendered by the base chart:
 
 | Resource | Current use |
 |---|---|
 | `infra.local/amd-igpu` | Frigate ROCm detector, Immich ML |
 | `infra.local/vaapi` | Jellyfin, Immich server |
 | `infra.local/conbee` | Home Assistant ConBee II |
-| `infra.local/intel-gpu`, `infra.local/amd-dgpu` | Advertised by the plugin; no chart uses them |
 
-The configuration is fixed in the charts: Frigate and Immich ML use ROCm on
+The configuration is fixed in the chart: Frigate and Immich ML use ROCm on
 `amd-igpu`, Jellyfin/Immich server use VAAPI, and Home Assistant always mounts the
-ConBee II and host Bluetooth socket. There is no `GPU_PROFILE` matrix. The plugin can
-still advertise Intel/dGPU resources if the hardware changes, but workloads must be
-updated explicitly.
+ConBee II and host Bluetooth socket. There is no `GPU_PROFILE` matrix and no runtime
+sysfs discovery; a hardware change updates the device list in
+`targets/srv0/k3s-base/templates/generic-device-plugin.yaml`.
 
 ## Resource sizing
 
@@ -161,7 +160,7 @@ Three storage paths:
 | Class | Backing | Use |
 |---|---|---|
 | `nfs-apps` | NFS CSI, `nfs-server.base.svc.cluster.local`, share `/apps` | Default RWX app data; Postgres and observability stores |
-| `local-apps` | Dedicated local-path provisioner, `~/infra_state/k3s_live_state/app-data` | SQLite and single-node workloads that need a real filesystem; RWO |
+| `local-apps` | Upstream `local-path-provisioner` chart, `~/infra_state/k3s_live_state/app-data` | SQLite and single-node workloads that need a real filesystem; RWO |
 | `hostpath` | Static PV/PVC with `nodeAffinity` on `infra.local/hostpath-main` | The Main tree and other host-owned data |
 
 The NFS server exports:
@@ -185,10 +184,11 @@ See `targets/srv0/k3s-base/templates/nfs-server.yaml`, `local-apps.yaml`,
 
 ## Helm
 
-Only project-maintained charts are allowed; `validate.sh` enforces the allowlist.
-Home Assistant is the single third-party exception. Pin `image.repository`/
-`image.tag` on app-version-sensitive charts so Renovate tracks the app, not just the
-chart.
+Official upstream project charts and the maintained `bjw-s/app-template` are allowed;
+unmaintained or abandoned charts are not. `validate.sh` enforces the allowlist and
+renders app-template HelmChart CRs so the route and pod-security checks still apply.
+Pin `image.repository`/`image.tag` on app-version-sensitive charts so Renovate tracks
+the app, not just the chart.
 
 ## Compose targets
 

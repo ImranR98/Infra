@@ -87,7 +87,12 @@ spec:
           podSelector:
             matchLabels:
               app: opencanary
-        # Grafana alert notifications.
+        # Prometheus Alertmanager -> ntfy bridge.
+        - podSelector:
+            matchLabels:
+              app: alertmanager-ntfy
+        # Grafana alert notifications (legacy contact point retained until the
+        # Prometheus/Alertmanager path is fully verified).
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: grafana

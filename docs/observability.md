@@ -14,8 +14,11 @@ the apps. It uses in-cluster storage and a small set of dashboards.
   pod logs to it.
 - **Grafana** runs on a 5Gi `local-apps` PVC, uses Authelia OIDC, and provisions:
   - the six dotdc Kubernetes dashboards;
-  - the Kubernetes logs dashboard;
-  - the Falco overview/health dashboards.
+  - the upstream Loki Kubernetes logs dashboard (Grafana.com 15141);
+  - the upstream Falco drill-down dashboard (Grafana.com 24355). The older
+    Grafana overview dashboard remains in the migrated Grafana database as an
+    unmanaged legacy panel set. Both Grafana.com dashboards are pinned by
+    `gnetId`/`revision`; Renovate updates the revision through a custom datasource.
 - **infra-health-exporter** exports app health signals used by the dashboards/alerts.
 
 Grafana is at `grafana.<SERVICES_DOMAIN>`. Prometheus and Loki are internal Services;
@@ -23,10 +26,30 @@ use Grafana Explore or `kubectl port-forward`.
 
 ## Alerting
 
-- Grafana file-provisions contact points, rules, policies, and templates from
-  `targets/srv0/k3s-base/files/alerting/`.
-- The contact point posts to the in-cluster **ntfy** Service with the write-only
-  token; ntfy is also a user-facing app at `ntfy.<SERVICES_DOMAIN>`.
+- Prometheus evaluates the rules in
+  `targets/srv0/k3s-base/files/alerting/rules.yaml`; the upstream chart embeds them
+  in its ConfigMap at `/etc/config/alerting_rules.yml` and Prometheus sends firing
+  alerts to Alertmanager.
+- Alertmanager (`base/alertmanager`, a StatefulSet) posts to `alertmanager-ntfy`, a
+  small upstream bridge that publishes to the in-cluster **ntfy** Service with the
+  write-only token. ntfy is also a user-facing app at `ntfy.<SERVICES_DOMAIN>`.
+- Check the live path with:
+
+  ```bash
+  kubectl -n base exec deploy/prometheus -c prometheus-server -- \
+    promtool check config /etc/config/prometheus.yml
+  kubectl -n base exec deploy/prometheus -c prometheus-server -- \
+    promtool check rules /etc/config/alerting_rules.yml
+  kubectl -n base exec alertmanager-0 -c alertmanager -- \
+    amtool check-config /etc/alertmanager/alertmanager.yml
+  kubectl -n base exec alertmanager-0 -c alertmanager -- \
+    amtool alert --alertmanager.url=http://localhost:9093
+  ```
+
+  Test delivery with `amtool alert add` and confirm the bridge logs
+  `Successfully forwarded alert to ntfy`.
+- Grafana unified alerting is disabled so the old file-provisioned rules retained in
+  the Grafana database cannot send duplicate notifications.
 - **Logtfy** runs on `srv0` and `vps0`, tails journal/container/Traefik logs, and
   posts selected events to ntfy (SSH logins, Authelia logins, geoblock decisions,
   public-exposure preboot handshakes).
@@ -38,7 +61,7 @@ use Grafana Explore or `kubectl port-forward`.
 
 | UI | Host | Notes |
 |---|---|---|
-| Grafana | `grafana.<SERVICES_DOMAIN>` | Authelia OIDC; dashboards + alerts |
+| Grafana | `grafana.<SERVICES_DOMAIN>` | Authelia OIDC; dashboards (alerting is Prometheus-native) |
 | Headlamp | `k8s.<SERVICES_DOMAIN>` | Read-only Kubernetes UI via a scoped ClusterRole |
 | Dozzle | `docker.<CLOUD_SERVICES_DOMAIN>` | vps0 container logs; read-only Docker socket proxy |
 | Uptime Kuma | `uptime.<CLOUD_SERVICES_DOMAIN>` | vps0 service uptime checks |

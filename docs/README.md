@@ -23,6 +23,8 @@ Target roles and request paths: [Architecture](architecture.md#targets).
 |---|---|
 | How do I deploy a target? | [Operations: deploy](operations.md#deploy) |
 | How do I add an app? | [Apps: adding an app](apps.md#adding-an-app) |
+| How do I add an app-template app? | [Apps: adding an app](apps.md#adding-an-app) |
+| How do I check active alerts? | [Observability: alerting](observability.md#alerting) |
 | How do I restore a backup? | [Operations: backups](operations.md#backups) |
 | Why NFS and `local-apps`? | [Platform: storage](platform.md#storage) |
 | How does public traffic reach srv0? | [Architecture](architecture.md#request-paths) |

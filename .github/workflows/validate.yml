@@ -82,9 +82,6 @@ jobs:
             exit 1
           fi
 
-      - name: Device plugin fixtures
-        run: bash scripts/test-device-plugin.sh
-
       - name: Renovate config
         run: |
           set -euo pipefail

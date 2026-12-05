@@ -1,0 +1,185 @@
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: alertmanager
+  namespace: base
+spec:
+  chart: alertmanager
+  repo: https://prometheus-community.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: base
+  createNamespace: false
+  version: 2.5.3
+  valuesContent: |-
+    image:
+      repository: quay.io/prometheus/alertmanager
+      # The tag carries the digest so Renovate's docker manager tracks it.
+      tag: v0.35.1@sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09
+    fullnameOverride: alertmanager
+    automountServiceAccountToken: false
+    persistence:
+      enabled: false
+    configmapReload:
+      # The chart adds a config checksum annotation when the sidecar is
+      # disabled, so config changes roll Alertmanager without an extra image.
+      enabled: false
+    config:
+      enabled: true
+      global:
+        resolve_timeout: 5m
+      templates: []
+      route:
+        receiver: ntfy
+        group_by: [alertname]
+        group_wait: 30s
+        group_interval: 5m
+        repeat_interval: 12h
+      receivers:
+        - name: ntfy
+          webhook_configs:
+            - url: http://alertmanager-ntfy.base.svc.cluster.local:8000/hook
+              send_resolved: true
+    {{- $amResources := include "infra.resources" (dict "tier" "small") | fromYaml }}
+    resources:
+{{ toYaml $amResources.resources | indent 6 }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: alertmanager-ntfy
+  namespace: base
+type: Opaque
+stringData:
+  config.yml: |
+    http:
+      addr: :8000
+    ntfy:
+      baseurl: http://ntfy.base.svc.cluster.local:3000
+      auth:
+        token: {{ .Values.NTFY_WRITE_ONLY_ACCOUNT_TOKEN | quote }}
+      notification:
+        topic: {{ printf "%s_services_grafana" .Values.TARGET | quote }}
+        priority: |
+          status == "firing" ? "urgent" : "default"
+        tags:
+          - tag: rotating_light
+            condition: status == "firing"
+          - tag: white_check_mark
+            condition: status == "resolved"
+        templates:
+          title: |
+            {{ `{{ if eq .Status "resolved" }}Resolved: {{ end }}{{ index .Annotations "summary" }}` }}
+          description: |
+            {{ `{{ index .Annotations "summary" }}` }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager-ntfy
+  namespace: base
+  labels:
+    app: alertmanager-ntfy
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: alertmanager-ntfy
+  template:
+    metadata:
+      labels:
+        app: alertmanager-ntfy
+      annotations:
+        checksum/config: {{ .Values.NTFY_WRITE_ONLY_ACCOUNT_TOKEN | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bridge
+          image: ghcr.io/alexbakker/alertmanager-ntfy:1.2.1@sha256:2a862f23c8fb67f777824979487c06a417b2f9bbbc2eb45a974a1fb45b9bbff3
+          args:
+            - --configs
+            - /etc/alertmanager-ntfy/config.yml
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alertmanager-ntfy
+              readOnly: true
+      volumes:
+        - name: config
+          secret:
+            secretName: alertmanager-ntfy
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager-ntfy
+  namespace: base
+spec:
+  selector:
+    app: alertmanager-ntfy
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-alertmanager-ingress
+  namespace: base
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alertmanager
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: prometheus
+      ports:
+        - protocol: TCP
+          port: 9093
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-alertmanager-ntfy-ingress
+  namespace: base
+spec:
+  podSelector:
+    matchLabels:
+      app: alertmanager-ntfy
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alertmanager
+      ports:
+        - protocol: TCP
+          port: 8000
+  policyTypes:
+    - Ingress

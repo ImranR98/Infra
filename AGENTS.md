@@ -26,6 +26,10 @@ Targets, request paths, and design goals: `docs/architecture.md`.
   `k3s_live_state/`.
 - **Keep secrets out of git** — `config/`, `compose.private.yaml`, and
   `targets/*/compose/.env` are ignored. See `docs/configuration.md`.
+- **Never put secret values in HelmChart `valuesContent`** — HelmChart CRs are
+  readable as ordinary resources. Create a Secret in the outer chart and use
+  `valueFrom.secretKeyRef`; app-template `secrets` values are for non-sensitive
+  chart data only.
 - **New components need NetworkPolicies and `infra.resources` tiers** — raw
   `memory:`/`cpu:` keys are rejected by `validate.sh`. Native app workloads also keep
   the security baseline (no token automount unless the API is used,
@@ -36,14 +40,15 @@ Targets, request paths, and design goals: `docs/architecture.md`.
   PVs or raw hostPath app data. See `docs/platform.md#storage`.
 - **Hardware**: use `infra.local/amd-igpu`, `infra.local/vaapi`, or
   `infra.local/conbee`; workloads are fixed to the current AMD/VAAPI/ConBee board.
-  The generic device plugin also advertises Intel/dGPU resources, but no chart uses
-  them. See `docs/platform.md#hardware`.
+  The device list is static in the base chart; no generic Intel/dGPU resources are
+  advertised. See `docs/platform.md#hardware`.
 - **Renovate**: app repos extend `renovate-preset.json`; non-major app PRs auto-merge
   after `test`, majors wait on the Dependency Dashboard. Infra PRs are never
   auto-merged. Never hand-pin an app digest. See `docs/operations.md#updates`.
-- **Helm**: only project-maintained charts; Home Assistant is the single third-party
-  exception. Pin app-version-sensitive chart images so Renovate tracks the app. See
-  `docs/platform.md#helm`.
+- **Helm**: official upstream project charts and maintained `bjw-s/app-template` are
+  allowed; unmaintained charts are not. `validate.sh` renders app-template CRs through
+  the same route/pod-security gate. Pin app-version-sensitive chart images so
+  Renovate tracks the app. See `docs/platform.md#helm`.
 - **D4TA is one suite, one host** — `data.<SERVICES_DOMAIN>` carries the dashboard and
   modules. Don't reintroduce per-app hosts/deployment names. Chart `0.1.5+` owns
   proxy env/labels; FL0W and its browser are broad, the other modules are strict.

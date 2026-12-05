@@ -70,7 +70,8 @@ listener and carry `private-access`.
   local admin fallback is `/login?direct=1`. `NEXTCLOUD_ADMIN_USER` must match an
   Authelia username because `preferred_username` becomes the Nextcloud UID.
 - **CrowdSec** runs on `vps0` and `srv0`; the srv0 chart includes the LAPI, agent,
-  AppSec, and a cert-roll CronJob. Its CA (`crowdsec-pki.yaml`) is a long-lived
+  AppSec, and a cert-roll CronJob whose Role can read only the five cert Secrets
+  and patch the four CrowdSec workloads. Its CA (`crowdsec-pki.yaml`) is a long-lived
   trust anchor so only the 90-day leaves rotate. Do not add personal group names
   to charts.
 - **Falco** and **OpenCanary** are separate detection systems, documented in

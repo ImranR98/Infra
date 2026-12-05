@@ -48,6 +48,10 @@ Compose always needs this file. Passing any `--env-file` disables Compose's auto
   PEM/JWKS values.
 - Keep secrets out of chart templates and command lines. The validator prints key
   names, never values.
+- Never put secret values in HelmChart `valuesContent`; HelmChart CRs are readable as
+  ordinary resources. Create a Secret in the outer chart and use
+  `valueFrom.secretKeyRef`. app-template `secrets` values are for non-sensitive chart
+  data only.
 - Nextcloud OIDC uses `AUTHELIA_NEXTCLOUD_CLIENT_SECRET_HASHABLE` (plaintext, also
   mounted into the Nextcloud seed Job) and `_HASHED` (the Authelia PBKDF2 digest).
   Generate them together with the pinned Authelia image; they must match.
