@@ -528,6 +528,7 @@ check_pod_security() {
         {"name": .metadata.name, "automount": (.spec.template.spec.automountServiceAccountToken != false)}' \
         <<<"$rendered" 2>/dev/null | jq -r 'select(.name != null) | [.name, (.automount | tostring)] | @tsv' 2>/dev/null || true)
 
+    # shellcheck disable=SC2016  # $n/$p are yq variables, not shell ones
     while IFS=$'\t' read -r name cname ape drop sec; do
         [ -n "$name" ] || continue
         [ "$ape" = "true" ] || {
@@ -554,6 +555,7 @@ check_pod_security() {
         <<<"$rendered" 2>/dev/null | jq -r 'select(.name != null) |
         [.name, .cname, (.ape|tostring), (.drop|tostring), (.sec|tostring)] | @tsv' 2>/dev/null || true)
 
+    # shellcheck disable=SC2016  # $n/$p are yq variables, not shell ones
     while IFS=$'\t' read -r name cname ape drop sec; do
         [ -n "$name" ] || continue
         [ "$ape" = "true" ] || {
@@ -591,7 +593,7 @@ check_pod_security() {
         ok=0
     fi
 
-    local proxy_cm strict_cm broad_cm proxy_ports
+    local proxy_cm broad_cm proxy_ports
     proxy_cm=$(yq -N 'select(.kind == "ConfigMap" and .metadata.namespace == "apps" and
         .metadata.name == "egress-proxy-env") | .metadata.name' <<<"$rendered" | head -1)
     broad_cm=$(yq -N 'select(.kind == "ConfigMap" and .metadata.namespace == "apps" and
