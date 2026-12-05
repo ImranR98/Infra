@@ -28,7 +28,8 @@ acl common_dst dstdomain .github.com .githubusercontent.com .githubassets.com .{
 
 # Strict app groups. Apps using the broad port (Linkwarden, Opodsync,
 # FreshRSS, Prowlarr, FlareSolverr, Home Assistant, Open WebUI) are not listed
-# here because 3129 allows any destination.
+# here because 3129 allows any destination. Home Assistant's alerts host is
+# listed below for components that opt into the strict listener.
 acl frigate_dst dstdomain .frigate.video .ntfy.sh
 acl jellyfin_dst dstdomain .jellyfin.org .themoviedb.org .tmdb.org .thetvdb.com .opensubtitles.com .opensubtitles.org .omdbapi.com .musicbrainz.org .coverartarchive.org .fanart.tv .trakt.tv .subdl.com
 acl navidrome_dst dstdomain .navidrome.org .last.fm .audioscrobbler.com .spotify.com
@@ -41,6 +42,7 @@ acl fmd_dst dstdomain .fmd-foss.org .gitlab.com .googleapis.com .push.apple.com 
 acl fmdstats_dst dstdomain .fmd-foss.org .gitlab.com .googleapis.com .push.apple.com .push.services.mozilla.com .notify.windows.com
 acl logtfy_dst dstdomain .ntfy.sh
 acl headlamp_dst dstdomain .headlamp.dev
+acl homeassistant_alerts_dst dstdomain alerts.home-assistant.io
 # D4TA home/notify and TAG5 web-push endpoints. FL0W and its browser use the
 # broad listener because tasks/pipelines fetch arbitrary URLs.
 acl d4ta_dst dstdomain .ntfy.sh .googleapis.com .push.apple.com .push.services.mozilla.com .notify.windows.com
@@ -65,6 +67,7 @@ http_access allow strict_port fmd_dst
 http_access allow strict_port fmdstats_dst
 http_access allow strict_port logtfy_dst
 http_access allow strict_port headlamp_dst
+http_access allow strict_port homeassistant_alerts_dst
 http_access allow strict_port d4ta_dst
 {{- else }}
 # Log-only observation: both listeners allow every destination except
