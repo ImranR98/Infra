@@ -30,6 +30,18 @@
     },
     {
       "customType": "regex",
+      "description": "app-template inline image dicts: single-line \"image\" (dict \"repository\" \"...\" \"tag\" \"value@digest\"). The generic K3s manager only covers multi-line repository/tag pairs and image: lines, so these refs are otherwise invisible to Renovate.",
+      "managerFilePatterns": [
+        "/targets\\/srv0\\/k3s-apps\\/templates\\/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "\"image\"\\s+\\(dict\\s+\"repository\"\\s+\"(?<depName>[^\"]+)\"\\s+\"tag\"\\s+\"(?<currentValue>[^\"@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\""
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "immich-machine-learning: GHCR publishes 200k+ tags (per-commit/PR/variant builds), so the docker datasource's fetch-all-pages enumeration intermittently fails and Renovate skips the update with no-result. Look the version up from the immich GitHub releases instead (tiny list, authenticated by the platform token). The template is fixed to the -rocm variant; currentValue captures only the base version.",
       "managerFilePatterns": [
         "/targets\\/srv0\\/k3s-apps\\/templates\\/immich.yaml/"
