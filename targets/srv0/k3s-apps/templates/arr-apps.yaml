@@ -244,7 +244,7 @@ spec:
     {{- include "arr.app" (dict
         "name" "sonarr"
         "root" .Values
-        "image" (dict "repository" "lscr.io/linuxserver/sonarr" "tag" "latest@sha256:5c943771636f8f13b833efc0eae81b9373737435a262503a29157842c052ed0b")
+        "image" (dict "repository" "lscr.io/linuxserver/sonarr" "tag" "latest@sha256:8f4571cb63ab8f187723a0aa23c9346f5d12b85352e864267e1885ccbafca535")
         "apiKeyEnv" "SONARR__AUTH__APIKEY"
         "secretName" "sonarr-secret"
         "podAnnotations" (dict "checksum/sonarr-secret" (.Values.SONARR_API_KEY | sha256sum))
@@ -274,7 +274,7 @@ spec:
     {{- include "arr.app" (dict
         "name" "prowlarr"
         "root" .Values
-        "image" (dict "repository" "lscr.io/linuxserver/prowlarr" "tag" "latest@sha256:2806c9b763810589c42157730d547c293639e55c7610e9f5069314854639ec48")
+        "image" (dict "repository" "lscr.io/linuxserver/prowlarr" "tag" "latest@sha256:5411875d60114c4cedeb0a681b531da790b22e1901d7b15563a742dccea6e628")
         "apiKeyEnv" "PROWLARR__AUTH__APIKEY"
         "secretName" "prowlarr-secret"
         "podAnnotations" (dict "checksum/prowlarr-secret" (.Values.PROWLARR_API_KEY | sha256sum))
