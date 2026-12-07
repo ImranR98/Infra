@@ -2,9 +2,12 @@
 # ConfigMap mount (not the chart's alerting values, so Grafana's label
 # templates are not interpreted by Helm).
 #
-# Classic conditions fire when `last > 0`, so comparisons use PromQL
-# `bool` to return 1/0 instead of preserving a meaningful 0 (for example
-# a 0% availability ratio).
+# Every rule uses a Reduce + Threshold pipeline. Grafana creates one alert
+# instance per series and preserves the series labels (task, node, deployment,
+# pod, etc.), so the active-alert page and notifications name the resource.
+# The threshold fires when the reduced value is > 0, so comparisons use PromQL
+# `bool` to return 1/0 instead of preserving a meaningful 0 (for example a 0%
+# availability ratio).
 # Summaries are intentionally static. Grafana's default notification
 # message includes the alert labels (namespace, deployment, pod, name,
 # task, etc.), so the specific resource is still visible without
@@ -18,7 +21,7 @@ groups:
     rules:
       - uid: infra-node-io-pressure
         title: NodeIoPressure
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -39,7 +42,31 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: &classic_condition
+            model: &reduce_model
+              conditions:
+                - evaluator:
+                    params: []
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [B]
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              reducer: last
+              refId: B
+              type: reduce
+          - refId: C
+            datasourceUid: __expr__
+            model: &threshold_model
               conditions:
                 - evaluator:
                     params: [0]
@@ -47,15 +74,19 @@ groups:
                   operator:
                     type: and
                   query:
-                    params: [A]
+                    params: [C]
                   reducer:
+                    params: []
                     type: last
                   type: query
               datasource:
                 type: __expr__
                 uid: __expr__
-              refId: B
-              type: classic_conditions
+              expression: B
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
         noDataState: OK
         execErrState: Error
         for: 10m
@@ -65,7 +96,7 @@ groups:
           severity: warning
       - uid: infra-filesystem-space-low
         title: FilesystemSpaceLow
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -86,7 +117,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 15m
@@ -96,7 +130,7 @@ groups:
           severity: warning
       - uid: infra-node-unhealthy
         title: NodeUnhealthy
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -118,7 +152,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 5m
@@ -133,7 +170,7 @@ groups:
     rules:
       - uid: infra-pvc-problem
         title: PVCProblem
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -155,7 +192,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 15m
@@ -170,7 +210,7 @@ groups:
     rules:
       - uid: infra-certificate-unhealthy
         title: CertificateUnhealthy
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -192,7 +232,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 15m
@@ -207,7 +250,7 @@ groups:
     rules:
       - uid: infra-renovate-daily-job-unhealthy
         title: RenovateDailyJobUnhealthy
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -235,7 +278,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 10m
@@ -245,7 +291,7 @@ groups:
           severity: warning
       - uid: infra-d4ta-scheduled-task-failed
         title: D4TAScheduledTaskFailed
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -267,7 +313,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 10m
@@ -277,7 +326,7 @@ groups:
           severity: critical
       - uid: infra-d4ta-task-stale
         title: D4TATaskStale
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -301,7 +350,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 15m
@@ -316,7 +368,7 @@ groups:
     rules:
       - uid: infra-falco-critical-event
         title: FalcoCriticalEvent
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -341,7 +393,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 1m
@@ -351,7 +406,7 @@ groups:
           severity: critical
       - uid: infra-falco-detection-degraded
         title: FalcoDetectionDegraded
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -374,7 +429,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 15m
@@ -389,7 +447,7 @@ groups:
     rules:
       - uid: infra-kube-deployment-unavailable
         title: KubeDeploymentUnavailable
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -418,7 +476,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 10m
@@ -428,7 +489,7 @@ groups:
           severity: warning
       - uid: infra-kube-statefulset-unavailable
         title: KubeStatefulSetUnavailable
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -455,7 +516,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 10m
@@ -465,7 +529,7 @@ groups:
           severity: warning
       - uid: infra-kube-daemonset-unavailable
         title: KubeDaemonSetUnavailable
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -492,7 +556,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 10m
@@ -502,7 +569,7 @@ groups:
           severity: warning
       - uid: infra-kube-container-problem
         title: KubeContainerProblem
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -537,7 +604,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 10m
@@ -547,7 +617,7 @@ groups:
           severity: warning
       - uid: infra-kube-pod-unschedulable
         title: KubePodUnschedulable
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -568,7 +638,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 5m
@@ -578,7 +651,7 @@ groups:
           severity: warning
       - uid: infra-kube-job-failed
         title: KubeJobFailed
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -605,7 +678,10 @@ groups:
               refId: A
           - refId: B
             datasourceUid: __expr__
-            model: *classic_condition
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
         noDataState: OK
         execErrState: Error
         for: 5m

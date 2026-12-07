@@ -54,9 +54,11 @@ use Grafana Explore or `kubectl port-forward`.
   pressure and I/O alerts catch the root cause, and deploy-time
   `kubectl rollout status` catches stuck rollouts. The metrics remain available in
   Grafana for investigation.
-- The rules use Grafana classic conditions (`last > 0`), so expressions use
-  PromQL `bool` to return 1/0. This matters when a real failure value is zero,
-  such as 0% available replicas.
+- Every rule uses a Grafana Reduce + Threshold pipeline. The reduce step runs
+  once per series, so each task/node/deployment/pod becomes its own alert
+  instance with its labels preserved; the threshold fires when the reduced value
+  is > 0. Expressions use PromQL `bool` to return 1/0, which matters when a real
+  failure value is zero, such as 0% available replicas.
 - Check the live path in the Grafana UI at **Alerting → Alert rules / Contact
   points**, or via the API:
 

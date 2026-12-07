@@ -237,8 +237,9 @@ replicates selected data between `srv0`, `pc`, and `bigpc`.
   then run the Grafana checks above. The contact point and ntfy token live in the
   `grafana-alerting-contactpoints` Secret created by `monitoring.yaml`. Do not
   edit provisioned rules in the Grafana UI; they are overwritten on the next
-  rollout. Remember that comparisons need PromQL `bool` so a zero-valued failure
-  still fires the classic condition.
+  rollout. Rules share a Reduce + Threshold pipeline, so each series becomes its
+  own alert instance with labels preserved. Comparisons need PromQL `bool` so a
+  zero-valued failure still crosses the threshold.
 - **Docker cleanup**: keep `targets/vps0/docker-prune` installed on vps0; pinned
   digests leave old images behind.
 
