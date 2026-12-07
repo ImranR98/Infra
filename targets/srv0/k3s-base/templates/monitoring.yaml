@@ -99,7 +99,7 @@ spec:
           useDefaultAllowList: false
         # The chart sets instance to the node name but no node label, so
         # node-exporter metrics are the odd ones out against KSM/cadvisor/
-        # kubelet. Add it (the disk alert selects node="srv0").
+        # kubelet. Add it so node alerts and dashboards can identify the node.
         extraDiscoveryRules: |
           rule {
             source_labels = ["__meta_kubernetes_pod_node_name"]

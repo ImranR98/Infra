@@ -16,8 +16,8 @@ groups:
     folder: Infra
     interval: 1m
     rules:
-      - uid: infra-srv0-io-pressure
-        title: Srv0IoPressure
+      - uid: infra-node-io-pressure
+        title: NodeIoPressure
         condition: B
         data:
           - refId: A
@@ -31,7 +31,7 @@ groups:
                 uid: prometheus
               editorMode: code
               expr: |
-                rate(node_pressure_io_waiting_seconds_total{node="srv0"}[5m]) > bool 0.2
+                rate(node_pressure_io_waiting_seconds_total[5m]) > bool 0.2
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -60,7 +60,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'srv0 is waiting on I/O more than 20% of the time'
+          summary: 'A node is waiting on I/O more than 20% of the time'
         labels:
           severity: warning
       - uid: infra-filesystem-space-low
@@ -78,7 +78,7 @@ groups:
                 uid: prometheus
               editorMode: code
               expr: |
-                (node_filesystem_avail_bytes{node="srv0",mountpoint="/"} / node_filesystem_size_bytes{node="srv0",mountpoint="/"}) * 100 < bool 15
+                (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < bool 15
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -91,7 +91,7 @@ groups:
         execErrState: Error
         for: 15m
         annotations:
-          summary: 'srv0 filesystem is under 15% free'
+          summary: 'A node root filesystem is under 15% free'
         labels:
           severity: warning
       - uid: infra-node-unhealthy
@@ -346,7 +346,7 @@ groups:
         execErrState: Error
         for: 1m
         annotations:
-          summary: 'Falco detected a critical/error runtime event on srv0'
+          summary: 'Falco detected a critical/error runtime event'
         labels:
           severity: critical
       - uid: infra-falco-detection-degraded

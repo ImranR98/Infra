@@ -48,10 +48,12 @@ use Grafana Explore or `kubectl port-forward`.
   `certs` (not Ready or expiring), `jobs` (Renovate, D4TA failed/stale), `security`
   (Falco critical events and detection health), and `workloads` (Deployment/
   StatefulSet/DaemonSet availability, container crash/restart/OOM problems,
-  unschedulable pods, failed Jobs). Control-plane latency and stuck-rollout rules
-  were intentionally dropped: node pressure and I/O alerts catch the root cause,
-  and deploy-time `kubectl rollout status` catches stuck rollouts. The metrics
-  remain available in Grafana for investigation.
+  unschedulable pods, failed Jobs). Node rules are not pinned to the `srv0`
+  hostname: they evaluate every node and the alert labels identify which one.
+  Control-plane latency and stuck-rollout rules were intentionally dropped: node
+  pressure and I/O alerts catch the root cause, and deploy-time
+  `kubectl rollout status` catches stuck rollouts. The metrics remain available in
+  Grafana for investigation.
 - The rules use Grafana classic conditions (`last > 0`), so expressions use
   PromQL `bool` to return 1/0. This matters when a real failure value is zero,
   such as 0% available replicas.
