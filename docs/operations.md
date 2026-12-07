@@ -184,6 +184,9 @@ validate, merge, then deploy.
 - After a Compose deploy that replaced an image, prune old images:
   `sudo docker image prune -af --filter until=336h`. The vps0
   `docker-image-prune.timer` does this monthly; Kubernetes uses kubelet GC.
+- Tooling pins such as `HELM_VERSION` in `scripts/prereqs.sh` apply on the next
+  `bash scripts/prereqs.sh` run on each machine; it upgrades an existing helm
+  when the version differs. No cluster rollout applies them.
 - K3s upgrades are handled by the `system-upgrade-controller` Plans in
   `targets/srv0/k3s-base/templates/system-upgrade.yaml`; treat a Plan bump as a
   maintenance-window change and verify the HelmChartConfig customizations afterward.

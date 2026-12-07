@@ -4,7 +4,8 @@
 # bootstrap), and the machine-fact .env + host bind dirs for the local compose
 # target (hostname == target). Node/npm come from the distro only when no
 # working Node and no version manager (fnm/nvm/volta/asdf/mise) is already
-# present. Idempotent — re-run after repo changes that add compose bind dirs.
+# present. Idempotent — re-run after repo changes that add compose bind dirs or
+# bump the pinned tooling versions.
 set -euo pipefail
 
 if [ -z "${INFRA_ROOT:-}" ]; then
@@ -70,8 +71,34 @@ fi
 echo "==> Installing packages"
 $SU "${PKG_CMD[@]}" "${PACKAGES[@]}"
 
-if [ ! -x /usr/local/bin/helm ]; then
-    echo "==> Installing helm v$HELM_VERSION"
+# Manage the helm that is first in PATH when it is a regular file we can write
+# (a user-local install can shadow /usr/local/bin); otherwise manage the
+# system-wide copy.
+helm_dest=/usr/local/bin/helm
+helm_active="$(command -v helm 2>/dev/null || true)"
+if [ -n "$helm_active" ] && [ "$helm_active" != "$helm_dest" ] &&
+    [ -f "$helm_active" ] && [ ! -L "$helm_active" ] &&
+    [ -w "$(dirname "$helm_active")" ]; then
+    helm_dest="$helm_active"
+fi
+
+helm_version_of() {
+    [ -x "$1" ] || return 0
+    "$1" version --short 2>/dev/null |
+        sed -n 's/^v\{0,1\}\([0-9][0-9.]*\).*/\1/p' | head -1 || true
+}
+
+helm_installed_version() {
+    helm_version_of "$helm_dest"
+}
+
+installed_helm="$(helm_installed_version)"
+if [ "$installed_helm" != "$HELM_VERSION" ]; then
+    if [ -n "$installed_helm" ]; then
+        echo "==> Upgrading helm v$installed_helm -> v$HELM_VERSION"
+    else
+        echo "==> Installing helm v$HELM_VERSION"
+    fi
     case "$(uname -m)" in
         aarch64) arch=arm64 ;;
         *) arch=amd64 ;;
@@ -86,7 +113,11 @@ if [ ! -x /usr/local/bin/helm ]; then
         exit 1
     fi
     tar -xzf /tmp/helm.tar.gz -C /tmp
-    $SU install -m 0755 "/tmp/linux-${arch}/helm" /usr/local/bin/helm
+    if [ -w "$(dirname "$helm_dest")" ]; then
+        install -m 0755 "/tmp/linux-${arch}/helm" "$helm_dest"
+    else
+        $SU install -m 0755 "/tmp/linux-${arch}/helm" "$helm_dest"
+    fi
     rm -rf /tmp/helm.tar.gz "/tmp/linux-${arch}"
 fi
 
@@ -163,7 +194,7 @@ fi
 
 echo "==> Verifying prerequisites"
 missing=0
-for tool in helm docker yq jq curl python3 openssl shellcheck yamllint node npm npx; do
+for tool in docker yq jq curl python3 openssl shellcheck yamllint node npm npx; do
     if command -v "$tool" >/dev/null 2>&1; then
         echo "  [OK] $tool"
         continue
@@ -181,6 +212,14 @@ for tool in helm docker yq jq curl python3 openssl shellcheck yamllint node npm 
     echo "  [MISSING] $tool"
     missing=1
 done
+helm_now="$(command -v helm 2>/dev/null || true)"
+helm_now_version="$(helm_version_of "$helm_now")"
+if [ "$helm_now_version" = "$HELM_VERSION" ]; then
+    echo "  [OK] helm v$helm_now_version ($helm_now)"
+else
+    echo "  [MISMATCH] active helm v${helm_now_version:-missing} at ${helm_now:-<not found>} (want v$HELM_VERSION)"
+    missing=1
+fi
 if $SU docker compose version >/dev/null 2>&1; then
     echo "  [OK] docker compose"
 else

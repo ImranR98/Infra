@@ -31,6 +31,17 @@ The app image and its Infra pin are two automatic steps:
    by hand.
 4. Validate the Infra PR, get approval, merge/push, then deploy.
 
+## Tooling pins (`scripts/prereqs.sh`)
+
+`HELM_VERSION` in `scripts/prereqs.sh` is machine-local tooling, not a cluster or
+app release. After merging a bump, run `bash scripts/prereqs.sh` on srv0 and
+vps0 (over SSH; root can run it directly) and print the command for
+pc/bigpc/rpi; if sudo needs a password, put it in the pending commands instead.
+The script upgrades a helm whose version differs from the pin,
+including a writable user-local helm that shadows `/usr/local/bin`. Confirm
+`helm version --short` matches on each host, and report any host left on the old
+version.
+
 ## Compose image cleanup (after `up -d`)
 
 Every compose deploy that replaces an image leaves the old one behind. After the

@@ -150,7 +150,8 @@ Classify each open PR by repo and risk:
   changelog/releases for breaking changes, config/env renames, and DB
   migrations. Use the GitHub API or a temporary clone for code inspection.
 - **Infra PRs:** grouped image digests (rollout), Helm chart/app versions, k3s
-  Plan bumps, nfs-server source deps. Use the risk reference.
+  Plan bumps, nfs-server source deps, and machine tooling pins (`HELM_VERSION`
+  in `scripts/prereqs.sh`). Use the risk reference.
 - Record the app → image mapping for any recently merged app whose Infra pin is
   still pending.
 
@@ -230,6 +231,17 @@ when `sudo -n true` succeeds on the host (vps0 is normally root over SSH);
 otherwise print the command. Include it in the consolidated ask, in the printed
 blocks for pc/bigpc/rpi, and in the report. Kubernetes-only deploys skip this.
 
+### Tooling pins (prereqs.sh)
+
+A `HELM_VERSION` bump only changes what `scripts/prereqs.sh` installs; no cluster
+or compose rollout applies it. When that pin changes, run
+`bash scripts/prereqs.sh` on srv0 and vps0 (over SSH, root can run it directly);
+if sudo needs a password, put it in the pending commands instead. Print the same
+command for pc/bigpc/rpi. The script upgrades an existing helm whose version
+differs from the pin, including the active user-local binary that shadows
+`/usr/local/bin`. Verify with `helm version --short` on each host and report any
+host left on the old version.
+
 ### Derived images (nfs-server)
 
 The nfs-server image source still lives in this repo:
@@ -261,7 +273,8 @@ Report format:
   image-prune result (reclaimed space, or "command printed").
 - **Held** — PR plus reason and evidence; what the next run should re-check.
 - **Pending commands** — for machines this agent cannot reach, including the
-  post-deploy compose prune.
+  post-deploy compose prune and `bash scripts/prereqs.sh` when a tooling pin
+  changed.
 - **Alerts** — failed default-branch CI runs, failed/pending PR checks, and open
   Dependabot/OSV alerts; say "none" if clean.
 
