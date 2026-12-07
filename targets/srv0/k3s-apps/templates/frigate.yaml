@@ -119,7 +119,7 @@ spec:
       # srv0-only hardware, so it can never move off the host.
       initContainers:
         - name: copyconfig
-          image: ghcr.io/blakeblackshear/frigate:0.18.3-rocm
+          image: ghcr.io/blakeblackshear/frigate:0.18.4-rocm
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -206,7 +206,7 @@ spec:
               mountPath: /media/frigate
       containers:
         - name: frigate
-          image: ghcr.io/blakeblackshear/frigate:0.18.3-rocm
+          image: ghcr.io/blakeblackshear/frigate:0.18.4-rocm
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
