@@ -50,6 +50,11 @@ access_control:
 
 session:
   secret: '${AUTHELIA_SESSION_SECRET}'
+  # Sessions survive a normal day of intermittent app use but still expire
+  # after a long idle period. "Remember me" remains opt-in for the 1-month
+  # duration. Keep these in sync with srv0 (k3s-base Authelia values).
+  inactivity: '12 hours'
+  expiration: '7 days'
   cookies:
     - domain: ${CLOUD_SERVICES_DOMAIN}
       authelia_url: https://auth.${CLOUD_SERVICES_DOMAIN}

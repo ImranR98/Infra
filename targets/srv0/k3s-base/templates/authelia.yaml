@@ -73,6 +73,10 @@ spec:
         password_reset:
           disable: true
       session:
+        # Keep in sync with vps0 Authelia: sessions survive intermittent
+        # daily use, but "Remember me" is still the opt-in 1-month path.
+        inactivity: '12 hours'
+        expiration: '7 days'
         redis:
           enabled: true
           deploy: false
