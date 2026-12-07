@@ -134,9 +134,9 @@ in-cluster ntfy Service with its built-in `grafana` webhook template. Prometheus
 the datasource only; Alertmanager and the old ntfy bridge were retired. Grafana's
 legacy database rules were cleared during the migration so they cannot double-send.
 Grafana is now critical: Uptime Kuma on vps0 checks its `/api/health` externally,
-and a `PrometheusDatasourceDown` rule covers the datasource. A stuck Grafana alert
-scheduler with a healthy HTTP endpoint remains an accepted gap. See
-[Observability](observability.md#alerting).
+and the rules' `DatasourceError` state covers a Prometheus datasource outage. A
+stuck Grafana alert scheduler with a healthy HTTP endpoint remains an accepted
+gap. See [Observability](observability.md#alerting).
 
 ## Cert rotation stays least-privilege
 

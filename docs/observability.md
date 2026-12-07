@@ -41,8 +41,17 @@ use Grafana Explore or `kubectl port-forward`.
   `alertname` + `namespace`, waits 30s, and repeats every 4h.
 - Prometheus is the datasource only; it no longer evaluates alert rules and
   Alertmanager/`alertmanager-ntfy` are retired. When Prometheus is unreachable,
-  the rules emit `DatasourceError` alerts (the `PrometheusDatasourceDown` rule is
-  the explicit canary), and the notification policy forwards them.
+  the rules emit `DatasourceError` alerts and the notification policy forwards
+  them. There is no separate datasource-down rule to maintain.
+- The curated rule set is 16 rules in six groups:
+  `node` (I/O pressure, disk free, node health), `storage` (PVC Lost/Pending),
+  `certs` (not Ready or expiring), `jobs` (Renovate, D4TA failed/stale), `security`
+  (Falco critical events and detection health), and `workloads` (Deployment/
+  StatefulSet/DaemonSet availability, container crash/restart/OOM problems,
+  unschedulable pods, failed Jobs). Control-plane latency and stuck-rollout rules
+  were intentionally dropped: node pressure and I/O alerts catch the root cause,
+  and deploy-time `kubectl rollout status` catches stuck rollouts. The metrics
+  remain available in Grafana for investigation.
 - The rules use Grafana classic conditions (`last > 0`), so expressions use
   PromQL `bool` to return 1/0. This matters when a real failure value is zero,
   such as 0% available replicas.
@@ -64,8 +73,8 @@ use Grafana Explore or `kubectl port-forward`.
   configured checks; Uptime Kuma has no file provisioning. Everything on srv0 is
   provisioned from the repo.
 - If Grafana or ntfy is down, Uptime Kuma is the out-of-band alert. If
-  Prometheus is down, the `PrometheusDatasourceDown` rule fires through Grafana.
-  A stuck Grafana alert scheduler with a healthy HTTP endpoint is not detected.
+  Prometheus is down, the `DatasourceError` alerts fire through Grafana. A stuck
+  Grafana alert scheduler with a healthy HTTP endpoint is not detected.
 - **Logtfy** runs on `srv0` and `vps0`, tails journal/container/Traefik logs, and
   posts selected events to ntfy (SSH logins, Authelia logins, geoblock decisions,
   public-exposure preboot handshakes).
