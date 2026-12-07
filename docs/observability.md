@@ -60,7 +60,9 @@ use Grafana Explore or `kubectl port-forward`.
   `grafana.<SERVICES_DOMAIN>/api/health` and `ntfy.<SERVICES_DOMAIN>/v1/health`.
   Grafana's `/api/health` is an Authelia bypass; the rest of the Grafana route
   stays protected. Uptime Kuma's notifications use ntfy.sh, so they do not depend
-  on Grafana or the in-cluster ntfy.
+  on Grafana or the in-cluster ntfy. These two monitors are the only manually
+  configured checks; Uptime Kuma has no file provisioning. Everything on srv0 is
+  provisioned from the repo.
 - If Grafana or ntfy is down, Uptime Kuma is the out-of-band alert. If
   Prometheus is down, the `PrometheusDatasourceDown` rule fires through Grafana.
   A stuck Grafana alert scheduler with a healthy HTTP endpoint is not detected.
@@ -78,7 +80,7 @@ use Grafana Explore or `kubectl port-forward`.
 | Grafana | `grafana.<SERVICES_DOMAIN>` | Authelia OIDC; dashboards and alerting |
 | Headlamp | `k8s.<SERVICES_DOMAIN>` | Read-only Kubernetes UI via a scoped ClusterRole |
 | Dozzle | `docker.<CLOUD_SERVICES_DOMAIN>` | vps0 container logs; read-only Docker socket proxy |
-| Uptime Kuma | `uptime.<CLOUD_SERVICES_DOMAIN>` | External checks for srv0 Grafana/ntfy and vps0 apps |
+| Uptime Kuma | `uptime.<CLOUD_SERVICES_DOMAIN>` | Manual external checks for srv0 Grafana/ntfy and vps0 apps |
 | CrowdSec Web UI | `crowdsec.<SERVICES_DOMAIN>` / `crowdsec.<CLOUD_SERVICES_DOMAIN>` | LAPI dashboards on both edges |
 | ntfy | `ntfy.<SERVICES_DOMAIN>` | Notification service for apps and alerts |
 
