@@ -206,7 +206,8 @@ phase exists only for the leftovers:
    git push origin master
    ```
 5. `infra-digest-pin` marks image pins that need a rollout. Merging is inert
-   until the deploy.
+   until the deploy. A `HELM_VERSION` bump is likewise inert until
+   `bash scripts/prereqs.sh` runs on each machine (see Phase 6).
 6. Restore the Infra stash once the local changes are done.
 
 ## Phase 6 — Deploy (on consent)
