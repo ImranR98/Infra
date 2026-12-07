@@ -651,7 +651,10 @@ services:
         depends_on:
             - traefik
         restart: unless-stopped
-        mem_limit: 384M
+        # yt-dlp's Deno-based JS challenge solver needs ~250M RSS on top of the app.
+        # At 384M it was OOM-killed and downloads failed with "No video formats found".
+        # A single 4K download peaked near 1G; leave room for concurrent downloads.
+        mem_limit: 1536M
         cpus: 1.0
         labels:
             - "traefik.enable=true"
