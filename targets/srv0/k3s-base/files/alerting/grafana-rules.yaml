@@ -5,6 +5,10 @@
 # Classic conditions fire when `last > 0`, so comparisons use PromQL
 # `bool` to return 1/0 instead of preserving a meaningful 0 (for example
 # a 0% availability ratio).
+# Summaries are intentionally static. Grafana's default notification
+# message includes the alert labels (namespace, deployment, pod, name,
+# task, etc.), so the specific resource is still visible without
+# per-rule label templates.
 apiVersion: 1
 groups:
   - orgId: 1
@@ -119,7 +123,7 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: 'Node {{ $labels.node }} is unhealthy ({{ $labels.condition }})'
+          summary: 'A Kubernetes node is NotReady or under memory/disk/PID pressure'
         labels:
           severity: critical
   - orgId: 1
@@ -156,7 +160,7 @@ groups:
         execErrState: Error
         for: 15m
         annotations:
-          summary: 'PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is {{ $labels.phase }}'
+          summary: 'A PersistentVolumeClaim is Lost or Pending'
         labels:
           severity: critical
   - orgId: 1
@@ -193,7 +197,7 @@ groups:
         execErrState: Error
         for: 15m
         annotations:
-          summary: 'Certificate {{ $labels.name }} is not Ready or expires within 21 days'
+          summary: 'A certificate is not Ready or expires within 21 days'
         labels:
           severity: critical
   - orgId: 1
@@ -302,7 +306,7 @@ groups:
         execErrState: Error
         for: 15m
         annotations:
-          summary: 'D4TA task {{ $labels.task }} has not completed within its expected window'
+          summary: 'A D4TA scheduled task has not completed within its expected window'
         labels:
           severity: warning
   - orgId: 1
@@ -419,7 +423,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has fewer available replicas than desired'
+          summary: 'A Deployment has fewer available replicas than desired'
         labels:
           severity: warning
       - uid: infra-kube-statefulset-unavailable
@@ -456,7 +460,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} has fewer ready replicas than desired'
+          summary: 'A StatefulSet has fewer ready replicas than desired'
         labels:
           severity: warning
       - uid: infra-kube-daemonset-unavailable
@@ -493,7 +497,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }} has fewer ready pods than desired'
+          summary: 'A DaemonSet has fewer ready pods than desired'
         labels:
           severity: warning
       - uid: infra-kube-container-problem
@@ -538,7 +542,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} is crash-looping, restarting repeatedly, or was OOM-killed'
+          summary: 'A container is crash-looping, restarting repeatedly, or was OOM-killed'
         labels:
           severity: warning
       - uid: infra-kube-pod-unschedulable
@@ -569,7 +573,7 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: 'Pod {{ $labels.namespace }}/{{ $labels.pod }} is unschedulable; check node resources, affinity, and taints'
+          summary: 'A pod is unschedulable; check node resources, affinity, and taints'
         labels:
           severity: warning
       - uid: infra-kube-job-failed
@@ -606,6 +610,6 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: 'Job {{ $labels.namespace }}/{{ $labels.job_name }} failed'
+          summary: 'A Job failed'
         labels:
           severity: warning
