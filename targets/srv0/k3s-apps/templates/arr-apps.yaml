@@ -214,7 +214,7 @@ spec:
     {{- include "arr.app" (dict
         "name" "radarr"
         "root" .Values
-        "image" (dict "repository" "lscr.io/linuxserver/radarr" "tag" "latest@sha256:77dff080a4596fc5d13ed3af0753aa34747d7b600b8d7b831b6f5bb9e1cbeb9b")
+        "image" (dict "repository" "lscr.io/linuxserver/radarr" "tag" "latest@sha256:aadd795db4c32fd8a94afce373491d37e8030a1c876b845b5eb37f18e79b9bda")
         "apiKeyEnv" "RADARR__AUTH__APIKEY"
         "secretName" "radarr-secret"
         "podAnnotations" (dict "checksum/radarr-secret" (.Values.RADARR_API_KEY | sha256sum))
