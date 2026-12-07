@@ -1,0 +1,10 @@
+# Grafana notification policy tree. The ntfy contact point is provisioned in
+# monitoring.yaml (Secret) because it carries the ntfy write token.
+apiVersion: 1
+policies:
+  - orgId: 1
+    receiver: ntfy
+    group_by: [alertname, namespace]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h

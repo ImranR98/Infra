@@ -103,23 +103,30 @@ kubectl get --raw /readyz
 kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -20
 ```
 
-Check the alerting path after a base deploy:
+Check the alerting path after a base deploy. Grafana is the evaluator; Prometheus
+is only the datasource:
 
 ```bash
 kubectl -n base exec deploy/prometheus -c prometheus-server -- \
   promtool check config /etc/config/prometheus.yml
-kubectl -n base exec deploy/prometheus -c prometheus-server -- \
-  promtool check rules /etc/config/alerting_rules.yml
-kubectl -n base exec alertmanager-0 -c alertmanager -- \
-  amtool check-config /etc/alertmanager/alertmanager.yml
+kubectl -n base logs deploy/grafana --since=5m | grep -iE 'provisioning|alerting|error'
+kubectl -n base port-forward svc/grafana 3000:80
 ```
 
-Active alerts:
+In another shell, list rule health and state (`GRAFANA_ADMIN_PASSWORD` is in
+`config/srv0/values.yaml`):
 
 ```bash
-kubectl -n base exec alertmanager-0 -c alertmanager -- \
-  amtool alert --alertmanager.url=http://localhost:9093
+pass=$(yq -r '.GRAFANA_ADMIN_PASSWORD' config/srv0/values.yaml)
+curl -s -u "admin:$pass" \
+  http://localhost:3000/api/prometheus/grafana/api/v1/rules | jq .
+curl -s -u "admin:$pass" \
+  http://localhost:3000/api/alertmanager/grafana/api/v2/alerts | jq .
 ```
+
+Use Grafana → Alerting → Contact points → `ntfy` → **Test** to verify delivery.
+Scaling a low-impact app to 0 and waiting out its pending period is the end-to-end
+rule test.
 
 ## Egress proxy
 
@@ -225,9 +232,13 @@ replicates selected data between `srv0`, `pc`, and `bigpc`.
   `srv0-base` deploy after `PUBLIC_HOSTS`/`PRIVATE_HOSTS` changes. The CrowdSec
   cert-roll CronJob handles its own leaf/CA rotation; its Role is intentionally
   limited to the five cert Secrets and four CrowdSec workloads.
-- **Alerting**: edit `targets/srv0/k3s-base/files/alerting/rules.yaml`, deploy
-  `srv0-base`, then run the `promtool`/`amtool` checks above. Alertmanager and the
-  ntfy bridge are in `base`; there is no Grafana alerting to update.
+- **Alerting**: edit `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml`
+  (rules) or `grafana-policies.yaml` (notification policy), deploy `srv0-base`,
+  then run the Grafana checks above. The contact point and ntfy token live in the
+  `grafana-alerting-contactpoints` Secret created by `monitoring.yaml`. Do not
+  edit provisioned rules in the Grafana UI; they are overwritten on the next
+  rollout. Remember that comparisons need PromQL `bool` so a zero-valued failure
+  still fires the classic condition.
 - **Docker cleanup**: keep `targets/vps0/docker-prune` installed on vps0; pinned
   digests leave old images behind.
 

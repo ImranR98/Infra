@@ -14,13 +14,14 @@
 
 ## Component criticality
 
-**Critical** — breakage can cut off access, auth, storage, or the cluster:
+**Critical** — breakage can cut off access, auth, storage, the cluster, or alerting:
 k3s and its system-upgrade Plans, Traefik/Gateway/CRDs, Authelia (srv0 and vps0),
 cert-manager, NFS server / csi-driver-nfs / host-volumes, public-exposure tunnel (WireGuard),
-CrowdSec, coredns, and DB engines (authelia DB, immich-postgres, clickhouse, nextcloud DB).
+CrowdSec, coredns, grafana (dashboards + alert evaluation), and DB engines (authelia DB,
+immich-postgres, clickhouse, nextcloud DB).
 
 **Elevated** — user-facing apps with data or auth; recoverable but disruptive:
-immich, nextcloud, jellyfin, homeassistant, frigate, mosquitto, grafana, open-webui,
+immich, nextcloud, jellyfin, homeassistant, frigate, mosquitto, open-webui,
 headlamp, navidrome, linkwarden, freshrss, opencanary.
 
 **Standard** — self-contained tools with small blast radius:

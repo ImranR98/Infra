@@ -235,6 +235,9 @@ spec:
     podAnnotations:
       checksum/grafana-admin-secret: {{ printf "admin|%s" .Values.GRAFANA_ADMIN_PASSWORD | sha256sum }}
       checksum/grafana-oidc-secret: {{ .Values.AUTHELIA_GRAFANA_CLIENT_SECRET_HASHABLE | sha256sum }}
+      checksum/grafana-alerting-rules: {{ .Files.Get "files/alerting/grafana-rules.yaml" | sha256sum }}
+      checksum/grafana-alerting-policies: {{ .Files.Get "files/alerting/grafana-policies.yaml" | sha256sum }}
+      checksum/grafana-alerting-contactpoints: {{ printf "%s|%s" .Values.NTFY_WRITE_ONLY_ACCOUNT_TOKEN .Values.TARGET | sha256sum }}
     # Grafana creates grafana.db 0660 while its sqlstore expects 0640, warning
     # on every start. The chart's init-chown-data only chowns, so chmod here
     # (runs after it, as the file owner 472). A fresh PVC still warns once
@@ -258,12 +261,30 @@ spec:
         - ReadWriteOnce
       storageClassName: local-apps
     {{- include "infra.resources" (dict "tier" "xlarge") | nindent 4 }}
+    # Grafana is the alert evaluator. Rules, contact points, and the policy
+    # tree are provisioned from files mounted below so Grafana's own label
+    # templates are not interpreted by Helm. The legacy rules that predate
+    # this setup were cleared during the one-time migration.
+    extraConfigmapMounts:
+      - name: grafana-alerting-rules
+        configMap: grafana-alerting-rules
+        mountPath: /etc/grafana/provisioning/alerting/rules.yaml
+        subPath: rules.yaml
+        readOnly: true
+      - name: grafana-alerting-policies
+        configMap: grafana-alerting-policies
+        mountPath: /etc/grafana/provisioning/alerting/policies.yaml
+        subPath: policies.yaml
+        readOnly: true
+    extraSecretMounts:
+      - name: grafana-alerting-contactpoints
+        secretName: grafana-alerting-contactpoints
+        mountPath: /etc/grafana/provisioning/alerting/contactpoints.yaml
+        subPath: contactpoints.yaml
+        readOnly: true
     grafana.ini:
       unified_alerting:
-        # Alerting moved to Prometheus rules + Alertmanager. The old Grafana
-        # rules remain in the migrated database, so disable evaluation rather
-        # than risking duplicate notifications.
-        enabled: false
+        enabled: true
       server:
         http_addr: 0.0.0.0
         root_url: https://grafana.{{ .Values.SERVICES_DOMAIN }}
@@ -366,6 +387,49 @@ spec:
           gnetId: 24355
           revision: 1
           datasource: Prometheus
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-alerting-rules
+  namespace: base
+data:
+  rules.yaml: |
+{{ .Files.Get "files/alerting/grafana-rules.yaml" | indent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-alerting-policies
+  namespace: base
+data:
+  policies.yaml: |
+{{ .Files.Get "files/alerting/grafana-policies.yaml" | indent 4 }}
+---
+# The contact point carries the ntfy write-only token, so it must be a Secret.
+# ntfy's built-in "grafana" template turns the standard Grafana webhook payload
+# into the notification title/message.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-alerting-contactpoints
+  namespace: base
+type: Opaque
+stringData:
+  contactpoints.yaml: |
+    apiVersion: 1
+    contactPoints:
+      - orgId: 1
+        name: ntfy
+        receivers:
+          - uid: ntfy
+            type: webhook
+            settings:
+              url: http://ntfy.base.svc.cluster.local:3000/{{ .Values.TARGET }}_services_grafana?template=grafana
+              httpMethod: POST
+              authorization_scheme: Bearer
+              authorization_credentials: {{ .Values.NTFY_WRITE_ONLY_ACCOUNT_TOKEN }}
+            disableResolveMessage: false
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -520,9 +584,9 @@ spec:
       rules:
         enabled: false
 ---
-# Prometheus is the metrics store: Alloy remote-writes the scraped samples.
-# The upstream chart keeps the existing 200Gi NFS PVC and mounts the rule file
-# from the chart, so there is no custom Deployment/Service to maintain.
+# Prometheus is the metrics store: Alloy remote-writes the scraped samples and
+# Grafana queries it as the alerting datasource. The upstream chart keeps the
+# existing 200Gi NFS PVC; there is no custom Deployment/Service to maintain.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -629,13 +693,6 @@ spec:
         capabilities:
           drop: [ALL]
         readOnlyRootFilesystem: true
-      alertmanagers:
-        - static_configs:
-            - targets:
-                - alertmanager.base.svc.cluster.local:9093
-    serverFiles:
-      alerting_rules.yml:
-{{ .Files.Get "files/alerting/rules.yaml" | fromYaml | toYaml | indent 8 }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -15,10 +15,12 @@ the apps. It uses in-cluster storage and a small set of dashboards.
 - **Grafana** runs on a 5Gi `local-apps` PVC, uses Authelia OIDC, and provisions:
   - the six dotdc Kubernetes dashboards;
   - the upstream Loki Kubernetes logs dashboard (Grafana.com 15141);
-  - the upstream Falco drill-down dashboard (Grafana.com 24355). The older
-    Grafana overview dashboard remains in the migrated Grafana database as an
-    unmanaged legacy panel set. Both Grafana.com dashboards are pinned by
-    `gnetId`/`revision`; Renovate updates the revision through a custom datasource.
+  - the upstream Falco drill-down dashboard (Grafana.com 24355);
+  - Grafana-managed alert rules, contact points, and the notification policy
+    (see [Alerting](#alerting)). The older Grafana overview dashboard remains in
+    the migrated Grafana database as an unmanaged legacy panel set. Both
+    Grafana.com dashboards are pinned by `gnetId`/`revision`; Renovate updates
+    the revision through a custom datasource.
 - **infra-health-exporter** exports app health signals used by the dashboards/alerts.
 
 Grafana is at `grafana.<SERVICES_DOMAIN>`. Prometheus and Loki are internal Services;
@@ -26,30 +28,42 @@ use Grafana Explore or `kubectl port-forward`.
 
 ## Alerting
 
-- Prometheus evaluates the rules in
-  `targets/srv0/k3s-base/files/alerting/rules.yaml`; the upstream chart embeds them
-  in its ConfigMap at `/etc/config/alerting_rules.yml` and Prometheus sends firing
-  alerts to Alertmanager.
-- Alertmanager (`base/alertmanager`, a StatefulSet) posts to `alertmanager-ntfy`, a
-  small upstream bridge that publishes to the in-cluster **ntfy** Service with the
-  write-only token. ntfy is also a user-facing app at `ntfy.<SERVICES_DOMAIN>`.
-- Check the live path with:
+- **Grafana unified alerting** is the evaluator. The rules live in
+  `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml` and are mounted from a
+  ConfigMap into `/etc/grafana/provisioning/alerting/rules.yaml`.
+- The contact point is a Grafana webhook to
+  `http://ntfy.base.svc.cluster.local:3000/srv0_services_grafana?template=grafana`
+  with the ntfy write-only token. ntfy's built-in `grafana` template turns the
+  Grafana webhook payload into the notification title/message. The token is held
+  in the `grafana-alerting-contactpoints` Secret, never in a ConfigMap.
+- The notification policy in
+  `targets/srv0/k3s-base/files/alerting/grafana-policies.yaml` groups by
+  `alertname` + `namespace`, waits 30s, and repeats every 4h.
+- Prometheus is the datasource only; it no longer evaluates alert rules and
+  Alertmanager/`alertmanager-ntfy` are retired. When Prometheus is unreachable,
+  the rules emit `DatasourceError` alerts (the `PrometheusDatasourceDown` rule is
+  the explicit canary), and the notification policy forwards them.
+- The rules use Grafana classic conditions (`last > 0`), so expressions use
+  PromQL `bool` to return 1/0. This matters when a real failure value is zero,
+  such as 0% available replicas.
+- Check the live path in the Grafana UI at **Alerting → Alert rules / Contact
+  points**, or via the API:
 
   ```bash
-  kubectl -n base exec deploy/prometheus -c prometheus-server -- \
-    promtool check config /etc/config/prometheus.yml
-  kubectl -n base exec deploy/prometheus -c prometheus-server -- \
-    promtool check rules /etc/config/alerting_rules.yml
-  kubectl -n base exec alertmanager-0 -c alertmanager -- \
-    amtool check-config /etc/alertmanager/alertmanager.yml
-  kubectl -n base exec alertmanager-0 -c alertmanager -- \
-    amtool alert --alertmanager.url=http://localhost:9093
+  kubectl -n base port-forward svc/grafana 3000:80
+  curl -s -u "admin:$GRAFANA_ADMIN_PASSWORD" \
+    http://localhost:3000/api/prometheus/grafana/api/v1/rules | jq .
   ```
 
-  Test delivery with `amtool alert add` and confirm the bridge logs
-  `Successfully forwarded alert to ntfy`.
-- Grafana unified alerting is disabled so the old file-provisioned rules retained in
-  the Grafana database cannot send duplicate notifications.
+  Use the contact point's **Test** button in the UI to send a test notification.
+- **Uptime Kuma on `vps0`** externally monitors
+  `grafana.<SERVICES_DOMAIN>/api/health` and `ntfy.<SERVICES_DOMAIN>/v1/health`.
+  Grafana's `/api/health` is an Authelia bypass; the rest of the Grafana route
+  stays protected. Uptime Kuma's notifications use ntfy.sh, so they do not depend
+  on Grafana or the in-cluster ntfy.
+- If Grafana or ntfy is down, Uptime Kuma is the out-of-band alert. If
+  Prometheus is down, the `PrometheusDatasourceDown` rule fires through Grafana.
+  A stuck Grafana alert scheduler with a healthy HTTP endpoint is not detected.
 - **Logtfy** runs on `srv0` and `vps0`, tails journal/container/Traefik logs, and
   posts selected events to ntfy (SSH logins, Authelia logins, geoblock decisions,
   public-exposure preboot handshakes).
@@ -61,10 +75,10 @@ use Grafana Explore or `kubectl port-forward`.
 
 | UI | Host | Notes |
 |---|---|---|
-| Grafana | `grafana.<SERVICES_DOMAIN>` | Authelia OIDC; dashboards (alerting is Prometheus-native) |
+| Grafana | `grafana.<SERVICES_DOMAIN>` | Authelia OIDC; dashboards and alerting |
 | Headlamp | `k8s.<SERVICES_DOMAIN>` | Read-only Kubernetes UI via a scoped ClusterRole |
 | Dozzle | `docker.<CLOUD_SERVICES_DOMAIN>` | vps0 container logs; read-only Docker socket proxy |
-| Uptime Kuma | `uptime.<CLOUD_SERVICES_DOMAIN>` | vps0 service uptime checks |
+| Uptime Kuma | `uptime.<CLOUD_SERVICES_DOMAIN>` | External checks for srv0 Grafana/ntfy and vps0 apps |
 | CrowdSec Web UI | `crowdsec.<SERVICES_DOMAIN>` / `crowdsec.<CLOUD_SERVICES_DOMAIN>` | LAPI dashboards on both edges |
 | ntfy | `ntfy.<SERVICES_DOMAIN>` | Notification service for apps and alerts |
 
@@ -85,4 +99,7 @@ use Grafana Explore or `kubectl port-forward`.
 
 Prometheus and Loki keep 180 days; Grafana/Loki/Prometheus are backed by the NFS and
 local storage classes described in [Platform: storage](platform.md#storage). Losing
-the observability stack does not stop the apps; it removes dashboards and alerts.
+Grafana or ntfy stops notification delivery; Uptime Kuma on vps0 is the external
+check for those two. Losing Prometheus stops alert evaluation; Grafana's
+datasource-error rule reports it. Losing the rest of the observability stack does
+not stop the apps.

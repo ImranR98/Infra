@@ -127,11 +127,15 @@ production reasons. See [Tunnels](tunnels.md).
 ComfyUI is committed but commented out and not deployed. See
 [Apps: optional ComfyUI](apps.md#optional-comfyui-on-pc).
 
-## Alerting is Prometheus-native
+## Alerting is Grafana-native
 
-Prometheus evaluates the rules; Alertmanager routes them through a small upstream
-ntfy bridge. Grafana's old file-provisioned rules remain in its migrated database but
-unified alerting is disabled so they cannot double-send. See
+Grafana unified alerting evaluates the provisioned rules and posts directly to the
+in-cluster ntfy Service with its built-in `grafana` webhook template. Prometheus is
+the datasource only; Alertmanager and the old ntfy bridge were retired. Grafana's
+legacy database rules were cleared during the migration so they cannot double-send.
+Grafana is now critical: Uptime Kuma on vps0 checks its `/api/health` externally,
+and a `PrometheusDatasourceDown` rule covers the datasource. A stuck Grafana alert
+scheduler with a healthy HTTP endpoint remains an accepted gap. See
 [Observability](observability.md#alerting).
 
 ## Cert rotation stays least-privilege

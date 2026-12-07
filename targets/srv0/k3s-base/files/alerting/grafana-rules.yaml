@@ -1,0 +1,1353 @@
+# Grafana-managed alert rules. Provisioned by the Grafana chart via a
+# ConfigMap mount (not the chart's alerting values, so Grafana's
+# {{ $labels }} templates are not interpreted by Helm).
+#
+# Classic conditions fire when `last > 0`, so comparisons use PromQL
+# `bool` to return 1/0 instead of preserving a meaningful 0 (for example
+# a 0% availability ratio).
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: infra
+    folder: Infra
+    interval: 1m
+    rules:
+      - uid: infra-srv0-io-pressure
+        title: Srv0IoPressure
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                rate(node_pressure_io_waiting_seconds_total{node="srv0"}[5m]) > bool 0.2
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: &classic_condition
+              conditions:
+                - evaluator:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              refId: B
+              type: classic_conditions
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: 'srv0 is waiting on I/O more than 20% of the time'
+        labels:
+          severity: warning
+      - uid: infra-srv0-root-disk-saturated
+        title: Srv0RootDiskSaturated
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                rate(node_disk_io_time_seconds_total{node="srv0",device="dm-0"}[5m]) > bool 0.8
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: 'srv0 root disk (dm-0) is over 80% utilized'
+        labels:
+          severity: warning
+      - uid: infra-etcd-request-latency-high
+        title: EtcdRequestLatencyHigh
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                histogram_quantile(0.99, sum by (le) (rate(etcd_request_duration_seconds_bucket[5m]))) > bool 5
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'etcd request p99 is over 5s — lease renewals fail next, taking controllers down with them'
+        labels:
+          severity: warning
+      - uid: infra-apiserver-request-latency-high
+        title: APIServerRequestLatencyHigh
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                histogram_quantile(0.99, sum by (le) (rate(apiserver_request_sli_duration_seconds_bucket[5m]))) > bool 5
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'API server p99 is over 5s — the cluster is in an I/O stall and controllers may restart'
+        labels:
+          severity: warning
+      - uid: infra-filesystem-space-low
+        title: FilesystemSpaceLow
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                (node_filesystem_avail_bytes{node="srv0",mountpoint="/"} / node_filesystem_size_bytes{node="srv0",mountpoint="/"}) * 100 < bool 15
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: 'srv0 filesystem is under 15% free'
+        labels:
+          severity: warning
+      - uid: infra-node-not-ready
+        title: NodeNotReady
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                kube_node_status_condition{condition="Ready",status="true"} < bool 1
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'A Kubernetes node has been NotReady for 5 minutes'
+        labels:
+          severity: critical
+      - uid: infra-kube-container-restart-spike
+        title: KubeContainerRestartSpike
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                increase(kube_pod_container_status_restarts_total{namespace=~"apps|base|kube-system|system-upgrade"}[15m]) > bool 3
+                unless on(namespace, pod)
+                  kube_pod_owner{owner_kind="Job",namespace=~"apps|base|kube-system|system-upgrade"}
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: 'Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} is restarting repeatedly'
+        labels:
+          severity: warning
+      - uid: infra-kube-container-oom-killed
+        title: KubeContainerOOMKilled
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace=~"apps|base|kube-system|system-upgrade"} == bool 1
+                and on(namespace, pod, container)
+                  (time() - kube_pod_container_status_last_terminated_timestamp{namespace=~"apps|base|kube-system|system-upgrade"} < bool 3600)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} was OOM-killed within the last hour'
+        labels:
+          severity: warning
+      - uid: infra-pvc-lost
+        title: PVCLost
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                kube_persistentvolumeclaim_status_phase{phase="Lost"} == bool 1
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'A PersistentVolumeClaim is in the Lost phase'
+        labels:
+          severity: critical
+      - uid: infra-renovate-daily-job-stale
+        title: RenovateDailyJobStale
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                time() - kube_cronjob_status_last_successful_time{cronjob="renovate-daily"} > bool 93600
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: 'The Renovate daily job has not completed successfully in 26 hours'
+        labels:
+          severity: warning
+      - uid: infra-renovate-daily-job-failed
+        title: RenovateDailyJobFailed
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                kube_job_status_failed{namespace="base",job_name=~"renovate-daily-.*"} > bool 0
+                and on(namespace, job_name)
+                  kube_job_status_active{namespace="base",job_name=~"renovate-daily-.*"} == bool 0
+                unless on(namespace, job_name)
+                  kube_job_status_completion_time{namespace="base",job_name=~"renovate-daily-.*"} > bool 0
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'The scheduled Renovate daily job failed; check the job logs and the ntfy failure digest'
+        labels:
+          severity: warning
+      - uid: infra-d4ta-job-metrics-missing
+        title: D4TAJobMetricsMissing
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                absent(d4ta_jobs_schedules_enabled)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: 'D4TA Jobs is not exposing its scheduled-task metrics'
+        labels:
+          severity: critical
+      - uid: infra-d4ta-job-no-tasks
+        title: D4TAJobNoTasks
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                absent(d4ta_jobs_configured_tasks) or d4ta_jobs_configured_tasks < bool 1
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: 'D4TA Jobs has no configured tasks; check config.mjs and the config mount'
+        labels:
+          severity: critical
+      - uid: infra-d4ta-job-no-replica
+        title: D4TAJobNoReplica
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                absent(kube_deployment_status_replicas_available{namespace="apps",deployment="d4ta-flow"})
+                or kube_deployment_status_replicas_available{namespace="apps",deployment="d4ta-flow"} < bool 1
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'D4TA Jobs has no available replica, so no scheduled backup or export will run'
+        labels:
+          severity: critical
+      - uid: infra-state-backups-stale
+        title: StateBackupsStale
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                absent(d4ta_jobs_task_last_run_timestamp_seconds{task="State Backups"})
+                or (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="State Backups"} > bool 172800)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: 'The nightly State Backups task has not completed successfully in over 2 days'
+        labels:
+          severity: warning
+      - uid: infra-contacts-export-stale
+        title: ContactsExportStale
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                absent(d4ta_jobs_task_last_run_timestamp_seconds{task="Contacts + Calendar"})
+                or (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="Contacts + Calendar"} > bool 691200)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: 'The weekly Contacts + Calendar export has not completed in over 8 days'
+        labels:
+          severity: warning
+      - uid: infra-ytmusic-stale
+        title: YTMusicStale
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                absent(d4ta_jobs_task_last_run_timestamp_seconds{task="YTMusic Downloads"})
+                or (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="YTMusic Downloads"} > bool 172800)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: 'The daily YTMusic Downloads task has not completed in over 2 days'
+        labels:
+          severity: warning
+      - uid: infra-wine-game-saves-stale
+        title: WineGameSavesStale
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                absent(d4ta_jobs_task_last_run_timestamp_seconds{task="Wine Game Saves"})
+                or (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="Wine Game Saves"} > bool 691200)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: 'The weekly Wine Game Saves task has not completed in over 8 days'
+        labels:
+          severity: warning
+      - uid: infra-d4ta-scheduled-task-failed
+        title: D4TAScheduledTaskFailed
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                absent(d4ta_jobs_task_last_run_ok{task=~"State Backups|Contacts.*|YTMusic.*|Wine Game Saves"})
+                or d4ta_jobs_task_last_run_ok{task=~"State Backups|Contacts.*|YTMusic.*|Wine Game Saves"} < bool 1
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: 'A scheduled D4TA Jobs task reported a failed last run'
+        labels:
+          severity: critical
+      - uid: infra-certificate-expiring-soon
+        title: CertificateExpiringSoon
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                (certmanager_certificate_expiration_timestamp_seconds - time()) < bool 1814400
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 1h
+        annotations:
+          summary: 'A cert-manager certificate expires in less than 21 days'
+        labels:
+          severity: warning
+      - uid: infra-certificate-not-ready
+        title: CertificateNotReady
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                certmanager_certificate_ready_status{condition="False"} > bool 0
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: 'A cert-manager certificate is not Ready'
+        labels:
+          severity: critical
+      - uid: infra-nfs-server-unavailable
+        title: NFSServerUnavailable
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                absent(kube_deployment_status_replicas_available{namespace="base",deployment="nfs-server"})
+                or kube_deployment_status_replicas_available{namespace="base",deployment="nfs-server"} < bool 1
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        annotations:
+          summary: 'The NFS server has no available replicas; nfs-apps PVCs will fail'
+        labels:
+          severity: critical
+      - uid: infra-falco-not-ready
+        title: FalcoNotReady
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                kube_daemonset_status_number_ready{namespace="base",daemonset="falco"} < bool on() group_left()
+                  count(kube_node_status_condition{condition="Ready",status="true"} == 1)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: 'Falco is not ready on a Ready node'
+        labels:
+          severity: critical
+      - uid: infra-falco-critical-event
+        title: FalcoCriticalEvent
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                sum by (rule_name) (increase(falcosecurity_falco_rules_matches_total{priority=~"0|1|2|3"}[5m]) > bool 0)
+                or sum by (rule_name) (
+                  present_over_time(falcosecurity_falco_rules_matches_total{priority=~"0|1|2|3"}[5m])
+                  unless present_over_time(falcosecurity_falco_rules_matches_total{priority=~"0|1|2|3"}[5m] offset 5m)
+                )
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 1m
+        annotations:
+          summary: 'Falco detected a critical/error runtime event on srv0'
+        labels:
+          severity: critical
+      - uid: infra-falco-warning-events-recurring
+        title: FalcoWarningEventsRecurring
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                sum by (rule_name) (increase(falcosecurity_falco_rules_matches_total{priority="4"}[5m]) > bool 0)
+                or sum by (rule_name) (
+                  present_over_time(falcosecurity_falco_rules_matches_total{priority="4"}[5m])
+                  unless present_over_time(falcosecurity_falco_rules_matches_total{priority="4"}[5m] offset 5m)
+                )
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        annotations:
+          summary: 'Falco warning events have recurred for 30 minutes'
+        labels:
+          severity: warning
+      - uid: infra-falco-event-drops
+        title: FalcoEventDrops
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                sum(rate(falcosecurity_scap_n_drops_total[10m])) > bool 0
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: 'Falco is dropping syscall events; detections may be incomplete'
+        labels:
+          severity: warning
+      - uid: infra-falco-metrics-missing
+        title: FalcoMetricsMissing
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                absent(up{job="falco-metrics"}) or (1 - up{job="falco-metrics"}) > bool 0
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: 'Prometheus cannot scrape the Falco metrics endpoint'
+        labels:
+          severity: warning
+      - uid: infra-nfs-thread-pool-saturated
+        title: NFSThreadPoolSaturated
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                sum(nfsd_threads{state=~"R|D"}) / sum(nfsd_threads_total) > bool 0.8
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        annotations:
+          summary: 'More than 80% of nfsd kernel threads are busy (R/D) for 2 minutes'
+        labels:
+          severity: warning
+      - uid: infra-jellyfin-health-slow
+        title: JellyfinHealthSlow
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                max(jellyfin_health_ttfb_seconds) > bool 2
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 3m
+        annotations:
+          summary: 'Jellyfin /health TTFB above 2s for 3 minutes'
+        labels:
+          severity: warning
+      - uid: infra-kube-deployment-unavailable
+        title: KubeDeploymentUnavailable
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                (
+                  (kube_deployment_status_replicas_available{namespace=~"apps|base|kube-system|system-upgrade"}
+                   /
+                   kube_deployment_spec_replicas{namespace=~"apps|base|kube-system|system-upgrade"}) < bool 1
+                )
+                and on(namespace, deployment)
+                  (kube_deployment_spec_replicas{namespace=~"apps|base|kube-system|system-upgrade"} > bool 0)
+                unless on(namespace, deployment)
+                  kube_deployment_spec_paused{namespace=~"apps|base|kube-system|system-upgrade"} == 1
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: 'Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has fewer available replicas than desired'
+        labels:
+          severity: warning
+      - uid: infra-kube-statefulset-unavailable
+        title: KubeStatefulSetUnavailable
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                (
+                  (kube_statefulset_status_replicas_ready{namespace=~"apps|base"}
+                   /
+                   kube_statefulset_replicas{namespace=~"apps|base"}) < bool 1
+                )
+                and on(namespace, statefulset)
+                  (kube_statefulset_replicas{namespace=~"apps|base"} > bool 0)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: 'StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} has fewer ready replicas than desired'
+        labels:
+          severity: warning
+      - uid: infra-kube-daemonset-unavailable
+        title: KubeDaemonSetUnavailable
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                (
+                  (kube_daemonset_status_number_ready{namespace=~"apps|base|kube-system"}
+                   /
+                   kube_daemonset_status_desired_number_scheduled{namespace=~"apps|base|kube-system"}) < bool 1
+                )
+                and on(namespace, daemonset)
+                  (kube_daemonset_status_desired_number_scheduled{namespace=~"apps|base|kube-system"} > bool 0)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: 'DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }} has fewer ready pods than desired'
+        labels:
+          severity: warning
+      - uid: infra-kube-deploy-progress-deadline
+        title: KubeDeploymentProgressDeadlineExceeded
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                kube_deployment_status_condition{condition="Progressing",status="false",reason="ProgressDeadlineExceeded",namespace=~"apps|base|kube-system|system-upgrade"} == bool 1
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has exceeded its progress deadline'
+        labels:
+          severity: warning
+      - uid: infra-kube-statefulset-rollout-stuck
+        title: KubeStatefulSetRolloutStuck
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                kube_statefulset_status_observed_generation{namespace=~"apps|base"} != bool kube_statefulset_metadata_generation{namespace=~"apps|base"}
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: 'StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} has not observed its latest generation for 15m'
+        labels:
+          severity: warning
+      - uid: infra-kube-daemonset-rollout-stuck
+        title: KubeDaemonSetRolloutStuck
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                kube_daemonset_status_observed_generation{namespace=~"apps|base|kube-system"} != bool kube_daemonset_metadata_generation{namespace=~"apps|base|kube-system"}
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: 'DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }} has not observed its latest generation for 15m'
+        labels:
+          severity: warning
+      - uid: infra-kube-container-waiting
+        title: KubeContainerWaiting
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                kube_pod_container_status_waiting_reason{namespace=~"apps|base|kube-system|system-upgrade",reason=~"CrashLoopBackOff|ImagePullBackOff|ErrImagePull|InvalidImageName|CreateContainerConfigError|CreateContainerError"} == bool 1
+                unless on(namespace, pod)
+                  kube_pod_owner{owner_kind="Job",namespace=~"apps|base|kube-system|system-upgrade"}
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} is waiting: {{ $labels.reason }}'
+        labels:
+          severity: warning
+      - uid: infra-kube-pod-unschedulable
+        title: KubePodUnschedulable
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                kube_pod_status_unschedulable{namespace=~"apps|base|kube-system|system-upgrade"} == bool 1
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'Pod {{ $labels.namespace }}/{{ $labels.pod }} is unschedulable; check node resources, affinity, and taints'
+        labels:
+          severity: warning
+      - uid: infra-kube-job-failed
+        title: KubeJobFailed
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                kube_job_status_failed{namespace=~"apps|base|kube-system",job_name!~"renovate-daily-.*"} > bool 0
+                unless on(namespace, job_name)
+                  kube_job_status_active{namespace=~"apps|base|kube-system"} > bool 0
+                unless on(namespace, job_name)
+                  kube_job_status_succeeded{namespace=~"apps|base|kube-system"} > bool 0
+                and on(namespace, job_name)
+                  (time() - kube_job_created{namespace=~"apps|base|kube-system"} < bool 21600)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: 'Job {{ $labels.namespace }}/{{ $labels.job_name }} failed'
+        labels:
+          severity: warning
+      - uid: infra-kube-node-pressure
+        title: KubeNodePressure
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                kube_node_status_condition{condition=~"MemoryPressure|DiskPressure|PIDPressure",status="true"} == bool 1
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        annotations:
+          summary: 'Node {{ $labels.node }} reports {{ $labels.condition }}'
+        labels:
+          severity: warning
+      - uid: infra-kube-pvc-pending
+        title: KubePVCPending
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                kube_persistentvolumeclaim_status_phase{phase="Pending"} == bool 1
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: 'PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} has been Pending for 15m'
+        labels:
+          severity: warning
+      - uid: infra-prometheus-datasource-down
+        title: PrometheusDatasourceDown
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |
+                vector(0)
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *classic_condition
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        annotations:
+          summary: 'Grafana cannot query the Prometheus datasource'
+        labels:
+          severity: critical
