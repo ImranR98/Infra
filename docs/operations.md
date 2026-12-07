@@ -239,7 +239,10 @@ replicates selected data between `srv0`, `pc`, and `bigpc`.
   edit provisioned rules in the Grafana UI; they are overwritten on the next
   rollout. Rules share a Reduce + Threshold pipeline, so each series becomes its
   own alert instance with labels preserved. Comparisons need PromQL `bool` so a
-  zero-valued failure still crosses the threshold.
+  zero-valued failure still crosses the threshold. Fresh installs get all rules
+  automatically. File provisioning does not prune removed rules, so an existing
+  Grafana DB (or a restored backup) with old rule UIDs needs a one-time deletion
+  of the obsolete rules; a new PVC does not.
 - **Docker cleanup**: keep `targets/vps0/docker-prune` installed on vps0; pinned
   digests leave old images behind.
 

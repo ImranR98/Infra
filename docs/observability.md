@@ -69,8 +69,12 @@ use Grafana Explore or `kubectl port-forward`.
   ```
 
   Use the contact point's **Test** button in the UI to send a test notification.
-- **Uptime Kuma on `vps0`** externally monitors
-  `grafana.<SERVICES_DOMAIN>/api/health` and `ntfy.<SERVICES_DOMAIN>/v1/health`.
+- **Uptime Kuma on `vps0`** is the external watchdog. It monitors:
+  - `Grafana srv0` → `https://grafana.<SERVICES_DOMAIN>/api/health`, 60s,
+    `Ntfy.sh` notification.
+  - `ntfy srv0` → `https://ntfy.<SERVICES_DOMAIN>/v1/health`, 60s, `Ntfy.sh`
+    notification.
+
   Grafana's `/api/health` is an Authelia bypass; the rest of the Grafana route
   stays protected. Uptime Kuma's notifications use ntfy.sh, so they do not depend
   on Grafana or the in-cluster ntfy. These two monitors are the only manually
