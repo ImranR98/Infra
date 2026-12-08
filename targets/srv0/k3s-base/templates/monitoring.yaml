@@ -222,7 +222,7 @@ spec:
     image:
       registry: docker.io
       repository: grafana/grafana
-      tag: 13.3.2
+      tag: 13.4.0
     admin:
       existingSecret: grafana-admin-secret
       userKey: admin-user
