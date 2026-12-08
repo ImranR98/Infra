@@ -11,7 +11,8 @@ terminates on its host.
 - ACME via TLS-ALPN-01; no HTTP challenge interception, so `srv0`'s cert-manager
   HTTP-01 challenges can pass through the tunnel
 - Docker provider on a socket proxy (`dockerproxy`)
-- Cloudflare `X-Forwarded-For` trust for the Cloudflare-proxied hostnames
+- Cloudflare `X-Forwarded-For` trust, retained for any host that is proxied; all
+  vps0 hostnames are DNS-only today
 - a catch-all HTTP → HTTPS redirect
 
 Middlewares (file provider):
