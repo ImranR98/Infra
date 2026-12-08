@@ -916,7 +916,7 @@ services:
 
     # strelaysrv - Syncthing Relay Server
     strelaysrv:
-        image: syncthing/relaysrv:2.1.7@sha256:300b85361ff06f46940e24912c67d6230af3e74d84c6edc38a640d847ac76828
+        image: syncthing/relaysrv:2.2.0@sha256:66943d0949338f0cfe061281403d16174c8dc7a6460026616baa3729cdef858e
         container_name: strelaysrv
         restart: unless-stopped
         mem_limit: 128M
