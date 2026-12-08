@@ -122,7 +122,7 @@ services:
     # Main-local prefixes (grouped under heroic/ and main/) for the Wine Game
     # Saves task.
     d4ta-agent:
-        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:1d7bb6dac42066b52dddd8afc894fec904574d9380daa706681ef4c259ccb9fd
+        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:15cf5ba859d126ce287394f6e2ec6c809c427fd84b458c5fdfce04592347f808
         container_name: d4ta-agent
         restart: unless-stopped
         network_mode: host

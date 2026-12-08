@@ -488,7 +488,7 @@ services:
 
     # Plausible - Web Analytics
     plausible_db:
-        image: postgres:16.16-alpine@sha256:5f667e716d3899b935aa34bea216fafc64aab6aa26636dae2db76881b526e614
+        image: postgres:16.16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
         container_name: plausible_db
         user: "$MY_UID:$MY_UID"
         restart: unless-stopped
@@ -695,7 +695,7 @@ services:
     # IKOM - Kitchen order manager
     ikom:
         container_name: ikom
-        image: ghcr.io/imranr98/order-manager:latest@sha256:16f2f53a1c6732d19eee74707405dace0a28f6405ae0a7064b77531db0e99d20
+        image: ghcr.io/imranr98/order-manager:latest@sha256:836a824b3384b3da15defe5903d6d1a785ba4de3911922798c77e27f44c876f8
         depends_on:
             - traefik
         labels:
@@ -750,7 +750,7 @@ services:
     # Our Times - long-term countdown timers (Authelia headers carry the identity)
     our-times:
         container_name: our-times
-        image: ghcr.io/imranr98/our-times:latest@sha256:e636bd03da6a8842c0f52b9ca5d69a8037d4055a1f02dcbe82f4a10fcb128504
+        image: ghcr.io/imranr98/our-times:latest@sha256:9cc62a3d24abb339892dd26f68a5c34a91be34b5640b5b2abe1a30c566b9fd2e
         user: "$MY_UID:$MY_UID"
         depends_on:
             - traefik
@@ -802,7 +802,7 @@ services:
     # remain valid; all three routers share the single sale-site service.
     sale-site:
         container_name: sale-site
-        image: ghcr.io/imranr98/moving-sale-2027:latest@sha256:49d5929e2346093c5ba98d29e1160be6bcde1697cd79605a702a016c2a7aab63
+        image: ghcr.io/imranr98/moving-sale-2027:latest@sha256:79b5988f6666cc4adc6303a01710444c84f47618bdf1e85fcfdfceecdd60da59
         depends_on:
             - traefik
         labels:
@@ -895,7 +895,7 @@ services:
 
     # Logtfy - Log Monitoring and ntfy Alerting
     logtfy:
-        image: ghcr.io/imranr98/logtfy:latest@sha256:cf7f6c626b8ec1ded8d87280e80a072abd59b98d29f3f95a7e4b4f146b147917
+        image: ghcr.io/imranr98/logtfy:latest@sha256:589f72cf2b3a4d4b5ef443c77db665f0f960ec3cde0dd4322638e0961bbf7b9e
         container_name: logtfy
         hostname: $TARGET
         restart: unless-stopped
@@ -962,7 +962,7 @@ services:
             - "traefik.http.services.shlink.loadbalancer.server.port=8080"
         logging: *logging
     shlink_db:
-        image: postgres:17.12-alpine@sha256:97697239e419c6963e969536e02dcd74dc85381ec69e4725bfefeb37e3927227
+        image: postgres:17.12-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
         container_name: shlink_db
         restart: unless-stopped
         user: "$MY_UID:$MY_UID"
@@ -1071,7 +1071,7 @@ services:
     d4ta-agent:
         profiles:
             - d4ta-agent
-        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:1d7bb6dac42066b52dddd8afc894fec904574d9380daa706681ef4c259ccb9fd
+        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:15cf5ba859d126ce287394f6e2ec6c809c427fd84b458c5fdfce04592347f808
         container_name: d4ta-agent
         restart: unless-stopped
         network_mode: host
