@@ -1,10 +1,12 @@
+# Publish over the in-cluster ntfy Service (plain HTTP): the apps egress policy
+# allows base/ntfy:3000, while the public edge is not reachable from this pod.
 {{- define "logtfy.config" -}}
 {
     "ntfyConfig": {
         "configs": [
             {
                 "id": "ntfy_self",
-                "host": "https://ntfy.{{ .Values.SERVICES_DOMAIN }}",
+                "host": "http://ntfy.base.svc.cluster.local:3000",
                 "authHeader": "Bearer {{ .Values.NTFY_WRITE_ONLY_ACCOUNT_TOKEN }}",
                 "topicPrefix": "{{ .Values.TARGET }}_services_"
             },
