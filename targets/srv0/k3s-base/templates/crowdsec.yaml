@@ -13,7 +13,7 @@ spec:
   valuesContent: |-
     image:
       repository: crowdsecurity/crowdsec
-      tag: v1.8.2
+      tag: v1.8.3
     container_runtime: containerd
 
     tls:
