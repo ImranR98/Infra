@@ -487,7 +487,7 @@ services:
 
     # Plausible - Web Analytics
     plausible_db:
-        image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        image: postgres:16.16-alpine@sha256:5f667e716d3899b935aa34bea216fafc64aab6aa26636dae2db76881b526e614
         container_name: plausible_db
         user: "$MY_UID:$MY_UID"
         restart: unless-stopped
@@ -961,7 +961,7 @@ services:
             - "traefik.http.services.shlink.loadbalancer.server.port=8080"
         logging: *logging
     shlink_db:
-        image: postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        image: postgres:17.12-alpine@sha256:97697239e419c6963e969536e02dcd74dc85381ec69e4725bfefeb37e3927227
         container_name: shlink_db
         restart: unless-stopped
         user: "$MY_UID:$MY_UID"
