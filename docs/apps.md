@@ -48,6 +48,12 @@ chart; `srv0-apps` consumes it as an OCI dependency. The private config is one
 `d4ta-config` checkout at `D4TA_CONFIG_PATH`; do not reintroduce the old per-app
 hosts/deployment names.
 
+TAG5 keeps its SQLite index on the local data claim. Chart `0.1.6+` runs a
+`prepare-data` init that sets btrfs `NOCOW` on that directory and migrates an
+existing `tags.db` once; without it, 4K SQLite page writes rewrite 128K
+compressed extents. The media mount stays compressed. `tags.prepareData.noCow`
+defaults to `require`; `auto` and `skip` are emergency escapes.
+
 ### D4TA proxy support
 
 D4TA chart `0.1.5+` has opt-in `proxy` values. Infra enables them:
