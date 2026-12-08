@@ -895,7 +895,7 @@ services:
 
     # Logtfy - Log Monitoring and ntfy Alerting
     logtfy:
-        image: ghcr.io/imranr98/logtfy:latest@sha256:589f72cf2b3a4d4b5ef443c77db665f0f960ec3cde0dd4322638e0961bbf7b9e
+        image: ghcr.io/imranr98/logtfy:latest@sha256:e134cfd0c74725d14500d046579e673c6f393b582090ead77323c762e45386d4
         container_name: logtfy
         hostname: $TARGET
         restart: unless-stopped
