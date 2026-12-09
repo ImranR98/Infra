@@ -485,7 +485,7 @@ spec:
   failurePolicy: abort
   targetNamespace: base
   createNamespace: false
-  version: 21.6.6
+  version: 21.6.7
   valuesContent: |-
     deploymentMode: SingleBinary
     sidecar:
