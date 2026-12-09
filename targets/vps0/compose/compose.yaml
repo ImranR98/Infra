@@ -750,7 +750,7 @@ services:
     # Our Times - long-term countdown timers (Authelia headers carry the identity)
     our-times:
         container_name: our-times
-        image: ghcr.io/imranr98/our-times:latest@sha256:9cc62a3d24abb339892dd26f68a5c34a91be34b5640b5b2abe1a30c566b9fd2e
+        image: ghcr.io/imranr98/our-times:latest@sha256:1f9d54c5f0b74e006a5502f023cec1f5a6bdbc674429fa37940d0801b1be103a
         user: "$MY_UID:$MY_UID"
         depends_on:
             - traefik
