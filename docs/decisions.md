@@ -31,26 +31,6 @@ NFS latency is accepted because several apps share bulk data and the observabili
 stores. `local-apps` covers SQLite/POSIX workloads and the static `hostpath` PVs pin
 the Main tree. See [Platform: storage](platform.md#storage).
 
-## User-facing apps skip Authelia
-
-These apps have their own auth and deliberately have no forward-auth filter. Home
-Assistant is also LAN/VPN-only. See [Apps: user-facing apps](apps.md#user-facing-apps).
-
-## Nextcloud OIDC username is the account key
-
-Nextcloud uses `user_oidc` with `mapping-uid=preferred_username` and `unique-uid=0`,
-so the Authelia username is the Nextcloud UID. `NEXTCLOUD_ADMIN_USER` must match an
-Authelia username; the chart fails otherwise. The OIDC identity attaches to the
-existing local admin account, preserving files, shares, calendars and app passwords.
-Other Authelia users are auto-provisioned as normal Nextcloud users. Authelia groups
-are not synced to Nextcloud; additional Nextcloud admins are promoted in Nextcloud.
-
-## Home Assistant is private-only
-
-Home Assistant has host devices (`NET_ADMIN`/`NET_RAW`, ConBee/BT) and all-LAN
-egress. It stays on `websecure` with `private-access`; public exposure would be a
-larger risk than the app-to-app paths this stack accepts.
-
 ## One exact-SAN edge certificate
 
 `edge-tls` covers the union of `PUBLIC_HOSTS`/`PRIVATE_HOSTS` and is attached to both
@@ -71,9 +51,8 @@ explicit ingress allow.
 `base/egress-proxy` has a strict `:3128` allowlist and a broad `:3129` listener for
 apps that fetch arbitrary user-supplied content. In `enforce` mode opted-in pods
 lose direct 80/443 egress; unlabelled apps stay direct. Telemetry is denied on both
-listeners. Linkwarden keeps direct fallback because its monolith archiver uses an
-internal SSRF proxy with a direct connection; Playwright/safeFetch still use the
-broad proxy. This is weaker than a transparent/CNI FQDN policy but avoids per-pod
+listeners. A workload with its own SSRF-safe fetch path is listed as a direct
+exception; this is weaker than a transparent/CNI FQDN policy but avoids per-pod
 iptables, TLS interception, or a CNI migration. DNS filtering is separate and
 intentionally not part of this deploy.
 
@@ -93,19 +72,14 @@ complement CrowdSec and Authelia regulation; they are not a substitute for eithe
 ## Base egress is default-deny
 
 `base` allows DNS, same-namespace, internet 80/443, apiserver, kubelet metrics from
-Alloy, Alloy→app metrics, and the Jellyfin health probe. It does not allow base→LAN
-or general base→app/kube-system traffic. See `docs/platform.md` and
+Alloy, Alloy→app metrics, and app health probes. It does not allow base→LAN or
+general base→app/kube-system traffic. See `docs/platform.md` and
 `targets/srv0/k3s-base/templates/base-egress.yaml`.
 
 ## Hardware is fixed
 
 The board and backends are fixed in the charts, not selected through a profile. See
 [Platform: hardware](platform.md#hardware).
-
-## Frigate model is downloadable
-
-The detector model is fetched at pod start and digest-verified, not committed. See
-[Apps: Frigate model](apps.md#frigate-model).
 
 ## Renovate keeps Infra manual
 
@@ -114,18 +88,14 @@ gate. See [Operations: updates](operations.md#updates).
 
 ## Multi-module apps ship as one suite
 
-D4TA is the current example; its modules share one host, chart, and config checkout.
-See [Apps: D4TA](apps.md#d4ta-multi-module-suite).
+A multi-module app ships one chart, one host and one config checkout; do not split it
+into per-module hosts or deployment names. See
+[Apps: D4TA](apps.md#d4ta-multi-module-suite).
 
 ## MTU and VPN notifications are deliberate
 
 The public-exposure MTU watcher and VPN connection notifications exist for real
 production reasons. See [Tunnels](tunnels.md).
-
-## ComfyUI is optional
-
-ComfyUI is committed but commented out and not deployed. See
-[Apps: optional ComfyUI](apps.md#optional-comfyui-on-pc).
 
 ## Alerting is Grafana-native
 
@@ -133,10 +103,10 @@ Grafana unified alerting evaluates the provisioned rules and posts directly to t
 in-cluster ntfy Service with its built-in `grafana` webhook template. Prometheus is
 the datasource only; Alertmanager and the old ntfy bridge were retired. Grafana's
 legacy database rules were cleared during the migration so they cannot double-send.
-Grafana is now critical: Uptime Kuma on vps0 checks its `/api/health` externally,
-and the rules' `DatasourceError` state covers a Prometheus datasource outage. A
-stuck Grafana alert scheduler with a healthy HTTP endpoint remains an accepted
-gap. See [Observability](observability.md#alerting).
+Grafana is critical: an external watchdog on `vps0` checks its `/api/health`, and the
+rules' `DatasourceError` state covers a Prometheus datasource outage. A stuck
+Grafana alert scheduler with a healthy HTTP endpoint remains an accepted gap. See
+[Observability](observability.md#alerting).
 
 ## Cert rotation stays least-privilege
 

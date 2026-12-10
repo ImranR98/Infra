@@ -45,7 +45,8 @@ use Grafana Explore or `kubectl port-forward`.
   them. There is no separate datasource-down rule to maintain.
 - The curated rule set is 16 rules in six groups:
   `node` (I/O pressure, disk free, node health), `storage` (PVC Lost/Pending),
-  `certs` (not Ready or expiring), `jobs` (Renovate, D4TA failed/stale), `security`
+  `certs` (not Ready or expiring), `jobs` (Renovate, backup job failed/stale),
+  `security`
   (Falco critical events and detection health), and `workloads` (Deployment/
   StatefulSet/DaemonSet availability, container crash/restart/OOM problems,
   unschedulable pods, failed Jobs). Node rules are not pinned to the `srv0`

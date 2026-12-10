@@ -143,10 +143,8 @@ kubectl -n base logs deploy/egress-proxy --tail=100
   direct egress for all apps. Use it to observe dependencies.
 - `enforce` applies the strict allowlist on `:3128`, allows arbitrary destinations
   on `:3129`, blocks telemetry, and removes direct egress from labelled proxies.
-  Apps on the broad listener: Linkwarden, Opodsync, FreshRSS, Prowlarr,
-  FlareSolverr, Home Assistant, Open WebUI, plus D4TA FL0W and its Selenium
-  browser. D4TA `home`/`dscpln`/`watxt` use strict; `tags` stays direct because
-  its web-push client ignores Node proxy env.
+  The app-to-listener assignment and its exceptions are in the proxy values; a
+  client that ignores proxy env stays direct.
 
 ```bash
 bash scripts/egress-report.sh 24h
@@ -158,16 +156,9 @@ Add a missing strict-app domain to the matching ACL in
 retest. The `egress-proxy-broad-env` ConfigMap points at `:3129`; native apps use
 `infra.proxyEnvFromBroad`, chart apps use `infra.proxyEnvBroad`.
 
-The `nextcloud-oidc-seed` post-upgrade hook waits for Nextcloud, installs/enables
-`user_oidc`, and writes Nextcloud's PHP `proxy`/`proxyexclude` settings because its
-HTTP client ignores `HTTP_PROXY`. It also defaults the login page to Authelia;
-`/login?direct=1` is the local break-glass path. The strict allowlist already covers
-`.nextcloud.com`, the GitHub release downloads, and `.home.imranr.dev`.
-
-Linkwarden is unlabelled on purpose: its monolith archiver uses an internal SSRF
-proxy with a direct connection, while Playwright/safeFetch still use `PROXY` on
-`:3129`. HostNetwork apps (Syncthing) and OpenCanary stay direct. DNS filtering is
-not part of this proxy.
+An app that ignores `HTTP_PROXY` in its own client needs the proxy settings in its
+config; OIDC apps can also need a seed hook. HostNetwork apps and the honeypot stay
+direct. DNS filtering is not part of this proxy.
 
 ## Updates
 
@@ -195,7 +186,7 @@ See the `renovate-pr-ops` skill for the full PR/deploy workflow.
 
 ## Backups
 
-D4TA runs the scheduled backup task and keeps the newest two snapshots under
+The backup agent runs the scheduled task and keeps the newest two snapshots under
 `state_backups/snapshots/<UTC timestamp>/` (`latest` points at the newest). Snapshots
 contain `app-data`, `db-dumps`, `compose`, and a manifest. The `auto-backup`/
 `backup.infra/exclude` label mechanics are in

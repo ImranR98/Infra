@@ -35,7 +35,7 @@ specifically so additional nodes can be added. Before adding one, check:
 | Release | Namespace | Contents |
 |---|---|---|
 | `srv0-base` | `base` | namespaces, storage, security, Traefik/Gateway, cert-manager, monitoring, NFS, Renovate, VPN |
-| `srv0-apps` | `apps` | app workloads + the D4TA chart dependency |
+| `srv0-apps` | `apps` | app workloads |
 
 Apply `base` first, then `apps`; delete in reverse order. Both use
 `targets/srv0/k3s-*/values.yaml` plus `config/srv0/values.yaml` and depend on the local
@@ -48,39 +48,31 @@ rollout.
 Ingress is default-deny per namespace, with Traefik ingress plus per-app allows.
 App egress allows DNS, internet, same-namespace, apiserver and `base/ntfy`; app-to-app
 acceptance is decided by the destination ingress policy. Base egress allows DNS,
-same-namespace, internet, apiserver, kubelet metrics, Alloy→app metrics and the
-Jellyfin health probe; it does not allow base→LAN or general base→app traffic.
+same-namespace, internet, apiserver, kubelet metrics, Alloy→app metrics and app
+health probes; it does not allow base→LAN or general base→app traffic.
 
 ### Egress proxy
 
 `base/egress-proxy` is an explicit HTTP(S) forward proxy. It does not intercept TLS:
 Squid sees the CONNECT host, not plaintext. It has two listeners:
 
-- **`:3128` strict** — shared GitHub baseline plus per-app media/metadata domains
-  (Jellyfin, Nextcloud, *arr, Seerr, Immich, Frigate, Navidrome, FileBrowser,
-  Plik, Logtfy, Headlamp, FMD/FMD Stats).
-- **`:3129` broad** — arbitrary HTTP/HTTPS for apps that fetch user-supplied links,
-  feeds, indexers, integrations, or model endpoints: Linkwarden, Opodsync,
-  FreshRSS, Prowlarr, FlareSolverr, Home Assistant, Open WebUI.
+- **`:3128` strict** — a shared baseline plus the known media/metadata domains an
+  app needs.
+- **`:3129` broad** — arbitrary HTTP/HTTPS for apps that fetch user-supplied
+  links, feeds, indexers, integrations, or model endpoints.
 
 `NO_PROXY` covers cluster services, pod/service CIDRs, and the LAN; public
 `*.<SERVICES_DOMAIN>` hosts are intentionally **not** bypassed, so they are
 proxied and logged like any other destination. The strict listener allows the home
 domain for OIDC/internal app calls.
 
-Both listeners deny telemetry (`google-analytics`, Servarr/Sonarr Sentry,
-Nextcloud surveys, Navidrome insights, HA analytics, Prisma checkpoint). In
-`enforce` mode only pods labeled `egress-proxy: "true"` plus Home Assistant (via a
-dedicated policy) lose direct internet; unlabelled apps keep direct egress. Node
-apps use `NODE_USE_ENV_PROXY=1` so fetch/undici honors the env; Linkwarden
-additionally uses its native `PROXY` variable for Playwright/safeFetch.
-
-Linkwarden keeps direct egress because its monolith archiver intentionally uses an
-internal SSRF proxy with a direct connection; Playwright/safeFetch still go through
-`:3129`. HostNetwork apps (Syncthing) and OpenCanary stay direct because they cannot
-resolve or must not use the proxy. D4TA chart `0.1.5+` opts its internal modules
-into `:3128` and FL0W plus its Selenium browser into `:3129`; see
-[Apps](apps.md#d4ta-proxy-support).
+Both listeners deny telemetry and analytics endpoints. In `enforce` mode only
+pods labeled `egress-proxy: "true"` lose direct internet; unlabelled apps keep
+direct egress. Apps that fetch arbitrary content use `:3129`; apps whose client
+cannot use the proxy stay direct. Node apps use `NODE_USE_ENV_PROXY=1` so
+fetch/undici honors the env. A workload with its own SSRF-safe fetch path is
+listed as a direct exception in the proxy values; hostNetwork apps and the
+honeypot stay direct because they cannot resolve or must not use the proxy.
 
 `EGRESS_PROXY_MODE` in `targets/srv0/k3s-base/values.yaml` selects `log-only` or
 `enforce`. Use `bash scripts/egress-report.sh 24h` to map proxy client IPs to pods
@@ -108,16 +100,15 @@ same fields through their chart values.
 
 The generic device plugin uses a static config rendered by the base chart:
 
-| Resource | Current use |
+| Resource | Grants |
 |---|---|
-| `infra.local/amd-igpu` | Frigate ROCm detector, Immich ML |
-| `infra.local/vaapi` | Jellyfin, Immich server |
-| `infra.local/conbee` | Home Assistant ConBee II |
+| `infra.local/amd-igpu` | GPU compute for media/ML workloads |
+| `infra.local/vaapi` | hardware video encode/decode |
+| `infra.local/conbee` | Zigbee USB radio |
 
-The configuration is fixed in the chart: Frigate and Immich ML use ROCm on
-`amd-igpu`, Jellyfin/Immich server use VAAPI, and Home Assistant always mounts the
-ConBee II and host Bluetooth socket. There is no `GPU_PROFILE` matrix and no runtime
-sysfs discovery; a hardware change updates the device list in
+The resource names and device list are fixed in the chart; apps request them in
+their values. There is no `GPU_PROFILE` matrix and no runtime sysfs discovery; a
+hardware change updates the device list in
 `targets/srv0/k3s-base/templates/generic-device-plugin.yaml`.
 
 ## Resource sizing
@@ -139,16 +130,14 @@ are rejected by `validate.sh`.
 The tiers come from cadvisor history: memory request = smallest tier at or above the
 7-day p50; memory limit = 4x the request (bumped a tier if below the observed peak);
 CPU request = the tier value. Requests across both charts must fit the node
-allocatable (16 CPU / ~30GiB).
+allocatable.
 
-Three narrow deviations, each with an inline comment:
+A few narrow deviations are kept inline beside the values:
 
-- `memLimit` raises the ceiling for rare real bursts (`linkwarden` 16Gi); the
-  request stays on the tier.
-- `cpu` overrides the CPU request when CPU and memory disagree (`d4ta-tags` 1,
-  `syncthing` 500m, `logtfy` 50m).
-- `custom` is for model/cache memory (`immich-machine-learning` 1Gi/8Gi) and requires
-  explicit `memRequest` and `memLimit`.
+- `memLimit` raises the ceiling for a rare real burst; the request stays on the tier.
+- `cpu` overrides the CPU request when CPU and memory disagree.
+- `custom` is for model/cache memory and requires explicit `memRequest` and
+  `memLimit`.
 
 CPU limits stay off unless the chart sets one or the workload takes untrusted input
 (`crowdsec` 500m, `falco` 1, `prometheus` 1, `logtfy` 1).
@@ -170,17 +159,17 @@ The NFS server exports:
   `/media/YouTube`
 - `/exports/apps` — dynamic `nfs-apps` volumes
 
-The static `hostpath` claims cover the Main tree (`main`, `devicesync`,
-`d4ta-watxt`, `file-pipelines`, `backups`, `media`, `documents`, `whatsapp`), the
-journal directory for Logtfy, and the D4TA config/ledger checkouts. Do not add other
-dynamic PVs; don't replace host-path app data with a raw `hostPath` mount.
+The static `hostpath` claims cover the Main tree, media, and host-owned app data.
+Do not add other dynamic PVs; don't replace host-path app data with a raw
+`hostPath` mount. The exact claims are in
+`targets/srv0/k3s-base/templates/host-volumes.yaml`.
 
-PVCs labelled `auto-backup: "true"` are copied by the D4TA backup task. Use
+PVCs labelled `auto-backup: "true"` are copied by the backup task. Use
 `backup.infra/exclude` for rebuildable caches. Media, recordings, and other
 replaceable bulk data are deliberately not labelled.
 
-See `targets/srv0/k3s-base/templates/nfs-server.yaml`, `local-apps.yaml`,
-`host-volumes.yaml`, and `targets/srv0/k3s-apps/templates/d4ta-storage.yaml`.
+See `targets/srv0/k3s-base/templates/nfs-server.yaml`, `local-apps.yaml`, and
+`host-volumes.yaml`.
 
 ## Helm
 

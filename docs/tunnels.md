@@ -8,7 +8,7 @@ tree to `srv0`, and an AmneziaWG remote-access VPN for full-tunnel clients.
 ```text
 vps0 hub pubexp-server0 (10.99.0.1)
   ├── srv0 host pubexp-client0 (10.99.0.2)
-  ├── qBittorrent qbittorrent-wg (10.99.0.3)
+  ├── torrent client tunnel peer (10.99.0.3)
   └── initramfs preboot client (10.99.0.4)
 ```
 
@@ -19,14 +19,14 @@ vps0 hub pubexp-server0 (10.99.0.1)
   deliberately outside K3s so it stays up when the cluster is down; that is what
   makes remote LUKS unlock possible.
 - `targets/vps0/compose/files/public-exposure/forwards.conf` is the port map:
-  preboot SSH `8887 → 10.99.0.4:22`, qBittorrent `56881/tcp+udp → 10.99.0.3`, and
+  preboot SSH `8887 → 10.99.0.4:22`, the torrent client `56881/tcp+udp → 10.99.0.3`, and
   the remote-access VPN `51820/udp → 10.99.0.2:51830`.
 - `scripts/mtu-watch.sh` probes the peer's outer path MTU and sets the tunnel MTU to
   `path - 80`, clamped to 1200–1420. The configs set `MTU = 1280` as the baseline;
   both entrypoints clamp TCP MSS. **Do not remove the watcher without measuring the
   real path-MTU range**; if the path is stable, a conservative static MTU is the only
   simpler alternative.
-- `scripts/public-exposure-keygen.sh` generates the hub/client/qBittorrent/preboot
+- `scripts/public-exposure-keygen.sh` generates the hub/client/torrent/preboot
   keys and both confs. `--force` rotates every client. It writes the vps0 hub conf
   under `config/vps0/public-exposure/` for copying to vps0.
 - `scripts/preboot.sh public-exposure` installs the initramfs client so dropbear can

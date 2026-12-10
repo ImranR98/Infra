@@ -8,16 +8,17 @@ Compose satellites.
 
 | Target | Role | Orchestrator |
 |---|---|---|
-| `srv0` | Main server, LUKS-encrypted root, most apps, NFS, observability, security | K3s + Compose sidecar for the public-exposure client |
-| `vps0` | Public VPS, Traefik edge, public-exposure hub, public apps | Compose |
-| `bigpc` | llama.cpp on the AMD RX 9070 (ROCm), D4TA Wine archive agent, Syncthing | Compose |
-| `pc` | llama.cpp on the Intel Arc iGPU (SYCL), Syncthing; optional commented ComfyUI | Compose |
-| `rpi` | USB webcam → authenticated RTSP via go2rtc, consumed by Frigate | Compose |
+| `srv0` | Main server: K3s cluster, shared storage, observability and most long-lived apps | K3s + Compose sidecar for the public-exposure client |
+| `vps0` | Public VPS: edge, public apps and the public-exposure hub | Compose |
+| `bigpc` | Gaming PC: local model inference via llama.cpp | Compose |
+| `pc` | Developer laptop: Syncthing | Compose |
+| `rpi` | Raspberry Pi 400: camera stream feeding the NVR | Compose |
 
 ![Architecture overview](../architecture.svg)
 
 The table and diagram show the documented targets. Other Kubernetes nodes may exist
-but are not shown; see [Platform: multi-node](platform.md#multi-node).
+but are not shown; see [Platform: multi-node](platform.md#multi-node). Apps are
+examples, not an inventory; see [Apps](apps.md).
 
 ## Request paths
 
@@ -50,14 +51,14 @@ client → remote-access AmneziaWG (10.100.0.0/24)
 ```
 
 The remote-access DNS pod answers `*.<SERVICES_DOMAIN>` with `10.100.0.1`, so normal
-service URLs keep working. `files` and `ha` are private-only; the remaining
-public user-facing apps are LAN/VPN-reachable without a forward-auth filter.
+service URLs keep working. Some apps are private-only; the rest are LAN/VPN-reachable
+without a forward-auth filter where they provide their own authentication.
 
 ### Management paths
 
 - **Renovate** runs as the `renovate-daily` CronJob in `base`; app repos auto-merge
   non-major updates after `test`, Infra PRs are a manual gate.
-- **D4TA** runs scheduled backup/archive jobs in `apps` and writes snapshots under
+- **Backup/archive jobs** run on a schedule in `apps` and write snapshots under
   `state_backups/`.
 - **Syncthing** on `srv0`, `pc`, and `bigpc` replicates selected data.
 - **NFS** on `srv0` backs the `nfs-apps` StorageClass for shared app state.
@@ -69,6 +70,6 @@ public user-facing apps are LAN/VPN-reachable without a forward-auth filter.
   hardware grants through the device plugin.
 - One public edge, one private origin, and out-of-band access that does not depend on
   K3s being healthy.
-- Automated updates (Renovate) and automated, restore-tested backups (D4TA).
+- Automated updates (Renovate) and automated, restore-tested backups.
 
 See [Decisions](decisions.md) for the tradeoffs behind these choices.

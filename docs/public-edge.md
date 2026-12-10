@@ -62,14 +62,11 @@ listener and carry `private-access`.
 - On `vps0`, structural bypasses live in the chart and deployment-specific rules live
   in `config/vps0/authelia/access_control.yml`, rendered by
   `scripts/render-vps0-authelia.sh`.
-- The [user-facing apps](apps.md#user-facing-apps) deliberately have **no**
-  Authelia forward-auth filter; they rely on their own auth. Home Assistant is
-  LAN/VPN-only; `BOOTSTRAP_PRIVATE_APPS` keeps the other five LAN/VPN-only during
-  first boot.
-- **Nextcloud OIDC** — Nextcloud is an Authelia OIDC client, not a forward-auth
-  route. The chart seeds `user_oidc` and defaults the login page to Authelia; the
-  local admin fallback is `/login?direct=1`. `NEXTCLOUD_ADMIN_USER` must match an
-  Authelia username because `preferred_username` becomes the Nextcloud UID.
+- Some routes deliberately have **no** Authelia forward-auth filter; they rely on
+  their own auth. `PRIVATE_HOSTS` and the route values decide which ones stay
+  LAN/VPN-only.
+- Apps that use OIDC can use Authelia as the provider instead of forward-auth. The
+  app-specific username mapping lives with the app's notes.
 - **CrowdSec** runs on `vps0` and `srv0`; the srv0 chart includes the LAPI, agent,
   AppSec, and a cert-roll CronJob whose Role can read only the five cert Secrets
   and patch the four CrowdSec workloads. Its CA (`crowdsec-pki.yaml`) is a long-lived
@@ -94,6 +91,5 @@ listener and carry `private-access`.
    covers the new SAN.
 
 For private-only names, add to `PRIVATE_HOSTS` instead, keep the route off
-`websecure-proxy`, and add `private-access` as the first route filter. Headlamp
-(`k8s`), FileBrowser (`files`) and Home Assistant (`ha`) are the current private
-routes.
+`websecure-proxy`, and add `private-access` as the first route filter. The current
+private names are the values in `PRIVATE_HOSTS`, not a list in this page.

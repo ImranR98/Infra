@@ -20,9 +20,10 @@ hardware is fixed in the charts.
 | Target | Files | Consumed by |
 |---|---|---|
 | `srv0` | `values.yaml`, `compose.env`, `public-exposure/`, `remote-access/` | both Helm releases; public-exposure Compose sidecar; preboot |
-| `vps0` | `compose.env`, `authelia/`, `public-exposure/`, `d4ta-agent/agent.json` | Compose; rendered Authelia config; vps0 apps |
-| `bigpc` | `compose.env`, `d4ta-agent/agent.json` | Compose |
-| `pc`, `rpi` | none | machine-fact `.env` only |
+| `vps0` | `compose.env`, `authelia/`, `public-exposure/` | Compose; rendered Authelia config |
+| `bigpc` | `compose.env` | Compose |
+| `pc` | none | machine-fact `.env` only |
+| `rpi` | none | machine-fact `.env` only |
 
 `srv0`'s `values.yaml` is passed to both `srv0-base` and `srv0-apps`
 (`-f targets/.../values.yaml -f config/srv0/values.yaml`). `compose.env` is passed to
@@ -52,9 +53,6 @@ Compose always needs this file. Passing any `--env-file` disables Compose's auto
   ordinary resources. Create a Secret in the outer chart and use
   `valueFrom.secretKeyRef`. app-template `secrets` values are for non-sensitive chart
   data only.
-- Nextcloud OIDC uses `AUTHELIA_NEXTCLOUD_CLIENT_SECRET_HASHABLE` (plaintext, also
-  mounted into the Nextcloud seed Job) and `_HASHED` (the Authelia PBKDF2 digest).
-  Generate them together with the pinned Authelia image; they must match.
 - The public-exposure keys and configs are real files under
   `config/<t>/public-exposure/`; never commit them.
 
@@ -74,6 +72,6 @@ Run it before every deploy. `scripts/check-images.sh` is also run standalone in 
 ## Adding a target
 
 Create `targets/<name>/` with a `compose/` directory and, if it has secrets, a
-`config_template/`. Add the machine to the target table in `docs/README.md` and
-`docs/architecture.md`, run `init-config.sh <name>`, fill `config/<name>/`, then run
-`validate.sh <name>`.
+`config_template/`. Add the machine to the target table in
+`docs/architecture.md`, run `init-config.sh <name>`, fill `config/<name>/`, then
+run `validate.sh <name>`.

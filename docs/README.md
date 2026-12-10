@@ -12,7 +12,7 @@ Target roles and request paths: [Architecture](architecture.md#targets).
 3. [Tunnels](tunnels.md) — public-exposure WireGuard and remote-access VPN
 4. [Platform](platform.md) — K3s, multi-node, storage, hardware, resource tiers
 5. [Observability](observability.md) — metrics, logs, alerts, dashboards
-6. [Apps](apps.md) — inventory, backup labels, onboarding
+6. [Apps](apps.md) — deployment patterns and special platform contracts
 7. [Configuration](configuration.md) — config tree, secrets, host facts
 8. [Operations](operations.md) — first boot, deploy, updates, backups, maintenance
 9. [Decisions](decisions.md) — invariants and tradeoffs
@@ -31,5 +31,5 @@ Target roles and request paths: [Architecture](architecture.md#targets).
 | How do I add a public hostname? | [Public edge](public-edge.md#adding-a-public-app) |
 | How do I add a K3s node? | [Platform: multi-node](platform.md#multi-node) |
 
-Docs describe the current system; the templates, scripts, and config templates are
-authoritative if they disagree.
+Docs describe the infrastructure, not a snapshot of every app running on it; the
+templates, scripts, and config templates are authoritative if they disagree.
