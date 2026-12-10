@@ -96,104 +96,144 @@ services:
     #         - /home/$MY_USERNAME/ai/comfyui/input:/app/input
     #     logging: *logging
 
-    # One-shot preparation for the Intel SYCL image. The image's own
-    # `strata launch` refuses to build Qwen4 for Arc, so this uses the
-    # image's Terminal tools (CPU only, no /dev/dri) to write the trunk view,
-    # pack, tokenizer, expert profile and MTP runtime into /data. The server
-    # waits for it.
-    strata-qwen4-prepare:
-        image: ghcr.io/niko1221/strata:0.2.29-sycl@sha256:b1a2da45cbc7c32737b088da8468ce983b29e829a65eb11be2e0a316e621be4a
-        container_name: strata-qwen4-prepare
-        restart: "no"
-        entrypoint: ["/bin/sh", "/opt/strata-qwen4/prepare.sh"]
-        user: "0:$MY_UID"
-        security_opt:
-            - label=type:spc_t
-        volumes:
-            - ${COMPOSE_STATE_DIR}/strata-qwen4:/data:Z
-            - /home/$MY_USERNAME/ai/llama/.cache/models--unsloth--Qwen4-35B-A3B-GGUF:/hf-cache:ro
-            - ./scripts/strata-prepare.sh:/opt/strata-qwen4/prepare.sh:ro
-        shm_size: 2gb
-        logging: *logging
-
-    # Strata Qwen4 on the same Arc B390 iGPU, SYCL flavor of the stock image.
-    # The one-shot prepare service above writes the Intel-prepared trunk
-    # view/pack/tokenizer/MTP into /data; this service serves them. One GPU
-    # workload at a time: Strata is lazy-loaded and idle-unloads after 15 min;
-    # ComfyUI may also use the iGPU when enabled. Both cannot be loaded
-    # together on the 62 GiB shared pool. `STRATA_PREFILL_MMQ=0` is mandatory
-    # on this iGPU: the MMQ
-    # int8 prefill path crashes with an IGC floating-point exception
-    # (https://github.com/Niko1221/Strata/issues/8448). The B390 benchmark used
-    # MTP spec=4, 262K context, int8 KV, one slot; this deployment runs 512K
-    # (the model is native 1M) and tracks the high-context verify issues in
-    # scripts/strata-serve.sh.
-    strata-qwen4:
-        image: ghcr.io/niko1221/strata:0.2.27-sycl@sha256:c058a2055f8582e84f069cb6edd454e0c58a82a047b044f5561a48984d560b92
-        container_name: strata-qwen4
+    # llama.cpp router server on the Intel iGPU (SYCL). Launching without -m
+    # puts it in router mode: existing GGUFs are scanned from the shared AI root
+    # at ~/ai/llama, and the built-in Discover UI can search Hugging Face and
+    # download into a separate cache there. Each model's context is pinned in
+    # the preset (512K for Qwen4). The image runs as root, but the process group
+    # is the host user's (MY_UID) and umask 002 keeps new files group-writable,
+    # so the mounted tree stays editable on the host. Renovate digest-pins
+    # server-intel.
+    llama-sycl:
+        image: ghcr.io/ggml-org/llama.cpp:server-intel@sha256:aaec42c2585107f0ccdc45413745c6c20a97d78fbf92f037380da4935f2e61a9
+        container_name: llama-sycl
         restart: unless-stopped
-        depends_on:
-            strata-qwen4-prepare:
-                condition: service_completed_successfully
-        # The SYCL engine 0.1.74 rejects the Control's launch-time
-        # --stage-timing probe. Use the run config the one-time launch wrote
-        # and start it with `strata serve` (the B390 benchmark path) instead.
-        entrypoint: ["/bin/sh", "/opt/strata-qwen4/serve.sh"]
-        # The image plans from host RAM and loads tens of GB; do not cap it.
-        # The serve wrapper's lazy_load/idle_unload_s keep it from competing
-        # with other GPU workloads while idle.
-        user: "0:$MY_UID"
-        # The B390 iGPU and the HF cache are host files; spc_t keeps the
-        # read-only model mount readable under Fedora SELinux.
-        security_opt:
-            - label=type:spc_t
+        # One model is resident at a time (--models-max 1). Qwen4 at 512K plus
+        # the desktop sits around 45G of the 62G shared pool; the 54G cap
+        # leaves ~8G outside it for GNOME and host services.
+        mem_limit: 54G
+        memswap_limit: 54G
+        # card0 + renderD128; Level Zero uses the render node.
         devices:
             - /dev/dri:/dev/dri
+        user: "0:$MY_UID"
+        entrypoint: ["/bin/sh", "-c"]
+        command:
+            - |
+              set -eu
+              if [ ! -e /models/.owner-host ]; then
+                chown -R 0:"$MY_UID" /models
+                chmod -R g+rwX /models
+                touch /models/.owner-host
+                chown 0:"$MY_UID" /models/.owner-host
+              fi
+              find /models -type d -exec chmod g+s {} +
+              umask 002
+              exec /app/llama-server "$$@"
+            - "--"
+            # Listen on all interfaces inside the container so Docker's
+            # published port can reach it; host exposure is loopback-only.
+            - "--host"
+            - "0.0.0.0"
+            # Offload all layers to the GPU.
+            - "--n-gpu-layers"
+            - "99"
+            # One resident model; the router unloads it only when another
+            # model is requested.
+            - "--models-max"
+            - "1"
+            # Scan the existing model tree; UI downloads go to LLAMA_CACHE
+            # below so the two structures do not mix.
+            - "--models-dir"
+            - "/models"
+            # Per-model settings for already-downloaded cache models.
+            - "--models-preset"
+            - "/etc/llama-models.ini"
+            # Context and offload are pinned in the preset. Leave --fit off:
+            # with n-gpu-layers fixed it can only log a failed fit, and a
+            # fitted context would silently shrink the 512K window.
+            - "--fit"
+            - "off"
+            # Less KV memory and faster attention as context grows. Q8
+            # roughly halves the KV footprint versus f16.
+            - "--flash-attn"
+            - "on"
+            - "--cache-type-k"
+            - "q8_0"
+            - "--cache-type-v"
+            - "q8_0"
+            # Keep the multimodal projector on the CPU; the iGPU is the
+            # bottleneck for larger models.
+            - "--no-mmproj-offload"
+            # Qwen4's 20B engram is an ~11.5 GB lookup table in the second
+            # GGUF shard. mmap + lazy row reads keep it out of the resident
+            # set; pin it to the CPU so the GPU keeps the LM weights. These
+            # are no-ops for models without per-layer embeddings.
+            - "--load-mode"
+            - "mmap"
+            - "--lazy-mode"
+            - "on"
+            - "--override-tensor"
+            - "per_layer_token_embd=CPU"
+            - "--jinja"
+            # Logical prompt batch and physical micro-batch. 512 ubatch avoids
+            # the SYCL n-gram conv overflow seen at >=1024 and keeps the 512K
+            # compute buffer small; 2048 is the logical batch.
+            - "--batch-size"
+            - "2048"
+            - "--ubatch-size"
+            - "512"
+            # One slot: a single request owns the full per-model context
+            # instead of splitting it across idle parallel slots.
+            - "--parallel"
+            - "1"
+            # Prompt cache in host RAM. 8G holds a full long-context slot
+            # state; the model stays loaded for an hour because the first
+            # request after a restart spends minutes compiling SYCL kernels.
+            - "--cache-ram"
+            - "8192"
+            - "--sleep-idle-seconds"
+            - "3600"
+            # SYCL lacks a fused MoE top-k op, so a few CPU threads cover the
+            # per-layer fallback without starving the desktop. Qwen4's own
+            # template takes the effort level and its recommended sampling.
+            - "--threads"
+            - "4"
+            - "--threads-batch"
+            - "4"
+            - "--reasoning"
+            - "on"
+            - "--reasoning-effort"
+            - "high"
+            - "--temp"
+            - "1.0"
+            - "--top-p"
+            - "0.95"
+            - "--top-k"
+            - "20"
+            - "--min-p"
+            - "0.0"
+            # Prometheus metrics on the same loopback port.
+            - "--metrics"
+            # Enable the built-in Discover/download UI. It is off by default.
+            - "--ui-config"
+            - '{"enableDiscoverModels": true, "useHuggingFaceHub": true}'
         environment:
-            - FAMILY=qwen4-35b-a3b
-            - MODEL=UD-Q4_K_XL
-            # The one-shot prepare service wrote the trunk view and shard
-            # symlinks here; the pack/MTP live under /data/Strata-data.
-            - MODEL_PATH=/data/models/qwen4
-            - CONTEXT=512k
-            - KV=int8
-            - DRAFTING=mtp
-            - VISION=off
-            - LOOP=off
-            - PARALLEL=1
-            - TUNE=skip
-            # Read only by a one-time `strata launch`; the serve wrapper does
-            # not pass --draft-vocab to engine 0.1.74 (which knows only
-            # --mtp-draft-vocab FILE). The prepared MTP runtime has no
-            # draft_vocab.bin, so the drafter uses the full vocabulary.
-            - DRAFT_VOCAB=en
-            # Server settings: 15-minute idle unload, plus the mandatory B390
-            # MMQ workaround and the benchmark's MTP window. Do not add
-            # `lazy-load=on`: `strata launch` would pass --lazy-load to engine
-            # 0.1.74, which exits on it. The serve wrapper sets lazy_load as a
-            # server key instead.
-            - STRATA_SET=STRATA_PREFILL_MMQ=0 spec=4 idle-unload=900
             # Use the Arc GPU rather than any CPU device SYCL exposes.
             - ONEAPI_DEVICE_SELECTOR=level_zero:0
-            - PORT=8090
+            - ZES_ENABLE_SYSMAN=1
+            # Match the known-good Arc SYCL setup; the kernel cache is not
+            # persisted, so the first request after a restart compiles it.
+            - SYCL_CACHE_PERSISTENT=0
+            # UI downloads land in the cache; only cache models are deletable
+            # through the UI. Existing --models-dir models stay protected.
+            - LLAMA_CACHE=/models/.cache
         volumes:
-            # Prepared trunk view, pack, MTP runtime and preset live here.
-            - ${COMPOSE_STATE_DIR}/strata-qwen4:/data:Z
-            # Shared Qwen4 model cache; read-only, symlinks resolve.
-            - /home/$MY_USERNAME/ai/llama/.cache/models--unsloth--Qwen4-35B-A3B-GGUF:/hf-cache:ro
-            # `strata serve` wrapper: strips launch-only engine flags and any
-            # API key (loopback-only, no auth).
-            - ./scripts/strata-serve.sh:/opt/strata-qwen4/serve.sh:ro
-            # Runtime package sensors for the integrated GPU (temp/power) and
-            # the "no PCIe link" note; appended to the stock telemetry module.
-            - ./scripts/strata-telemetry.py:/opt/strata-qwen4/strata-telemetry.py:ro
-            - /sys/class/hwmon:/sys/class/hwmon:ro
-            # RAPL parent directory (the intel-rapl:0 entry is inside; the
-            # child name's colon cannot be a Docker bind source).
-            - /sys/devices/virtual/powercap:/run/strata-powercap:ro
+            # Shared AI root; model files and the UI download cache live here.
+            - /home/$MY_USERNAME/ai/llama:/models
+            # Read-only per-model router settings.
+            - ./llama-models.ini:/etc/llama-models.ini:ro
         ports:
-            # Loopback-only; OpenCode on this machine uses 127.0.0.1:8091.
-            - "127.0.0.1:8091:8090"
-        shm_size: 2gb
-        stop_grace_period: 2m
+            # Loopback-only on the host. The container port stays 8080.
+            - "127.0.0.1:18080:8080"
         logging: *logging
