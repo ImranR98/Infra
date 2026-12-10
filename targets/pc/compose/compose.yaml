@@ -104,7 +104,7 @@ services:
     # (MY_UID) and umask 002 keeps new files group-writable, so the mounted
     # tree stays editable on the host. Renovate digest-pins server-intel.
     llama-sycl:
-        image: ghcr.io/ggml-org/llama.cpp:server-intel@sha256:c8e5600fa19c80832f2179df838f64c2ebeae7886371df6a92105505abbd9cd4
+        image: ghcr.io/ggml-org/llama.cpp:server-intel@sha256:aaec42c2585107f0ccdc45413745c6c20a97d78fbf92f037380da4935f2e61a9
         container_name: llama-sycl
         restart: unless-stopped
         # One model is resident at a time (--models-max 1). 54G leaves ~8 GiB
