@@ -36,7 +36,7 @@ def _strata_pkg_temp():
 
 def _strata_pkg_power(self):
     try:
-        with open("/run/strata-rapl/energy_uj", encoding="ascii") as f:
+        with open("/run/strata-powercap/intel-rapl/intel-rapl:0/energy_uj", encoding="ascii") as f:
             energy = int(f.read().strip())
     except (OSError, ValueError):
         return None
@@ -51,7 +51,7 @@ def _strata_pkg_power(self):
 def _strata_pkg_limit():
     for name in ("constraint_0_power_limit_uw", "constraint_0_max_power_uw"):
         try:
-            with open("/run/strata-rapl/" + name, encoding="ascii") as f:
+            with open("/run/strata-powercap/intel-rapl/intel-rapl:0/" + name, encoding="ascii") as f:
                 value = int(f.read().strip())
             if value > 0:
                 return value / 1e6
