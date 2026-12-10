@@ -188,7 +188,12 @@ services:
             # the "no PCIe link" note; appended to the stock telemetry module.
             - ./scripts/strata-telemetry.py:/opt/strata-qwen4/strata-telemetry.py:ro
             - /sys/class/hwmon:/sys/class/hwmon:ro
-            - /sys/class/powercap:/sys/class/powercap:ro
+            # RAPL package energy/limit; long syntax because the host path
+            # contains a colon (intel-rapl:0).
+            - type: bind
+              source: /sys/devices/virtual/powercap/intel-rapl/intel-rapl:0
+              target: /run/strata-rapl
+              read_only: true
         ports:
             # Loopback-only; OpenCode on this machine uses 127.0.0.1:8091.
             - "127.0.0.1:8091:8090"
