@@ -209,7 +209,7 @@ spec:
   failurePolicy: abort
   targetNamespace: apps
   createNamespace: false
-  version: 5.3.0
+  version: 5.4.0
   valuesContent: |-
     {{- include "arr.app" (dict
         "name" "radarr"
@@ -239,7 +239,7 @@ spec:
   failurePolicy: abort
   targetNamespace: apps
   createNamespace: false
-  version: 5.3.0
+  version: 5.4.0
   valuesContent: |-
     {{- include "arr.app" (dict
         "name" "sonarr"
@@ -269,7 +269,7 @@ spec:
   failurePolicy: abort
   targetNamespace: apps
   createNamespace: false
-  version: 5.3.0
+  version: 5.4.0
   valuesContent: |-
     {{- include "arr.app" (dict
         "name" "prowlarr"
