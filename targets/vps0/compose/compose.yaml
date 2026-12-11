@@ -849,7 +849,7 @@ services:
 
     # Owncast Auth - Token-based access control for Owncast viewer
     owncast-auth:
-        image: python:3.15.3-alpine3.24@sha256:315e3e6a49546e67c43efebfa20a946677288ac700f2361a1726d04ed202a18c
+        image: python:3.15.3-alpine3.24@sha256:6947c3eacf26112c4cfe9197abade4e09c985bf27213f8be46a86e0c7a51a71e
         container_name: owncast-auth
         restart: unless-stopped
         mem_limit: 64M
@@ -895,7 +895,7 @@ services:
 
     # Logtfy - Log Monitoring and ntfy Alerting
     logtfy:
-        image: ghcr.io/imranr98/logtfy:latest@sha256:2a3b0a7c746db3554dcf05c7a218b546d081260dabfd1a53ac04889ca751c9e7
+        image: ghcr.io/imranr98/logtfy:latest@sha256:98b8602a0c76206cd08438a1e1ec9d6834fb26d3d12026b7062f1cce67de99bb
         container_name: logtfy
         hostname: $TARGET
         restart: unless-stopped
