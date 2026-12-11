@@ -131,96 +131,59 @@ services:
               umask 002
               exec /app/llama-server "$$@"
             - "--"
-            # Listen on all interfaces inside the container so Docker's
-            # published port can reach it; host exposure is loopback-only.
+            # Listen on all interfaces so Docker's published port works.
             - "--host"
             - "0.0.0.0"
-            # Offload all layers to the GPU.
+            # Offload every layer to the Arc GPU.
             - "--n-gpu-layers"
             - "99"
-            # One resident model; the router unloads it only when another
-            # model is requested.
+            # One resident model; loading another unloads this one first.
             - "--models-max"
             - "1"
-            # Scan the existing model tree; UI downloads go to LLAMA_CACHE
-            # below so the two structures do not mix.
+            # Shared AI root; the download UI lists models from here.
             - "--models-dir"
             - "/models"
-            # Per-model settings for already-downloaded cache models.
+            # 512K, MTP, reasoning, and sampling live in the preset.
             - "--models-preset"
             - "/etc/llama-models.ini"
-            # Context and offload are pinned in the preset. Leave --fit off:
-            # with n-gpu-layers fixed it can only log a failed fit, and a
-            # fitted context would silently shrink the 512K window.
+            # Context/offload are pinned; fitting would only warn and shrink.
             - "--fit"
             - "off"
-            # Less KV memory and faster attention as context grows. Q8
-            # roughly halves the KV footprint versus f16.
+            # Required for quantized V cache and fast long-context attention.
             - "--flash-attn"
             - "on"
+            # Quantized K cache: about half the f16 footprint at 512K.
             - "--cache-type-k"
             - "q8_0"
+            # Quantized V cache: same saving; requires flash attention.
             - "--cache-type-v"
             - "q8_0"
-            # Keep the multimodal projector on the CPU; the iGPU is the
-            # bottleneck for larger models.
+            # Keep the vision projector off the GPU (~0.9G saved).
             - "--no-mmproj-offload"
-            # Qwen4's 20B engram is an ~11.5 GB lookup table in the second
-            # GGUF shard. mmap + lazy row reads keep it out of the resident
-            # set; pin it to the CPU so the GPU keeps the LM weights. These
-            # are no-ops for models without per-layer embeddings.
+            # Memory-map the GGUF instead of reading it all into RAM.
             - "--load-mode"
             - "mmap"
+            # Read per-layer embedding rows on demand, not the whole table.
             - "--lazy-mode"
             - "on"
+            # Pin the 11.5G engram to the CPU so the GPU keeps the LM weights.
             - "--override-tensor"
             - "per_layer_token_embd=CPU"
+            # Use Qwen4's Jinja template for tools and reasoning.
             - "--jinja"
-            # Logical prompt batch and physical micro-batch. 512 ubatch avoids
-            # the SYCL n-gram conv overflow seen at >=1024 and keeps the 512K
-            # compute buffer small; 2048 is the logical batch.
-            - "--batch-size"
-            - "2048"
-            - "--ubatch-size"
-            - "512"
-            # One slot: a single request owns the full per-model context
-            # instead of splitting it across idle parallel slots.
+            # One slot gets the full 512K context.
             - "--parallel"
             - "1"
-            # Prompt cache in host RAM. 8G holds a full long-context slot
-            # state; the model stays loaded for an hour because the first
-            # request after a restart spends minutes compiling SYCL kernels.
-            - "--cache-ram"
-            - "8192"
-            - "--sleep-idle-seconds"
-            - "3600"
-            # SYCL lacks a fused MoE top-k op, so a few CPU threads cover the
-            # per-layer fallback without starving the desktop. Qwen4's own
-            # template takes the effort level and its recommended sampling.
-            - "--threads"
-            - "4"
-            - "--threads-batch"
-            - "4"
-            - "--reasoning"
-            - "on"
-            - "--reasoning-effort"
-            - "high"
-            - "--temp"
-            - "1.0"
-            - "--top-p"
-            - "0.95"
-            - "--top-k"
-            - "20"
-            - "--min-p"
-            - "0.0"
-            # Prometheus metrics on the same loopback port.
-            - "--metrics"
-            # Enable the built-in Discover/download UI. It is off by default.
+            # Defaults: batch 2048, ubatch 512 (>=1024 breaks SYCL),
+            # cache-ram 8192. No idle unload; threads auto. Reasoning and
+            # sampling are in llama-models.ini.
+            # Enable Discover/download UI; downloads go to LLAMA_CACHE.
             - "--ui-config"
             - '{"enableDiscoverModels": true, "useHuggingFaceHub": true}'
         environment:
             # Use the Arc GPU rather than any CPU device SYCL exposes.
             - ONEAPI_DEVICE_SELECTOR=level_zero:0
+            # Expose GPU telemetry through Level Zero sysman.
             - ZES_ENABLE_SYSMAN=1
             # Match the known-good Arc SYCL setup; the kernel cache is not
             # persisted, so the first request after a restart compiles it.
