@@ -612,7 +612,7 @@ spec:
   failurePolicy: abort
   targetNamespace: base
   createNamespace: false
-  version: 31.0.2
+  version: 31.1.0
   valuesContent: |-
     rbac:
       create: false
