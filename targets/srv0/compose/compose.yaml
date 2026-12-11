@@ -11,7 +11,7 @@ services:
     # by scripts/public-exposure-keygen.sh. Host effects are lifecycle-bound:
     # stopping the container also removes the interface and its firewall rules.
     public-exposure-client-wg:
-        image: lscr.io/linuxserver/wireguard:latest@sha256:46c207bbe7dfaec357eba677f9a636df0f0619a692323a88ba077f803328235c
+        image: lscr.io/linuxserver/wireguard:latest@sha256:cec2e8d6ea0502079f8f175e5bfe07f4d89511cd036a3536fe2a5e3d117df4cb
         container_name: public-exposure-client-wg
         restart: always
         network_mode: host
