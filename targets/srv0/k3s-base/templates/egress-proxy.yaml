@@ -134,7 +134,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: squid
-          image: ubuntu/squid:7.2-26.04@sha256:d8e75e1a8f5adec31a0a48876e7e00e73d5bc2da1d11b78b7ad12b4546498733
+          image: ubuntu/squid:7.2-26.04@sha256:27ff111b12b5d32c38b31355d0b45b4aefa575bb4fce6262b81db0ef44faa1ab
           # The image's default entrypoint is Pebble; bypass it so the
           # read-only root only needs the explicitly mounted cache/log/run
           # directories. The image entrypoint prepares those directories and

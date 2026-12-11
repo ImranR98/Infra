@@ -223,7 +223,7 @@ services:
     # (files/public-exposure/forwards.conf). Host effects are lifecycle-bound:
     # stopping the container removes the interface, DNAT and firewall rules.
     public-exposure-server-wg:
-        image: lscr.io/linuxserver/wireguard:latest@sha256:46c207bbe7dfaec357eba677f9a636df0f0619a692323a88ba077f803328235c
+        image: lscr.io/linuxserver/wireguard:latest@sha256:cec2e8d6ea0502079f8f175e5bfe07f4d89511cd036a3536fe2a5e3d117df4cb
         container_name: public-exposure-server-wg
         restart: always
         network_mode: host
@@ -246,7 +246,7 @@ services:
 
     # Prints one line per preboot-client handshake so logtfy can alert on it.
     public-exposure-watch:
-        image: lscr.io/linuxserver/wireguard:latest@sha256:46c207bbe7dfaec357eba677f9a636df0f0619a692323a88ba077f803328235c
+        image: lscr.io/linuxserver/wireguard:latest@sha256:cec2e8d6ea0502079f8f175e5bfe07f4d89511cd036a3536fe2a5e3d117df4cb
         container_name: public-exposure-watch
         restart: unless-stopped
         network_mode: host
@@ -311,7 +311,7 @@ services:
         logging: *logging
 
     authelia-db:
-        image: redis:8.12.2-alpine@sha256:1393c3a0ca1888254b6129002eec13320610ba7ca96932c8681d2ecf0cfd4740
+        image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
         container_name: authelia-db
         user: "$MY_UID:$MY_UID"
         environment:
@@ -488,7 +488,7 @@ services:
 
     # Plausible - Web Analytics
     plausible_db:
-        image: postgres:16.16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
+        image: postgres:16.16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         container_name: plausible_db
         user: "$MY_UID:$MY_UID"
         restart: unless-stopped
@@ -594,7 +594,7 @@ services:
     # PixelNtfy - Tracking Pixels
     pixelntfy:
         container_name: pixelntfy
-        image: ghcr.io/imranr98/pixel-ntfy:latest@sha256:e5f9162c6651c4d5eb2a259593b366bb72640f8412fc8bbc94fd6a9538d55d2e
+        image: ghcr.io/imranr98/pixel-ntfy:latest@sha256:77810bb1c88c6c06a36f2677e11513a9d102ad37dab2408908b42ca5072bf5b2
         restart: unless-stopped
         mem_limit: 128M
         cpus: 0.25
@@ -620,7 +620,7 @@ services:
     # ISBN Lookup
     isbn-lookup:
         container_name: isbn-lookup
-        image: ghcr.io/imranr98/isbn-lookup:latest@sha256:4cbbd4403252721fc3368be94facbf9f6e8c4dd85444b75dc27fc5fa034c009a
+        image: ghcr.io/imranr98/isbn-lookup:latest@sha256:50729a1f10a7e8adee93680fce9486cc986f8ad5edf25d0c476a93d4dcd36111
         restart: unless-stopped
         mem_limit: 128M
         cpus: 0.25
@@ -670,7 +670,7 @@ services:
     # Obtainium Apps
     obtainium_apps:
         container_name: obtainium_apps
-        image: ghcr.io/imranr98/apps.obtainium.imranr.dev:latest@sha256:1f660ab4beb7c77ef653408f666e92f3b0b891ffc61b54dd0d47983df19a4c3e
+        image: ghcr.io/imranr98/apps.obtainium.imranr.dev:latest@sha256:e0f52eff1f56ec97010a5f97b037de3763cf40b619ad3ec8f8a909ca5a65382c
         depends_on:
             - traefik
         # Fetch Plausible stats over the local edge, not Cloudflare (Bot Fight Mode
@@ -695,7 +695,7 @@ services:
     # IKOM - Kitchen order manager
     ikom:
         container_name: ikom
-        image: ghcr.io/imranr98/order-manager:latest@sha256:836a824b3384b3da15defe5903d6d1a785ba4de3911922798c77e27f44c876f8
+        image: ghcr.io/imranr98/order-manager:latest@sha256:50dd52142ef9fde20cedac0a5bbde4e8c375dd4e329c6d989fd93c520c90ad5a
         depends_on:
             - traefik
         labels:
@@ -750,7 +750,7 @@ services:
     # Our Times - long-term countdown timers (Authelia headers carry the identity)
     our-times:
         container_name: our-times
-        image: ghcr.io/imranr98/our-times:latest@sha256:1f9d54c5f0b74e006a5502f023cec1f5a6bdbc674429fa37940d0801b1be103a
+        image: ghcr.io/imranr98/our-times:latest@sha256:b29cd84ec9c94c6f99b884cfbb860caf1a6232741f2dba5d99e5b3729d32ba95
         user: "$MY_UID:$MY_UID"
         depends_on:
             - traefik
@@ -802,7 +802,7 @@ services:
     # remain valid; all three routers share the single sale-site service.
     sale-site:
         container_name: sale-site
-        image: ghcr.io/imranr98/moving-sale-2027:latest@sha256:79b5988f6666cc4adc6303a01710444c84f47618bdf1e85fcfdfceecdd60da59
+        image: ghcr.io/imranr98/moving-sale-2027:latest@sha256:a2ea08202ab613a3414207d76e96ed4748013b6327359f8e00921473baa2647a
         depends_on:
             - traefik
         labels:
@@ -895,7 +895,7 @@ services:
 
     # Logtfy - Log Monitoring and ntfy Alerting
     logtfy:
-        image: ghcr.io/imranr98/logtfy:latest@sha256:e134cfd0c74725d14500d046579e673c6f393b582090ead77323c762e45386d4
+        image: ghcr.io/imranr98/logtfy:latest@sha256:2a3b0a7c746db3554dcf05c7a218b546d081260dabfd1a53ac04889ca751c9e7
         container_name: logtfy
         hostname: $TARGET
         restart: unless-stopped
@@ -962,7 +962,7 @@ services:
             - "traefik.http.services.shlink.loadbalancer.server.port=8080"
         logging: *logging
     shlink_db:
-        image: postgres:17.12-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+        image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
         container_name: shlink_db
         restart: unless-stopped
         user: "$MY_UID:$MY_UID"
@@ -1071,7 +1071,7 @@ services:
     d4ta-agent:
         profiles:
             - d4ta-agent
-        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:15cf5ba859d126ce287394f6e2ec6c809c427fd84b458c5fdfce04592347f808
+        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:f31229f9437713ab0f5bbdd6f8edd467ac4e6117431ed64d9c392783d354edd5
         container_name: d4ta-agent
         restart: unless-stopped
         network_mode: host

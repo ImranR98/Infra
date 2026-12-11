@@ -128,7 +128,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: logtfy
-          image: ghcr.io/imranr98/logtfy:latest@sha256:e134cfd0c74725d14500d046579e673c6f393b582090ead77323c762e45386d4
+          image: ghcr.io/imranr98/logtfy:latest@sha256:2a3b0a7c746db3554dcf05c7a218b546d081260dabfd1a53ac04889ca751c9e7
           volumeMounts:
             - name: journal
               mountPath: /var/log/journal
