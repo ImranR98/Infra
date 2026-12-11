@@ -70,9 +70,9 @@ Targets, request paths, and design goals: `docs/architecture.md`.
   the charts; group/user rules live in `config/`. Don't add personal group names to
   the chart. See `docs/public-edge.md#authentication-and-access-control`.
 - **Nextcloud OIDC** — `NEXTCLOUD_ADMIN_USER` must match an Authelia username; the
-  chart enforces it. `user_oidc` and its provider are seeded by the
-  `nextcloud-oidc-seed` hook; don't configure the provider in the UI. See
-  `docs/apps.md#nextcloud-oidc`.
+  chart enforces it. The `nextcloud-oidc-seed` hook pins `user_oidc`, seeds the
+  provider, and syncs Authelia groups (`admins` → Nextcloud `admin`); don't configure
+  the provider in the UI. See `docs/apps.md#nextcloud-oidc`.
 - **Keep the public-exposure MTU watcher and VPN connection notifications** unless a
   replacement is measured and documented. See `docs/tunnels.md`.
 

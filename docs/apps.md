@@ -61,11 +61,14 @@ Compose file.
 ### Nextcloud OIDC
 
 Nextcloud uses Authelia as its OIDC provider through `user_oidc`; it is not a
-forward-auth route. The chart's seed hook installs/enables the app and provider,
-sets Nextcloud's PHP proxy settings and defaults the login page to Authelia.
-`NEXTCLOUD_ADMIN_USER` must match an Authelia username because the provider maps
-`preferred_username` to the Nextcloud UID; `/login?direct=1` remains the local
-break-glass path. Authelia groups are not synced to Nextcloud.
+forward-auth route. The chart's seed hook installs the pinned `user_oidc` release
+(version + SHA-256 in `targets/srv0/k3s-apps/values.yaml`), sets Nextcloud's PHP
+proxy settings, upserts the provider, defaults the login page to Authelia, and
+syncs users/groups. `NEXTCLOUD_ADMIN_USER` must match an Authelia username because
+the provider maps `preferred_username` to the Nextcloud UID. The hook maps Authelia
+`admins` to the Nextcloud `admin` group and other groups by name (additive), and
+resets the local admin password to `NEXTCLOUD_ADMIN_PASSWORD` if it has drifted, so
+`/login?direct=1` remains a valid break-glass path.
 
 ### D4TA (multi-module suite)
 

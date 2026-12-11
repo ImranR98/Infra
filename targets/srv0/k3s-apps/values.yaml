@@ -37,6 +37,13 @@ FRIGATE_MODEL_SHA256: "1faaa8baafd9b9075f700e589701ca004f2d9fb98b2138fb2d778607a
 # is a /32. Keep it an IP. Required in config/srv0/values.yaml.
 BIGPC_HOST: ""
 
+# ====== Nextcloud OIDC ======
+# Pinned official user_oidc release. The seed hook downloads this tarball from
+# the nextcloud-releases GitHub release, verifies the SHA-256, and only then
+# installs/enables the app. Bump both values together.
+NEXTCLOUD_USER_OIDC_VERSION: "8.13.0"
+NEXTCLOUD_USER_OIDC_SHA256: "6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424543086b9e2775"
+
 # ====== D4TA chart values ======
 # Committed, non-secret values for the D4TA chart dependency. Image digests
 # live here (not in config/srv0/values.yaml) so Renovate can keep updating

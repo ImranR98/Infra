@@ -22,6 +22,28 @@ data:
   remote.sh: |
 {{ .Files.Get "files/nextcloud-oidc-remote.sh" | indent 4 }}
 ---
+{{- $users := dict }}
+{{- if .Values.AUTHELIA_USERS_DATABASE }}
+{{- $users = (fromYaml .Values.AUTHELIA_USERS_DATABASE).users | default dict }}
+{{- end }}
+{{- $managed := list }}
+{{- range $name, $user := $users }}
+{{- if not $user.disabled }}
+{{- $managed = append $managed (dict "user" $name "displayname" ($user.displayname | default $name) "email" ($user.email | default "") "groups" ($user.groups | default list)) }}
+{{- end }}
+{{- end }}
+# Authelia users/groups for the seed hook. Only names, display names, emails
+# and group names are included; password hashes never leave the Authelia secret.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nextcloud-oidc-users
+  namespace: apps
+data:
+  users.json: |
+{{ toJson $managed | indent 4 }}
+---
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -57,12 +79,19 @@ spec:
           env:
             - name: SERVICES_DOMAIN
               value: "{{ .Values.SERVICES_DOMAIN }}"
+            - name: NEXTCLOUD_USER_OIDC_VERSION
+              value: "{{ .Values.NEXTCLOUD_USER_OIDC_VERSION }}"
+            - name: NEXTCLOUD_USER_OIDC_SHA256
+              value: "{{ .Values.NEXTCLOUD_USER_OIDC_SHA256 }}"
           volumeMounts:
             - name: scripts
               mountPath: /scripts
               readOnly: true
             - name: oidc-secret
               mountPath: /secrets/nextcloud-oidc
+              readOnly: true
+            - name: users
+              mountPath: /config
               readOnly: true
           {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
       volumes:
@@ -73,4 +102,8 @@ spec:
         - name: oidc-secret
           secret:
             secretName: nextcloud-oidc-client-secret
+            defaultMode: 0444
+        - name: users
+          configMap:
+            name: nextcloud-oidc-users
             defaultMode: 0444
