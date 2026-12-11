@@ -157,8 +157,11 @@ retest. The `egress-proxy-broad-env` ConfigMap points at `:3129`; native apps us
 `infra.proxyEnvFromBroad`, chart apps use `infra.proxyEnvBroad`.
 
 An app that ignores `HTTP_PROXY` in its own client needs the proxy settings in its
-config; OIDC apps can also need a seed hook. HostNetwork apps and the honeypot stay
-direct. DNS filtering is not part of this proxy.
+config; OIDC apps can also need a seed hook. `NO_PROXY` lists the public-exposure hub
+and `BIGPC_HOST` explicitly because Node's EnvHttpProxyAgent does not treat CIDR
+entries as host bypasses; restart native `envFrom` pods after changing the list.
+HostNetwork apps and the honeypot stay direct. DNS filtering is not part of this
+proxy.
 
 ## Updates
 
@@ -204,6 +207,12 @@ bash scripts/state-restore.sh compose srv0|vps0 [snapshot] [--live]
 `PUBLIC_EXPOSURE_HOST` from `config/srv0/compose.env`) and `SSH_KEY_FILE`
 (defaults to `~/.ssh/id_ed25519`); override them explicitly when needed. Syncthing
 replicates selected data between `srv0`, `pc`, and `bigpc`.
+
+For a Postgres restore drill, stage the snapshot and restore the dump into a scratch
+database, not the live one. Use `pg_restore --clean --if-exists` with the owning app
+stopped, then verify app startup, login, a write, and sequence health. A stale
+sequence shows up as duplicate-key errors (for example when creating a Nextcloud app
+password or notification).
 
 ## Maintenance
 

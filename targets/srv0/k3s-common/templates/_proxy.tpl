@@ -5,9 +5,10 @@ The proxy lives in base and is an explicit HTTP(S) forward proxy. During the
 log-only phase, apps keep direct egress as a fallback; apps that honor the
 standard proxy env vars show up in the Squid access log. The NO_PROXY list
 covers cluster, LAN, and the public home domain so app-to-app and ingress
-traffic stays direct. It also lists the public-exposure hub IP (10.99.0.1)
-exactly: Node's EnvHttpProxyAgent does not treat CIDR entries as host bypasses,
-and D4TA FL0W reaches the vps0 archive agent on 10.99.0.1:8788.
+traffic stays direct. It also lists the public-exposure hub IP (10.99.0.1) and
+BIGPC_HOST exactly: Node's EnvHttpProxyAgent does not treat CIDR entries as host
+bypasses, and D4TA FL0W reaches the archive agents on 10.99.0.1:8788 and
+BIGPC_HOST:8788.
 */}}
 {{- define "infra.proxyUrl" -}}
 http://egress-proxy.base.svc.cluster.local:3128
@@ -18,7 +19,7 @@ http://egress-proxy.base.svc.cluster.local:3129
 {{- end -}}
 
 {{- define "infra.noProxy" -}}
-localhost,127.0.0.1,::1,10.0.0.0/8,10.99.0.1,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10,.svc,.cluster.local,nextcloud,nextcloud-postgresql,mosquitto,frigate,jellyfin,radarr,sonarr,prowlarr,qbittorrent,seerr,open-webui,open-webui-redis,open-webui-pipelines,llama-cpp,linkwarden,linkwarden-postgresql,linkwarden-meilisearch,immich-server,immich-machine-learning,immich-postgresql,immich-valkey,authelia,ntfy,grafana,prometheus,loki,headlamp,filebrowser,navidrome,opodsync,plik,freshrss,syncthing,d4ta-home,d4ta-flow,d4ta-tags,d4ta-watxt,d4ta-dscpln,d4ta-blocker,logtfy,renovate,crowdsec-service,crowdsec-agent-service,crowdsec-appsec-service,cert-manager-webhook,egress-proxy
+localhost,127.0.0.1,::1,10.0.0.0/8,10.99.0.1,{{ .Values.BIGPC_HOST }},172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10,.svc,.cluster.local,nextcloud,nextcloud-postgresql,mosquitto,frigate,jellyfin,radarr,sonarr,prowlarr,qbittorrent,seerr,open-webui,open-webui-redis,open-webui-pipelines,llama-cpp,linkwarden,linkwarden-postgresql,linkwarden-meilisearch,immich-server,immich-machine-learning,immich-postgresql,immich-valkey,authelia,ntfy,grafana,prometheus,loki,headlamp,filebrowser,navidrome,opodsync,plik,freshrss,syncthing,d4ta-home,d4ta-flow,d4ta-tags,d4ta-watxt,d4ta-dscpln,d4ta-blocker,logtfy,renovate,crowdsec-service,crowdsec-agent-service,crowdsec-appsec-service,cert-manager-webhook,egress-proxy
 {{- end -}}
 
 {{- define "infra.proxyEnv" -}}

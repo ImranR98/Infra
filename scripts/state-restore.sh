@@ -102,7 +102,8 @@ restore_db() {
     rsync -a "$snap/db-dumps/$target/" "$stage/"
     echo "Staged DB dump: $stage"
     if [ -f "$stage/postgres.dump" ]; then
-        echo "Postgres: pg_restore -U <user> -d <db> $stage/postgres.dump"
+        echo "Postgres: stop the app, then pg_restore --clean --if-exists -U <user> -d <db> $stage/postgres.dump"
+        echo "After a restore, verify/reset sequences; a stale sequence surfaces as duplicate-key errors."
     else
         find "$stage" -type f -printf 'SQLite: %p\n'
         echo "Stop the owning app before copying a SQLite file into place."
