@@ -300,7 +300,7 @@ spec:
   valuesContent: |-
     {{- include "simple.app" (dict
         "name" "fmd"
-        "image" (dict "repository" "registry.gitlab.com/fmd-foss/fmd-server" "tag" "0.17.1@sha256:d1b058980c8fffaf0a49479c6c2d4efa0a4cdc60392fb37734b2a4fb71dd7ce2")
+        "image" (dict "repository" "registry.gitlab.com/fmd-foss/fmd-server" "tag" "0.17.1@sha256:0946db6326f1bb1f2ee50f47518c842e7a8a9e3246e0f554149536f60d7bb27b")
         "port" 8080
         "host" (printf "fmd.%s" .Values.SERVICES_DOMAIN)
         "authelia" false
