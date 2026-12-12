@@ -496,6 +496,7 @@ spec:
     spec:
       securityContext:
         fsGroup: 1001
+        fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: redis
           image: bitnami/redis:latest@sha256:94663aefa4f26531c1f63dfe3d0ea175c45a6b70cd3d30323324a86d928532b0

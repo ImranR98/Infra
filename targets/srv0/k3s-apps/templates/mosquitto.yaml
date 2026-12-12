@@ -45,6 +45,7 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         fsGroup: 1883
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       containers:

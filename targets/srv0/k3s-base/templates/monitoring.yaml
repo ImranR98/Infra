@@ -709,6 +709,7 @@ spec:
         runAsNonRoot: true
         runAsGroup: 65534
         fsGroup: 65534
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
         seLinuxOptions:

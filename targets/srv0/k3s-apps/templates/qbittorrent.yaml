@@ -264,7 +264,6 @@ spec:
       server: nfs-server.base.svc.cluster.local
       share: /apps
       subDir: apps/arrstack-media-pvc
-      mountPermissions: "0777"
       onDelete: retain
 ---
 apiVersion: v1

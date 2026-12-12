@@ -51,6 +51,7 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         fsGroup: {{ .Values.MY_UID }}
+        fsGroupChangePolicy: OnRootMismatch
         seLinuxOptions:
           level: s0
         seccompProfile:
