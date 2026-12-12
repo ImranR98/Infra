@@ -90,6 +90,11 @@ REMOTE_SCRIPT
     printf "cat >>/etc/rancher/k3s/config.yaml <<'K3S_CONFIG_COMMON_EOF'\n"
     cat "$INFRA_ROOT/scripts/k3s-server-config-common.yaml"
     printf 'K3S_CONFIG_COMMON_EOF\n'
+    # The audit policy must exist before kube-apiserver reads the config key.
+    printf 'install -d -m 0700 /var/lib/rancher/k3s/server/logs\n'
+    printf "cat >/etc/rancher/k3s/audit-policy.yaml <<'K3S_AUDIT_POLICY_EOF'\n"
+    cat "$INFRA_ROOT/scripts/k3s-audit-policy.yaml"
+    printf 'K3S_AUDIT_POLICY_EOF\n'
     cat <<'REMOTE_SCRIPT2'
     if ! command -v k3s >/dev/null 2>&1; then
         curl -sfL https://get.k3s.io | INSTALL_K3S_SKIP_START=true INSTALL_K3S_VERSION=stable sh -

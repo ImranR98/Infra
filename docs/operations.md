@@ -294,6 +294,15 @@ password or notification).
   unlocked host.
 - **vps0 Authelia**: edit `config/vps0/authelia/` then run
   `bash scripts/render-vps0-authelia.sh` before deploying.
+- **API audit log**: `sudo tail -f /var/lib/rancher/k3s/server/logs/audit.log`
+  on srv0. It rotates locally (7 days / 7 files / 100 MiB) and is not shipped to
+  Loki. Use it for exec/attach/portforward and RBAC-change forensics; Secret
+  bodies are never recorded.
+- **Secrets encryption**: `sudo k3s secrets-encrypt status` must report
+  `Encryption Status: Enabled`. After enabling it on an existing cluster, run
+  `sudo k3s secrets-encrypt reencrypt -f` once to rewrite existing Secrets. Back
+  up `/var/lib/rancher/k3s/server/cred/encryption-config.json` with the server
+  data dir; do not delete the key or the etcd snapshots cannot be restored.
 - **NFS changes**: static PVs are immutable. Changing a `share` requires stopping the
   consuming app, deleting/recreating the PV/PVC, and re-deploying; data lives on the
   host paths. Test subdirectory mounts from the CSI node pod before switching.

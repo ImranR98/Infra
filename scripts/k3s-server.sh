@@ -43,6 +43,10 @@ $SU mkdir -p /etc/rancher/k3s
     cat "$INFRA_ROOT/scripts/k3s-server-config-common.yaml"
 } | $SU tee /etc/rancher/k3s/config.yaml >/dev/null
 
+echo "==> Installing audit policy"
+$SU install -d -m 0700 /var/lib/rancher/k3s/server/logs
+$SU install -m 0600 "$INFRA_ROOT/scripts/k3s-audit-policy.yaml" /etc/rancher/k3s/audit-policy.yaml
+
 echo "==> Starting K3s"
 $SU systemctl daemon-reload
 $SU systemctl enable --now k3s

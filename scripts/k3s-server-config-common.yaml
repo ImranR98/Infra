@@ -23,3 +23,14 @@ kube-cloud-controller-manager-arg:
   - leader-elect-lease-duration=3m
   - leader-elect-renew-deadline=2m
   - leader-elect-retry-period=10s
+
+# API audit logging and etcd secret encryption (srv0 standardization).
+# The policy file is installed by k3s-server.sh / k3s-join.sh before the
+# service starts. Logs stay host-local; rotate with the apiserver defaults
+# below. Enable secrets encryption on a new cluster from first boot.
+secrets-encryption: true
+audit-policy-file: /etc/rancher/k3s/audit-policy.yaml
+audit-log-path: /var/lib/rancher/k3s/server/logs/audit.log
+audit-log-maxage: 7
+audit-log-maxbackup: 7
+audit-log-maxsize: 100

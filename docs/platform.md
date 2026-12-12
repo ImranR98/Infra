@@ -19,6 +19,15 @@ the target table.
   effectively a no-op. `system-upgrade-controller` owns K3s upgrades through the Plans
   in `system-upgrade.yaml`.
 - The admin kubeconfig is root-only; use `scripts/kubeconfig-unlock.sh`.
+- API audit logging is enabled through `scripts/k3s-audit-policy.yaml`:
+  exec/attach/portforward are `RequestResponse`, Secrets and ConfigMaps are
+  `Metadata` only (bodies are never logged), and the rest is metadata. The log
+  is host-local at `/var/lib/rancher/k3s/server/logs/audit.log`, rotated by
+  kube-apiserver (7 days, 7 backups, 100 MiB each). It is not shipped to Loki.
+- etcd secrets encryption is enabled (`secrets-encryption: true`). The generated
+  key lives in `/var/lib/rancher/k3s/server/cred/encryption-config.json`, so it
+  is covered by etcd snapshots and must travel with the server data dir when a
+  second control-plane node is added.
 
 ### Multi-node
 
