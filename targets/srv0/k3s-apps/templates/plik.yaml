@@ -58,7 +58,9 @@ spec:
       initContainers:
         - name: fix-perms
           image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
-          command: ["sh", "-c", "chown -R {{ .Values.MY_UID }}:{{ .Values.MY_UID }} /data"]
+          # NFS data is group/world-writable (mountPermissions 0777); only the
+          # local-apps state claim needs a root chown.
+          command: ["sh", "-c", "chown -R {{ .Values.MY_UID }}:{{ .Values.MY_UID }} /data/state"]
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false

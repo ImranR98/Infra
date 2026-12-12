@@ -89,9 +89,17 @@ new findings without new evidence:
 
 ## Open hardening (accepted scope, not regressions)
 
-- Home Assistant filtered D-Bus proxy / private BlueZ (AR-9).
-- NFS `root_squash` migration canary (AR-8).
-- k3s audit policy / secrets encryption / stricter PSA (AR-10).
+- Home Assistant filtered D-Bus proxy / private BlueZ (AR-9). The installer and
+  unit are in `scripts/install-ha-dbus-proxy.sh` /
+  `scripts/xdg-dbus-proxy-ha.service`; HA still mounts the host bus until the
+  host service is installed and the chart is switched.
+- NFS `root_squash` migration canary (AR-8). Exports are narrowed (LAN + pod
+  CIDR) and the avoidable root chowns are gone; existing PVs' immutable
+  `mountPermissions` force a PV rebuild before root squash can be enabled.
+- k3s audit policy / secrets encryption / stricter PSA (AR-10). The repo
+  supports all three; the live server still needs
+  `sudo bash scripts/apply-k3s-hardening.sh --reencrypt` (control-plane restart)
+  before AR-10 can be marked resolved.
 - Re-check generated Alloy instance/operator roles after upgrades (AR-7).
 - Keep the self-managed Traefik edge: no ClusterRole, providers scoped to `edge`,
   upstream CRDs applied via `scripts/apply-traefik-crds.sh`, and no application

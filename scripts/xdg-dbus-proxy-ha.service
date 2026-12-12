@@ -1,0 +1,18 @@
+[Unit]
+Description=Filtered D-Bus proxy for Home Assistant (BlueZ only)
+Documentation=https://github.com/flatpak/xdg-dbus-proxy
+After=dbus.service
+Requires=dbus.service
+
+[Service]
+Type=simple
+# Home Assistant connects to /run/ha-dbus-proxy/bus instead of the full system
+# bus. Only org.bluez can be talked to/seen; everything else is filtered.
+ExecStart=/usr/bin/xdg-dbus-proxy unix:path=/run/dbus/system_bus_socket /run/ha-dbus-proxy/bus --filter --talk=org.bluez --see=org.bluez
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=ha-dbus-proxy
+RuntimeDirectoryMode=0755
+
+[Install]
+WantedBy=multi-user.target

@@ -303,6 +303,11 @@ password or notification).
   `sudo k3s secrets-encrypt reencrypt -f` once to rewrite existing Secrets. Back
   up `/var/lib/rancher/k3s/server/cred/encryption-config.json` with the server
   data dir; do not delete the key or the etcd snapshots cannot be restored.
+- **Apply K3s hardening to an existing node**: `sudo bash
+  scripts/apply-k3s-hardening.sh --reencrypt`. It backs up
+  `/etc/rancher/k3s/config.yaml`, installs the audit policy, appends the missing
+  audit/encryption keys, restarts K3s, and prints the audit log and
+  `secrets-encrypt status`. Control-plane restart; run in a maintenance window.
 - **NFS changes**: static PVs are immutable. Changing a `share` requires stopping the
   consuming app, deleting/recreating the PV/PVC, and re-deploying; data lives on the
   host paths. Test subdirectory mounts from the CSI node pod before switching.
@@ -334,6 +339,8 @@ password or notification).
 | `kubeconfig-unlock.sh` | srv0 | Temporary dev kubeconfig; root-only admin config stays 0600 |
 | `k3s-server.sh` / `k3s-join.sh` | node | Provision/replace K3s nodes |
 | `k3s-node-prep.sh` | node | Sysctls/firewall; called by the K3s scripts |
+| `apply-k3s-hardening.sh` | srv0 (root) | Backfill audit/encryption config on an existing server |
+| `install-ha-dbus-proxy.sh` | srv0 (root) | Optional filtered BlueZ D-Bus proxy for HA |
 | `egress-report.sh` | any machine with kubectl | Squid client-IP → pod → domain report |
 | `update-node-ip.sh` | srv0 | Node-IP/etcd/flannel update |
 | `preboot.sh` | srv0 | Initramfs LUKS unlock |

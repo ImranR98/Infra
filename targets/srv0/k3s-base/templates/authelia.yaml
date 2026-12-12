@@ -435,20 +435,7 @@ spec:
       annotations:
         checksum/authelia-db-password: {{ .Values.AUTHELIA_DB_PASSWORD | sha256sum }}
     spec:
-      initContainers:
-        - name: volume-permissions
-          image: bitnami/postgresql:latest@sha256:0d2c08b19e3897190f19a8da20e6546157c08618d17fede12acd89d56485c4de
-          command:
-            - chown
-            - -R
-            - "1001:1001"
-            - /bitnami/postgresql
-          securityContext:
-            runAsUser: 0  # root required: chown on NFS-backed PVC for postgresql (uid 1001)
-          {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
-          volumeMounts:
-            - name: data
-              mountPath: /bitnami/postgresql
+      # No root chown: the NFS PVC root is 0777 and PostgreSQL runs as 1001.
       containers:
         - name: postgresql
           image: bitnami/postgresql:latest@sha256:0d2c08b19e3897190f19a8da20e6546157c08618d17fede12acd89d56485c4de

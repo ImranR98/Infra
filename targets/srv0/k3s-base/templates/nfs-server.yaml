@@ -1,8 +1,11 @@
 {{- $lanCidr := required "LAN_CIDR must be set in config/srv0/values.yaml" .Values.LAN_CIDR -}}
 {{- define "nfs.etab" -}}
-/exports *(rw,fsid=0,crossmnt,no_subtree_check,insecure,root_squash)
-/exports/media *(ro,fsid=9,no_subtree_check,insecure,root_squash)
-/exports/apps *(rw,fsid=8,crossmnt,no_subtree_check,insecure,no_root_squash)
+{{- $lanCidr := required "LAN_CIDR must be set in config/srv0/values.yaml" .Values.LAN_CIDR -}}
+# Clients: the LAN (hostNetwork CSI node and administration) plus the pod
+# CIDR (CNI-sourced pod traffic on this node). Never wildcard.
+/exports {{ $lanCidr }}(rw,fsid=0,crossmnt,no_subtree_check,insecure,root_squash) 10.42.0.0/16(rw,fsid=0,crossmnt,no_subtree_check,insecure,root_squash)
+/exports/media {{ $lanCidr }}(ro,fsid=9,no_subtree_check,insecure,root_squash) 10.42.0.0/16(ro,fsid=9,no_subtree_check,insecure,root_squash)
+/exports/apps {{ $lanCidr }}(rw,fsid=8,crossmnt,no_subtree_check,insecure,no_root_squash) 10.42.0.0/16(rw,fsid=8,crossmnt,no_subtree_check,insecure,no_root_squash)
 {{- end -}}
 ---
 apiVersion: apps/v1

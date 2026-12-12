@@ -174,29 +174,8 @@ spec:
         fsGroup: 999
         seccompProfile:
           type: RuntimeDefault
-      initContainers:
-        - name: volume-permissions
-          image: postgres:16.16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
-          command:
-            - sh
-            - -c
-            - |
-              rm -rf /var/lib/postgresql/data/lost+found
-              chown -R 999:999 /var/lib/postgresql/data
-          securityContext:
-            runAsUser: 0  # root required: chown on PVC for postgresql (uid 999)
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-              add:
-                - CHOWN
-                - DAC_OVERRIDE
-                - FOWNER
-          {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
-          volumeMounts:
-            - name: data
-              mountPath: /var/lib/postgresql/data
+      # No root chown: the NFS PVC root is 0777 and PostgreSQL runs as 999.
+      # A first boot on a fresh claim can create its data directory directly.
       containers:
         - name: postgresql
           image: postgres:16.16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
