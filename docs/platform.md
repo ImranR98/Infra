@@ -41,11 +41,28 @@ specifically so additional nodes can be added. Before adding one, check:
 
 ## Releases and namespaces
 
-| Release | Namespace | Contents |
+| Release | Namespaces | Contents |
 |---|---|---|
-| `srv0-base` | `base` | namespaces, storage, security, self-managed Traefik HelmChart, cert-manager, monitoring, NFS, Renovate, VPN |
-| `srv0-apps` | `apps` | app workloads |
+| `srv0-base` | `base`, `platform`, `edge`, `kube-system` | namespaces, storage, security, self-managed Traefik HelmChart, cert-manager, monitoring, NFS, Renovate, VPN |
+| `srv0-apps` | `apps`, `apps-privileged` | app workloads and the D4TA dependency |
 | `srv0-edge` | `edge` | `edge-tls`, edge Middlewares/rate limits, IngressRoutes, ExternalName aliases |
+
+### Namespace and PSA model
+
+| Namespace | PSA enforce | Contents |
+|---|---|---|
+| `base` | `baseline` | cert-manager, Authelia, Grafana, Prometheus, Loki, ntfy, egress-proxy, Renovate, local-path provisioner |
+| `apps` | `baseline` | baseline-compliant app workloads (Jellyfin, Immich, Nextcloud, Linkwarden, arr stack, ...) |
+| `platform` | `privileged` | nfs-server, Falco, generic device plugin, remote-access, infra-health-exporter, CrowdSec, k8s-monitoring collectors |
+| `apps-privileged` | `privileged` | D4TA, Home Assistant, FileBrowser, Frigate, Mosquitto, OpenCanary, qBittorrent, Syncthing |
+| `edge` | `privileged` | Traefik DaemonSet (hostPorts) |
+| `kube-system`, `system-upgrade` | `privileged` | K3s system workloads |
+
+`platform` and `apps-privileged` are deliberate, finite exception namespaces.
+New workloads that need host namespaces, hostPath, hostPorts, added
+capabilities, `spc_t`, or a root init path go there; `base` and `apps` must stay
+baseline. `validate.sh` checks the namespace labels and the no-broad-egress
+rule for both app namespaces.
 
 `srv0-base` creates the `edge` namespace and the Traefik workload; `srv0-edge`
 owns the routing layer and must not create the namespace.
@@ -95,9 +112,9 @@ and collapse destinations to domains.
 
 Native app workloads set `automountServiceAccountToken: false` (except Logtfy, which
 reads pod logs through the API), `allowPrivilegeEscalation: false`, drop `ALL`
-capabilities with explicit adds, and use `RuntimeDefault` seccomp. The `apps`
-namespace has PSA `audit: restricted` and `warn: restricted`; `enforce` stays
-`privileged` for the legitimate hostNetwork/hostPort/root holdouts. `validate.sh`
+capabilities with explicit adds, and use `RuntimeDefault` seccomp. `base` and
+`apps` enforce PSA `baseline` with `audit`/`warn: restricted`; the privileged
+holdouts are isolated in `platform`/`apps-privileged` (see above). `validate.sh`
 checks the baseline on the rendered native app workloads. Helm chart apps carry the
 same fields through their chart values.
 

@@ -315,6 +315,10 @@ check_psa_namespaces() {
                 fi
                 ;;
             base | apps)
+                if [ "$enforce" != "baseline" ]; then
+                    _err "ERROR: $name PSA enforce is '$enforce' (expected baseline)"
+                    ok=0
+                fi
                 if [ "$audit" != "restricted" ] || [ "$warn" != "restricted" ]; then
                     _err "ERROR: $name PSA audit/warn must be restricted (got audit=$audit warn=$warn)"
                     ok=0

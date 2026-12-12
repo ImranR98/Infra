@@ -235,3 +235,48 @@ spec:
   ports:
     - port: 8080
       targetPort: 8080
+
+---
+# qBittorrent moves to apps-privileged but shares the arrstack media tree with
+# Jellyfin/Radarr/Sonarr (apps). NFS PVs bind to one PVC, so create a second
+# static PV over the same subdirectory and a same-named claim in the privileged
+# namespace. The subDir and server stay identical; data is shared, not copied.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: arrstack-media-privileged-pv
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#apps#apps/arrstack-media-pvc#arrstack-media-privileged#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /apps
+      subDir: apps/arrstack-media-pvc
+      mountPermissions: "0777"
+      onDelete: retain
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: arrstack-media-pvc
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: nfs-apps
+  resources:
+    requests:
+      storage: 4Ti
+  volumeName: arrstack-media-privileged-pv

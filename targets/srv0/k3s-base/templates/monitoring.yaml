@@ -106,11 +106,14 @@ spec:
               - nonResourceURLs: ["/metrics"]
                 verbs: ["get"]
     alloy-operator:
-      # Operator only manages the two Alloy CRs in base; avoid cluster-wide
-      # create/delete on secrets and RBAC objects.
-      namespaces: [base]
+      # Operator only manages the Alloy CRs in the platform namespace; avoid
+      # cluster-wide create/delete on secrets and RBAC objects.
+      namespaces: [{{ .Values.PLATFORM_NAMESPACE }}]
       rbac:
-        createClusterRoles: false
+        # The operator creates the Alloy child releases, including their
+        # ClusterRoles/ClusterRoleBindings. It needs the matching cluster-scope
+        # RBAC (with bind/escalate) or the Alloy CRs stay in ReleaseFailed.
+        createClusterRoles: true
       {{- include "infra.resources" (dict "tier" "medium") | nindent 6 }}
     clusterMetrics:
       enabled: true

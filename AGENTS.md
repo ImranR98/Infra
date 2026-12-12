@@ -78,8 +78,14 @@ Targets, request paths, and design goals: `docs/architecture.md`.
   `scripts/apply-traefik-crds.sh` re-renders the same pinned version and applies
   the CRDs server-side on upgrades. `scripts/k3s-server-config-common.yaml`
   disables the k3s addon. Do not re-enable it or add a Traefik ClusterRole.
-- **App egress** — `apps` allows DNS, public internet, same-namespace, apiserver and
-  `base/ntfy`; do not restore broad `10.42/10.43` egress. Destination ingress policies
+- **PSA split** — `platform` and `apps-privileged` are the only privileged
+  exception namespaces; `base` and `apps` enforce `baseline`. Put new
+  hostNetwork/hostPath/hostPort/added-capability/`spc_t`/root workloads in the
+  exception namespaces, never back into `base`/`apps`. Keep the stable
+  `nfs-server.base.svc.cluster.local` alias for existing PVs when moving NFS.
+- **App egress** — `apps` and `apps-privileged` allow DNS, public internet,
+  same-namespace, apiserver and `base/ntfy`; do not restore broad `10.42/10.43`
+  egress. Destination ingress policies
   are the app-to-app boundary. The proxy has a strict `:3128` allowlist and a
   broad `:3129` listener for arbitrary user-supplied content; add strict-app
   domains to `egress-proxy.yaml` instead of bypassing it. HostNetwork apps,

@@ -150,21 +150,18 @@ spec:
     - Ingress
 ---
 ---
-# PSA labels. enforce stays `privileged` — legitimate holdouts remain:
-# nfs-server (kernel NFS), syncthing hostNetwork, mosquitto hostPorts,
-# opencanary hostPorts, falco (modern-eBPF sensor: spc_t + host reads).
-# `audit: restricted` records every remaining violation; `apps` also uses
-# `warn: restricted` so new workloads surface missing runAsNonRoot/caps/
-# seccomp fields at admission time without blocking them. `base` keeps
-# `warn: privileged` because infra charts legitimately need privileged pods.
+# PSA labels. The privileged holdouts live in `platform`/`apps-privileged`
+# (above); `base` and `apps` enforce baseline. `audit`/`warn: restricted`
+# records fields that would still fail the stricter restricted profile without
+# blocking pods that need root or baseline-allowed capabilities.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: base
   labels:
     pod-security.kubernetes.io/audit: restricted
-    pod-security.kubernetes.io/warn: privileged
-    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/enforce: baseline
 ---
 apiVersion: v1
 kind: Namespace
@@ -173,7 +170,7 @@ metadata:
   labels:
     pod-security.kubernetes.io/audit: restricted
     pod-security.kubernetes.io/warn: restricted
-    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce: baseline
 ---
 apiVersion: v1
 kind: Namespace
