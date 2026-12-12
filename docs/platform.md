@@ -94,8 +94,9 @@ same fields through their chart values.
 ## Edge and routing
 
 - The k3s Traefik addon is disabled (`disable: [traefik]`). `srv0-base` installs
-  the pinned `traefik-crds`/`traefik` HelmChart CRs into `edge`, so the controller
-  has one owner and Renovate tracks chart upgrades.
+  the pinned `traefik` HelmChart CR into `edge`; the Traefik CRDs are vendored
+  under `targets/srv0/k3s-base/crds/` (Helm installs them on first install; an
+  existing node applies them with `kubectl apply --server-side`).
 - Traefik runs in `edge` as a DaemonSet with hostPorts and no Service. It has one
   namespaced `Role`/`RoleBinding`; no `ClusterRole`. The CRD and Ingress providers
   watch only `edge`, with `disableClusterScopeResources` and

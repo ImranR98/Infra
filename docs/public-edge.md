@@ -35,9 +35,9 @@ defined by the Compose labels under `CLOUD_SERVICES_DOMAIN` / `BASE_SERVICES_DOM
 | `websecure` | 443 | LAN and VPN clients |
 | `websecure-proxy` | 8443 | public-exposure tunnel only |
 
-The K3s Traefik addon is disabled. `srv0-base` owns pinned `traefik` and
-`traefik-crds` HelmChart CRs, installs them into `edge`, and keeps the Traefik
-CRDs on uninstall. Traefik has one namespaced Role/RoleBinding. The CRD and
+The K3s Traefik addon is disabled. `srv0-base` owns the pinned `traefik` chart
+HelmChart CR, installs it into `edge`, and vendors the Traefik CRDs under
+`targets/srv0/k3s-base/crds/`. Traefik has one namespaced Role/RoleBinding. The CRD and
 Ingress providers watch only `edge`, with `disableClusterScopeResources` and
 `allowExternalNameServices`; there is no ClusterRole and no base/apps Secret
 access. The HTTP-01 solver Ingress is in `edge`, so cert-manager still works.

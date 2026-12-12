@@ -267,15 +267,13 @@ check_edge_rbac() {
         _err "ERROR: Traefik HelmChart targetNamespace is '$chart_target' (expected edge)"
         ok=0
     fi
-    local crd_target crd_values
-    crd_target=$(yq -N 'select(.kind == "HelmChart" and .metadata.name == "traefik-crds") | .spec.targetNamespace' <<<"$rendered")
-    if [ "$crd_target" != "edge" ]; then
-        _err "ERROR: traefik-crds HelmChart targetNamespace is '$crd_target' (expected edge)"
+    if yq -N 'select(.kind == "HelmChart" and .metadata.name == "traefik-crds") | .metadata.name' <<<"$rendered" | grep -qx traefik-crds; then
+        _err "ERROR: traefik-crds HelmChart CR rendered (CRDs are vendored under crds/)"
         ok=0
     fi
-    crd_values=$(yq -N 'select(.kind == "HelmChart" and .metadata.name == "traefik-crds") | .spec.valuesContent' <<<"$rendered")
-    if ! grep -q 'deleteOnUninstall: false' <<<"$crd_values"; then
-        _err "ERROR: traefik-crds must keep CRDs on uninstall (deleteOnUninstall: false)"
+    local crds_file="$INFRA_ROOT/targets/$TARGET/k3s-base/crds/traefik-crds.yaml"
+    if [ ! -s "$crds_file" ] || ! grep -q 'kind: CustomResourceDefinition' "$crds_file"; then
+        _err "ERROR: vendored Traefik CRDs are missing from targets/$TARGET/k3s-base/crds/"
         ok=0
     fi
     local traefik_values
@@ -875,7 +873,7 @@ render_edge_helmcharts() {
             return 1
         fi
     done < <(yq -r '
-        select(.kind == "HelmChart" and (.metadata.name == "traefik" or .metadata.name == "traefik-crds")) |
+        select(.kind == "HelmChart" and .metadata.name == "traefik") |
         [.metadata.name, .spec.chart, .spec.repo, .spec.version, .spec.targetNamespace] | @tsv' \
         <<<"$rendered")
     rm -rf "$tmp"

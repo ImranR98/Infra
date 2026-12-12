@@ -42,8 +42,9 @@ middleware. See [Public edge](public-edge.md).
 
 ## Self-managed, namespaced Traefik edge
 
-The k3s Traefik addon is disabled. `srv0-base` owns pinned `traefik` and
-`traefik-crds` HelmChart CRs and installs them into `edge`. Traefik watches only
+The k3s Traefik addon is disabled. `srv0-base` owns the pinned `traefik` chart
+HelmChart CR and installs it into `edge`; the CRDs are vendored under
+`targets/srv0/k3s-base/crds/`. Traefik watches only
 `edge`, has one namespaced Role/RoleBinding, and uses ExternalName aliases to
 reach `base`/`apps` Services. The chart ClusterRole, base/apps Secret reads, and
 the Gateway API provider is gone. Do not re-enable the addon or add a

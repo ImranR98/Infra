@@ -27,15 +27,17 @@ new evidence appears.
 | AR-13 | vps0 `dockerproxy-traefik` still permits `containers/{id}/json` | Required by the Traefik Docker provider. The socket was split: Dozzle has logs/stats only and logtfy has its own inspect/log proxy; neither shares Traefik's proxy. | A Traefik plugin/provider change removes inspect, or Dozzle/logtfy no longer need their proxies. |
 | AR-14 | Public apps without Authelia (`immich`, `nextcloud`, `jellyfin`, `navidrome`, `linkwarden`, `seerr`, `plik`, `ntfy`, `open-webui`, `fmd`, `opodsync`) use their own auth | Intentional so native clients and OIDC flows work. Registration is disabled/gated where applicable (`opodsync /register.php` is now behind Authelia; `plik` is forced auth; `ntfy` denies anonymous). | An app enables open signup, loses its own auth, or gets a public admin/default account. |
 | AR-15 | `vps0` SSH permits root key-only login; `ubuntu` has no NOPASSWD grant now | Key-only root is the deploy path; password auth and X11 are off, allow-agent-forwarding is on, TCP forwarding is off, fail2ban is active. | The key set changes or an alternate auth method is enabled. |
-| AR-16 | Traefik can read Secrets in `edge` | The CRD and Ingress providers always start Secret informers for watched namespaces. Traefik now watches only `edge`; the only Secrets there should be `edge-tls` and cert-manager temporary certificate material. `validate.sh` rejects rendered application Secrets in `edge`; app/base/kube-system Secrets are out of scope of the namespaced Role. | Any application Secret or non-cert workload is added to `edge`, the Role is widened, or a provider namespace is changed. |
+| AR-16 | Traefik can read Secrets in `edge` | The CRD and Ingress providers always start Secret informers for watched namespaces. Traefik now watches only `edge`; the Secrets there are `edge-tls`, cert-manager temporary certificate material, and the Traefik Helm release metadata (chart values only, no app secrets). `validate.sh` rejects rendered application Secrets in `edge`; app/base/kube-system Secrets are out of scope of the namespaced Role. | Any application Secret or non-cert workload is added to `edge`, the Role is widened, or a provider namespace is changed. |
 
 ## Resolved after the 2026-12-12 review
 
 - **AR-6 — Traefik cluster-wide Secret read:** resolved. The k3s Traefik addon is
-  disabled; `srv0-base` owns pinned `traefik-crds`/`traefik` HelmChart CRs in
-  `edge`. Traefik has one namespaced Role/RoleBinding, no ClusterRole, and its
+  disabled; `srv0-base` owns the pinned `traefik` chart HelmChart CR in `edge`,
+  with the CRDs vendored under `targets/srv0/k3s-base/crds/`. Traefik has one
+  namespaced Role/RoleBinding, no ClusterRole, and its
   CRD/Ingress providers watch only `edge` with ExternalName backends. The only
-  Secrets it can read are the edge certificate material (AR-16).
+  Secrets it can read are the edge certificate material and the Traefik Helm
+  release metadata (AR-16).
   Re-review trigger: a Traefik ClusterRole is added, a provider namespace is
   widened, or Gateway API is re-enabled on srv0.
 
@@ -67,8 +69,8 @@ new findings without new evidence:
   base/apps watches, and the earlier custom-RBAC test failed because the Ingress/CRD
   providers were left unscoped. The final design disables Gateway, self-manages
   Traefik in `edge`, watches only `edge`, and uses ExternalName aliases. The old
-  addon and its CRD release are disabled; `traefik-crds` owns the CRDs with
-  `deleteOnUninstall: false`.
+  addon and its CRD release are disabled; the CRDs live in
+  `targets/srv0/k3s-base/crds/` and are applied with server-side apply.
 - **NFS mount test:** narrowing the export client to `LAN_CIDR` made new CSI mounts
   fail with `mount.nfs: Operation not permitted`; the wildcard was restored. A manual
   NFSv4.2 mount from the CSI node succeeded once the server was ready. `showmount`
@@ -90,8 +92,9 @@ new findings without new evidence:
 - k3s audit policy / secrets encryption / stricter PSA (AR-10).
 - Re-check generated Alloy instance/operator roles after upgrades (AR-7).
 - Keep the self-managed Traefik edge: no ClusterRole, providers scoped to `edge`,
-  `traefik-crds` retained on uninstall, and no application Secret in `edge`.
-  Re-check the rendered Role/provider args after Traefik chart upgrades (AR-16).
+  vendored CRDs applied before the base chart's CRs, and no application Secret in
+  `edge`. Re-check the rendered Role/provider args after Traefik chart upgrades
+  (AR-16).
 - Rotate the `state_backups`/`config` path or `.stignore` if the Syncthing trust
   model changes (AR-1).
 

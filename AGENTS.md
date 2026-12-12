@@ -71,9 +71,12 @@ Targets, request paths, and design goals: `docs/architecture.md`.
   reintroduce Gateway/HTTPRoute or per-app route files. Private whole-app routes
   are websecure-only and must carry `private-access`. No per-app certs or
   wildcards. See `docs/public-edge.md`.
-- **Traefik lifecycle** — `traefik`/`traefik-crds` are pinned HelmChart CRs in
-  `srv0-base`, installed into `edge`. `scripts/k3s-server-config-common.yaml`
-  disables the k3s addon. Do not re-enable it or add a Traefik ClusterRole.
+- **Traefik lifecycle** — the `traefik` chart is a pinned HelmChart CR in
+  `srv0-base`, installed into `edge`; the Traefik CRDs are vendored under
+  `targets/srv0/k3s-base/crds/`. Helm installs `crds/` on first install but does
+  not upgrade them, so apply the vendored file with `kubectl apply --server-side`
+  when a chart bump changes it. `scripts/k3s-server-config-common.yaml` disables
+  the k3s addon. Do not re-enable it or add a Traefik ClusterRole.
 - **App egress** — `apps` allows DNS, public internet, same-namespace, apiserver and
   `base/ntfy`; do not restore broad `10.42/10.43` egress. Destination ingress policies
   are the app-to-app boundary. The proxy has a strict `:3128` allowlist and a

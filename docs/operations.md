@@ -49,11 +49,12 @@ dependencies into the gitignored `charts/` directory; `validate.sh` does this, a
 
 Traefik is self-managed by `srv0-base`; the k3s addon is disabled in
 `scripts/k3s-server-config-common.yaml`. On an existing node, apply that config
-and restart K3s before the first deploy that installs the new `traefik-crds`/
-`traefik` HelmChart CRs. Disabling the addon uninstalls the old Traefik CRD chart;
-back up Traefik CRs first. The new CRD chart uses `takeOwnership` and keeps the
-CRDs (`deleteOnUninstall: false`). The edge is unavailable between the addon
-removal and the new Traefik install.
+and restart K3s before the first deploy that installs the new `traefik` chart.
+Disabling the addon uninstalls the old Traefik CRD chart; back up Traefik CRs
+first. The CRDs are vendored under `targets/srv0/k3s-base/crds/` because Helm
+cannot store the full CRD chart in a release Secret. Helm installs `crds/` on a
+fresh install but not on upgrade, so an existing node applies the vendored file.
+The edge is unavailable between the addon removal and the new Traefik install.
 
 Existing-node cutover (maintenance window):
 
@@ -70,17 +71,16 @@ sudo grep -n '^disable' /etc/rancher/k3s/config.yaml || true
 sudo sh -c 'grep -q "^disable:" /etc/rancher/k3s/config.yaml || printf "\ndisable: [traefik]\n" >> /etc/rancher/k3s/config.yaml'
 sudo systemctl restart k3s
 
-# Pre-create edge, install the CRDs before the base chart applies its CRs, and
-# keep the existing certificate for the cutover.
+# Pre-create edge, apply the vendored CRDs before the base chart applies its CRs,
+# and keep the existing certificate for the cutover.
 kubectl create namespace edge --dry-run=client -o yaml | kubectl apply -f -
-helm template srv0-base targets/srv0/k3s-base -n base \
-  -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml \
-  --show-only templates/traefik.yaml |
-  yq 'select(.kind == "HelmChart" and .metadata.name == "traefik-crds")' |
-  kubectl apply -f -
-for i in $(seq 1 60); do
-  kubectl get crd ingressroutes.traefik.io >/dev/null 2>&1 && \
-  kubectl get crd middlewares.traefik.io >/dev/null 2>&1 && break
+kubectl apply --server-side --force-conflicts \
+  -f targets/srv0/k3s-base/crds/traefik-crds.yaml
+crd_wait=0
+until kubectl get crd ingressroutes.traefik.io >/dev/null 2>&1 && \
+      kubectl get crd middlewares.traefik.io >/dev/null 2>&1; do
+  crd_wait=$((crd_wait + 1))
+  [ "$crd_wait" -lt 60 ] || { echo "CRDs did not become ready" >&2; exit 1; }
   sleep 2
 done
 kubectl get secret -n base edge-tls -o json |
@@ -89,7 +89,7 @@ kubectl get secret -n base edge-tls -o json |
       .metadata.namespace = "edge"' |
   kubectl apply -f -
 
-# The base release adopts the pre-created edge/CRD objects.
+# The base release adopts the pre-created edge namespace.
 helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespace \
   -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml \
   --dependency-update --take-ownership --timeout 15m
