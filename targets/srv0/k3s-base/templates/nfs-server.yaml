@@ -9,7 +9,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: nfs-server
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   replicas: 1
   strategy:
@@ -120,7 +120,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: nfs-etab
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 data:
   etab: |
 {{ include "nfs.etab" . | indent 4 }}
@@ -135,7 +135,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-nfs-ingress
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:
@@ -156,7 +156,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: nfs-server
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   type: ClusterIP
   ports:
@@ -164,3 +164,19 @@ spec:
       targetPort: 2049
   selector:
     app: nfs-server
+---
+# Stable client name. Existing PVs and the nfs-apps StorageClass point at
+# nfs-server.base.svc.cluster.local; this alias keeps them working after the
+# server moved to the platform namespace. Do not point PVs at the platform
+# Service directly: the namespace is an implementation detail.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nfs-server
+  namespace: base
+spec:
+  type: ExternalName
+  externalName: nfs-server.{{ .Values.PLATFORM_NAMESPACE }}.svc.cluster.local
+  ports:
+    - name: nfs
+      port: 2049

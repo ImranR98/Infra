@@ -9,7 +9,7 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: crowdsec-cert-roll
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   schedule: "23 * * * *"
   concurrencyPolicy: Forbid
@@ -35,10 +35,10 @@ spec:
                   set -eu
                   hash="$(for s in crowdsec-root-ca crowdsec-lapi-tls crowdsec-agent-tls \
                                crowdsec-appsec-client-tls crowdsec-appsec-server-tls; do
-                    kubectl -n base get secret "$s" -o jsonpath='{.data.ca\.crt}{.data.tls\.crt}{.data.tls\.key}'
+                    kubectl -n {{ .Values.PLATFORM_NAMESPACE }} get secret "$s" -o jsonpath='{.data.ca\.crt}{.data.tls\.crt}{.data.tls\.key}'
                   done | sha256sum | cut -d' ' -f1)"
                   for target in deployment/crowdsec-lapi deployment/crowdsec-appsec deployment/crowdsec-web-ui daemonset/crowdsec-agent; do
-                    kubectl -n base patch "$target" --type merge \
+                    kubectl -n {{ .Values.PLATFORM_NAMESPACE }} patch "$target" --type merge \
                       -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"checksum/crowdsec-pki\":\"$hash\"}}}}}"
                   done
 ---
@@ -46,13 +46,13 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: crowdsec-cert-roll
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: crowdsec-cert-roll
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
@@ -76,7 +76,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: crowdsec-cert-roll
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -84,4 +84,4 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: crowdsec-cert-roll
-    namespace: base
+    namespace: {{ .Values.PLATFORM_NAMESPACE }}

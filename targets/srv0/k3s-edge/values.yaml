@@ -7,6 +7,9 @@ LAN_CIDR: ""
 GEOBLOCK_CONFIG_SUBSET: ""
 CROWDSEC_BOUNCER_KEY: ""
 
+# PSA exception namespace that hosts CrowdSec (LAPI/AppSec/web UI).
+PLATFORM_NAMESPACE: platform
+
 # First-boot switch: "true" keeps the listed routes on websecure only until
 # Authelia is Ready. Per-route opt-in via bootstrapPrivate in EDGE_ROUTES.
 BOOTSTRAP_PRIVATE_APPS: "false"
@@ -31,30 +34,30 @@ EDGE_ROUTES:
         middlewares: [crowdsec-bouncer]
   crowdsec:
     exposure: public
-    service: {name: crowdsec-web-ui, namespace: base, port: 3000}
+    service: {name: crowdsec-web-ui, namespace: platform, port: 3000}
     middlewares: [admin-ratelimit, crowdsec-bouncer, forwardauth-authelia, geoblock]
   data:
     exposure: public
-    service: {name: d4ta-home, namespace: apps, port: 8080}
+    service: {name: d4ta-home, namespace: apps-privileged, port: 8080}
     middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
     rules:
       - path: /dscpln/api
-        service: {name: d4ta-dscpln, namespace: apps, port: 3300}
+        service: {name: d4ta-dscpln, namespace: apps-privileged, port: 3300}
         middlewares: [geoblock, crowdsec-bouncer]
       - path: /tags
-        service: {name: d4ta-tags, namespace: apps, port: 8080}
+        service: {name: d4ta-tags, namespace: apps-privileged, port: 8080}
         middlewares: [crowdsec-bouncer, forwardauth-authelia]
       - path: /lockdown
-        service: {name: d4ta-home, namespace: apps, port: 8080}
+        service: {name: d4ta-home, namespace: apps-privileged, port: 8080}
         middlewares: [crowdsec-bouncer, forwardauth-authelia]
       - path: /dscpln
-        service: {name: d4ta-dscpln, namespace: apps, port: 3300}
+        service: {name: d4ta-dscpln, namespace: apps-privileged, port: 3300}
         middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
       - path: /watxt
-        service: {name: d4ta-watxt, namespace: apps, port: 8787}
+        service: {name: d4ta-watxt, namespace: apps-privileged, port: 8787}
         middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
       - path: /flow
-        service: {name: d4ta-flow, namespace: apps, port: 8085}
+        service: {name: d4ta-flow, namespace: apps-privileged, port: 8085}
         middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
       - path: /api/notify
         private: true
@@ -63,7 +66,7 @@ EDGE_ROUTES:
         middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
   files:
     exposure: private
-    service: {name: filebrowser, namespace: apps, port: 80}
+    service: {name: filebrowser, namespace: apps-privileged, port: 80}
   fmd:
     exposure: public
     service: {name: fmd, namespace: apps, port: 8080}
@@ -74,7 +77,7 @@ EDGE_ROUTES:
     middlewares: [crowdsec-bouncer, forwardauth-authelia, geoblock]
   frigate:
     exposure: public
-    service: {name: frigate, namespace: apps, port: 5000}
+    service: {name: frigate, namespace: apps-privileged, port: 5000}
     middlewares: [crowdsec-bouncer, geoblock, forwardauth-authelia]
   gpt:
     exposure: public
@@ -86,7 +89,7 @@ EDGE_ROUTES:
     middlewares: [admin-ratelimit, crowdsec-bouncer, forwardauth-authelia, geoblock]
   ha:
     exposure: private
-    service: {name: homeassistant-home-assistant, namespace: apps, port: 8080}
+    service: {name: homeassistant-home-assistant, namespace: apps-privileged, port: 8080}
     middlewares: [geoblock, crowdsec-bouncer]
     rules:
       - path: /local/community
@@ -146,7 +149,7 @@ EDGE_ROUTES:
     middlewares: [crowdsec-bouncer, forwardauth-authelia, geoblock]
   qbittorrent:
     exposure: public
-    service: {name: qbittorrent, namespace: apps, port: 8080}
+    service: {name: qbittorrent, namespace: apps-privileged, port: 8080}
     middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
   radarr:
     exposure: public

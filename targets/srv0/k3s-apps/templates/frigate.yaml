@@ -3,7 +3,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: frigate
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   labels:
     app.kubernetes.io/name: frigate
     app.kubernetes.io/instance: frigate
@@ -46,7 +46,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: frigate
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   labels:
     app.kubernetes.io/name: frigate
     app.kubernetes.io/instance: frigate
@@ -87,7 +87,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: frigate
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   labels:
     app.kubernetes.io/name: frigate
     app.kubernetes.io/instance: frigate
@@ -318,7 +318,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-frigate-ingress
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:
@@ -340,7 +340,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: frigate-media-pvc
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   accessModes:
     - ReadWriteMany
@@ -353,7 +353,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: frigate-config-pvc
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   labels:
     auto-backup: "true"
   annotations:
@@ -370,7 +370,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: frigate-values
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 type: Opaque
 stringData:
   FRIGATE_RTSP_PASSWORD: "{{ .Values.FRIGATE_RTSP_PASSWORD }}"

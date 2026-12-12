@@ -3,12 +3,12 @@ apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
   name: crowdsec
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   chart: crowdsec
   repo: https://crowdsecurity.github.io/helm-charts
   failurePolicy: abort
-  targetNamespace: base
+  targetNamespace: {{ .Values.PLATFORM_NAMESPACE }}
   version: 0.24.3
   valuesContent: |-
     image:
@@ -193,7 +193,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-crowdsec-internal
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:
@@ -231,7 +231,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-crowdsec-component-metrics
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchExpressions:
@@ -258,7 +258,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: crowdsec-pvc
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   accessModes:
     - ReadWriteOnce
@@ -271,7 +271,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: crowdsec-lapi-configs
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 type: Opaque
 stringData:
   http.yaml: |
@@ -366,7 +366,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: crowdsec-secrets
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 type: Opaque
 stringData:
   bouncer-key: "{{ .Values.CROWDSEC_BOUNCER_KEY }}"

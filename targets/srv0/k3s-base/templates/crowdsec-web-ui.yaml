@@ -3,7 +3,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: crowdsec-web-ui
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   replicas: 1
   strategy:
@@ -34,7 +34,7 @@ spec:
             # LAPI is TLS-only (chart-generated CA); the machine password is
             # registered once with `cscli machines add` (see config_template).
             - name: CONFIG_INSTANCE_LAPI_URL
-              value: https://crowdsec-service.base.svc.cluster.local:8080
+              value: https://crowdsec-service.{{ .Values.PLATFORM_NAMESPACE }}.svc.cluster.local:8080
             - name: CONFIG_INSTANCE_LAPI_AUTH_USERNAME
               value: crowdsec-web-ui
             - name: CONFIG_INSTANCE_LAPI_AUTH_PASSWORD
@@ -53,19 +53,19 @@ spec:
             - name: CONFIG_INSTANCES_0_METRICS_0_NAME
               value: LAPI
             - name: CONFIG_INSTANCES_0_METRICS_0_URL
-              value: http://crowdsec-service.base.svc.cluster.local:6060/metrics
+              value: http://crowdsec-service.{{ .Values.PLATFORM_NAMESPACE }}.svc.cluster.local:6060/metrics
             - name: CONFIG_INSTANCES_0_METRICS_1_ID
               value: agent
             - name: CONFIG_INSTANCES_0_METRICS_1_NAME
               value: Agent
             - name: CONFIG_INSTANCES_0_METRICS_1_URL
-              value: http://crowdsec-agent-service.base.svc.cluster.local:6060/metrics
+              value: http://crowdsec-agent-service.{{ .Values.PLATFORM_NAMESPACE }}.svc.cluster.local:6060/metrics
             - name: CONFIG_INSTANCES_0_METRICS_2_ID
               value: appsec
             - name: CONFIG_INSTANCES_0_METRICS_2_NAME
               value: AppSec
             - name: CONFIG_INSTANCES_0_METRICS_2_URL
-              value: http://crowdsec-appsec-service.base.svc.cluster.local:6060/metrics
+              value: http://crowdsec-appsec-service.{{ .Values.PLATFORM_NAMESPACE }}.svc.cluster.local:6060/metrics
           ports:
             - containerPort: 3000
           {{- include "infra.resources" (dict "tier" "xlarge") | nindent 10 }}
@@ -105,7 +105,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: crowdsec-web-ui
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   selector:
     app: crowdsec-web-ui
@@ -118,7 +118,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: crowdsec-web-ui-pvc
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   accessModes:
     - ReadWriteOnce

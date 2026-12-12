@@ -14,6 +14,13 @@ AUTHELIA_ACCESS_CONTROL_RULES: ""
 # LAN CIDR used by the egress/NFS/readiness NetworkPolicies. Set in config.
 LAN_CIDR: ""
 
+# PSA exception namespaces. `platform` holds privileged infrastructure
+# (NFS, Falco, device plugin, VPN, monitoring collectors, CrowdSec); the
+# remaining base workloads enforce baseline. Renaming these requires a
+# coordinated PVC/PV and NetworkPolicy migration.
+PLATFORM_NAMESPACE: platform
+APPS_PRIVILEGED_NAMESPACE: apps-privileged
+
 # Egress-proxy phase.
 #   log-only: allow every proxy destination and keep direct app egress as a
 #             fallback. Use this while observing which apps honor the proxy.

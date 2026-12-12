@@ -2,7 +2,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: syncthing-config-pvc
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   labels:
     auto-backup: "true"
   annotations:
@@ -20,7 +20,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: syncthing
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   replicas: 1
   strategy:
@@ -149,7 +149,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: syncthing-peer-ingress
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:

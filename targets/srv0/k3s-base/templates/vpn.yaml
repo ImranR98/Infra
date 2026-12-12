@@ -30,7 +30,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: remote-access-amneziawg-pvc
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   accessModes:
     - ReadWriteMany
@@ -42,7 +42,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: remote-access-amneziawg-scripts
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 data:
   start.sh: |
     {{- .Files.Get "files/ra-amneziawg-start.sh" | nindent 4 }}
@@ -55,7 +55,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: remote-access-amneziawg-ntfy-token
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 type: Opaque
 stringData:
   token: "{{ .Values.NTFY_WRITE_ONLY_ACCOUNT_TOKEN }}"
@@ -64,7 +64,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: remote-access-amneziawg
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   replicas: 1
   # Two hostNetwork pods on one node cannot own the VPN address at the same
@@ -196,7 +196,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: remote-access-dns
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 data:
   Corefile: |
     {{- include "remote-access-dns.corefile" . | nindent 4 }}
@@ -207,7 +207,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: remote-access-dns
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   replicas: 1
   strategy:

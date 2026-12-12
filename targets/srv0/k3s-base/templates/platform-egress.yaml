@@ -1,0 +1,273 @@
+{{- $lanCidr := required "LAN_CIDR must be set in config/srv0/values.yaml" .Values.LAN_CIDR -}}
+# Egress containment for the platform namespace (privileged infrastructure).
+#
+# Default-deny plus targeted allows: DNS/apiserver, same-namespace, public
+# internet, the specific base services platform components consume, and the
+# metrics/probe paths into the app namespaces. No general platform->LAN egress:
+# hostNetwork components are subject to the host firewall, not this policy.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-egress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-platform-namespace-egress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-internet-egress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-apiserver-egress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.43.0.1/32
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 6443
+    - to:
+        - ipBlock:
+            cidr: {{ $lanCidr }}
+      ports:
+        - protocol: TCP
+          port: 6443
+---
+# Alloy (platform) remote-writes metrics and logs to the base stores. The
+# destination ingress policies in monitoring.yaml allow the platform namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-monitoring-stores-egress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alloy-metrics
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app: prometheus
+      ports:
+        - protocol: TCP
+          port: 9090
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-alloy-logs-to-loki-egress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alloy-logs
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: loki
+      ports:
+        - protocol: TCP
+          port: 3100
+---
+# Kubelet metrics are scraped over the node LAN address, not the pod network.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-alloy-kubelet-egress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alloy-metrics
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: {{ $lanCidr }}
+      ports:
+        - protocol: TCP
+          port: 10250
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-alloy-to-coredns-egress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alloy-metrics
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: TCP
+          port: 9153
+---
+# Metrics scrape path into both app namespaces. Destination ingress policies
+# still decide which endpoints answer.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-alloy-to-apps-egress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alloy-metrics
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  - apps
+                  - {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+          podSelector: {}
+---
+# CrowdSec notifications go to the base ntfy relay.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-crowdsec-ntfy-egress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: k8s-app
+        operator: In
+        values:
+          - crowdsec
+      - key: type
+        operator: In
+        values:
+          - lapi
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app: ntfy
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+# Health exporter probes Jellyfin in the apps namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-infra-health-to-jellyfin-egress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector:
+    matchLabels:
+      app: infra-health-exporter
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: apps
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: jellyfin
+      ports:
+        - protocol: TCP
+          port: 8096

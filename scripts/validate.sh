@@ -300,6 +300,36 @@ check_edge_rbac() {
     [ "$ok" = 1 ]
 }
 
+# check_psa_namespaces <rendered> — the PSA split is explicit: platform and
+# apps-privileged are the named privileged exceptions; base/apps keep the
+# restricted audit/warn surface. Enforce on base/apps is checked after the
+# migration step flips it (see the release commit).
+check_psa_namespaces() {
+    local rendered="$1" ok=1 name enforce warn audit
+    while IFS=$'\t' read -r name enforce warn audit; do
+        case "$name" in
+            platform | apps-privileged)
+                if [ "$enforce" != "privileged" ]; then
+                    _err "ERROR: $name PSA enforce is '$enforce' (expected privileged)"
+                    ok=0
+                fi
+                ;;
+            base | apps)
+                if [ "$audit" != "restricted" ] || [ "$warn" != "restricted" ]; then
+                    _err "ERROR: $name PSA audit/warn must be restricted (got audit=$audit warn=$warn)"
+                    ok=0
+                fi
+                ;;
+        esac
+    done < <(yq -N -o=json 'select(.kind == "Namespace") |
+        [.metadata.name,
+         (.metadata.labels["pod-security.kubernetes.io/enforce"] // ""),
+         (.metadata.labels["pod-security.kubernetes.io/warn"] // ""),
+         (.metadata.labels["pod-security.kubernetes.io/audit"] // "")]' <<<"$rendered" |
+        jq -r '.[] | @tsv' 2>/dev/null)
+    [ "$ok" = 1 ]
+}
+
 # check_helm <target_dir> — lint + template render of each k3s chart
 # (targets/<t>/k3s-base → namespace/release base, k3s-apps → apps,
 # k3s-edge → edge).
@@ -528,15 +558,17 @@ check_san_routes() {
         ok=0
     fi
 
-    local broad
-    broad=$(yq -N 'select(.kind == "NetworkPolicy" and .metadata.namespace == "apps") |
-        .spec.egress[]?.to[]?.ipBlock.cidr |
-        select(. == "10.42.0.0/16" or . == "10.43.0.0/16")' <<<"$rendered")
-    if [ -n "$broad" ]; then
-        _err "ERROR: apps namespace still has broad cluster egress (remove 10.42/10.43 ipBlocks):"
-        awk 'NF {print "  " $0}' <<<"$broad" >&2
-        ok=0
-    fi
+    local broad ns
+    for ns in apps apps-privileged; do
+        broad=$(yq -N "select(.kind == \"NetworkPolicy\" and .metadata.namespace == \"$ns\") |
+            .spec.egress[]?.to[]?.ipBlock.cidr |
+            select(. == \"10.42.0.0/16\" or . == \"10.43.0.0/16\")" <<<"$rendered")
+        if [ -n "$broad" ]; then
+            _err "ERROR: $ns namespace still has broad cluster egress (remove 10.42/10.43 ipBlocks):"
+            awk 'NF {print "  " $0}' <<<"$broad" >&2
+            ok=0
+        fi
+    done
 
     [ "$ok" = 1 ]
 }
@@ -940,6 +972,7 @@ check_helm() {
     check_rendered_paths "$all_out" "$config_file" || ok=0
     check_san_routes "$all_out" "$config_file" || ok=0
     check_edge_rbac "$all_out" || ok=0
+    check_psa_namespaces "$all_out" || ok=0
     check_pod_security "$all_out" || ok=0
     [ "$ok" = 1 ]
 }

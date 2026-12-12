@@ -37,14 +37,14 @@ spec:
       logLevel: INFO
       crowdsecMode: stream
       crowdsecLapiScheme: https
-      crowdsecLapiHost: crowdsec-service.base.svc.cluster.local:8080
+      crowdsecLapiHost: crowdsec-service.{{ .Values.PLATFORM_NAMESPACE }}.svc.cluster.local:8080
       # Deliberate: the LAPI serves a chart-generated self-signed cert and the
       # connection is in-cluster. Do not "fix" without a CA rollout plan.
       crowdsecLapiTLSInsecureVerify: "true"
       crowdsecLapiKey: {{ .Values.CROWDSEC_BOUNCER_KEY }}
       crowdsecappsecenabled: true
       crowdsecAppsecScheme: http
-      crowdsecAppsecHost: crowdsec-appsec-service.base.svc.cluster.local:7422
+      crowdsecAppsecHost: crowdsec-appsec-service.{{ .Values.PLATFORM_NAMESPACE }}.svc.cluster.local:7422
       crowdsecAppsecPath: "/"
       forwardedheaderstrustedips: "127.0.0.1/32"
 ---

@@ -81,6 +81,29 @@ spec:
                 values:
                   - opencanary
 ---
+# Cross-namespace app traffic (apps <-> apps-privileged) stays broad at L3;
+# the destination ingress policy is the boundary.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-apps-privileged-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: NotIn
+        values:
+          - opencanary
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+          podSelector: {}
+---
 # The only cluster services every app needs: the apiserver (authenticated;
 # RBAC still applies) and the notification relay. Both the kubernetes Service
 # VIP and the node's LAN address are included because the latter is the

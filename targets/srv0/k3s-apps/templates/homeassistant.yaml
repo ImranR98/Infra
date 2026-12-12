@@ -42,7 +42,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: ha-dashboards
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 data:
   # YAML-mode Lovelace dashboard, mounted at /config/dashboards (see the
   # Home Assistant HelmChart CR in this file for additionalMounts) and
@@ -69,7 +69,7 @@ metadata:
 spec:
   chart: home-assistant
   repo: https://blog.pavelsklenar.com/home-assistant-helm-chart/
-  targetNamespace: apps
+  targetNamespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   createNamespace: false
   version: 0.3.95
   valuesContent: |-
@@ -283,7 +283,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: homeassistant-config-pvc
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   labels:
     auto-backup: "true"
   annotations:

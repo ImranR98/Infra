@@ -34,7 +34,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: filebrowser-config
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 data:
   config.yaml: |
     {{- include "filebrowser.config" . | nindent 4 }}
@@ -43,7 +43,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: filebrowser-secrets
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 type: Opaque
 stringData:
   oidc-client-secret: "{{ .Values.AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHABLE }}"
@@ -54,7 +54,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: filebrowser
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   replicas: 1
   strategy:
@@ -157,7 +157,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: filebrowser
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   selector:
     app: filebrowser
@@ -169,7 +169,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: filebrowser-pvc
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   accessModes:
     - ReadWriteOnce

@@ -184,6 +184,86 @@ metadata:
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/enforce: privileged
 ---
+---
+# PSA exception namespaces. These are deliberately `privileged`: every
+# workload here needs host namespaces, hostPath, hostPorts, added capabilities,
+# or a root init path. Keep the exception surface finite and documented; new
+# privileged workloads go here, not into base/apps.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.PLATFORM_NAMESPACE }}
+  labels:
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+  labels:
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all-ingress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-ingress
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
+spec:
+  podSelector: {}
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: edge
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all-ingress
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-ingress
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+spec:
+  podSelector: {}
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: edge
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+  policyTypes:
+    - Ingress
+---
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

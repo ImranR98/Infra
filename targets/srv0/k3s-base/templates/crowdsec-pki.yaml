@@ -17,7 +17,7 @@ apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
   name: crowdsec-root-ca
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   isCA: true
   commonName: crowdsec-ca
@@ -36,7 +36,7 @@ apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
   name: crowdsec-root-ca-issuer
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   ca:
     secretName: crowdsec-root-ca

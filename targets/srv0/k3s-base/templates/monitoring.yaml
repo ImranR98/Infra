@@ -3,12 +3,12 @@ apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
   name: k8s-monitoring
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   chart: k8s-monitoring
   repo: https://grafana.github.io/helm-charts
   failurePolicy: abort
-  targetNamespace: base
+  targetNamespace: {{ .Values.PLATFORM_NAMESPACE }}
   createNamespace: false
   version: 4.6.3
   valuesContent: |-
@@ -730,6 +730,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: base
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.PLATFORM_NAMESPACE }}
       ports:
         - port: 9090
   policyTypes:
@@ -741,7 +744,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-node-exporter-metrics-ingress
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:
@@ -760,7 +763,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-ksm-metrics-ingress
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:
@@ -769,7 +772,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: base
+              kubernetes.io/metadata.name: {{ .Values.PLATFORM_NAMESPACE }}
       ports:
         - port: 8080
   policyTypes:
@@ -789,6 +792,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: base
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.PLATFORM_NAMESPACE }}
       ports:
         - port: 3100
   policyTypes:
@@ -802,7 +808,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-alloy-cluster
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchExpressions:

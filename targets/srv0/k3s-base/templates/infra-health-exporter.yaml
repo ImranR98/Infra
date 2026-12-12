@@ -9,7 +9,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: infra-health-exporter
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
   labels:
     app: infra-health-exporter
 spec:
@@ -106,7 +106,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: infra-health-exporter
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:
@@ -115,7 +115,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: base
+              kubernetes.io/metadata.name: {{ .Values.PLATFORM_NAMESPACE }}
           podSelector:
             matchLabels:
               app.kubernetes.io/name: alloy-metrics
@@ -129,7 +129,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
   name: infra-health-exporter
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podMetricsEndpoints:
     - port: metrics

@@ -136,7 +136,10 @@ spec:
         values: ["cert-manager", "cainjector", "webhook"]
   ingress:
     - from:
-        - podSelector:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.PLATFORM_NAMESPACE }}
+          podSelector:
             matchLabels:
               app.kubernetes.io/name: alloy-metrics
       ports:
