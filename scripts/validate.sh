@@ -4,8 +4,8 @@
 # in config/<target>/ (same relative path) with no leftover placeholders; the
 # helm values (values.yaml) and compose env (compose.env) additionally get
 # key-completeness checks against the template. Targets with a k3s chart get
-# helm lint + both-scope template renders ('<no value>' rejected) plus Gateway
-# certificateRef/ReferenceGrant checks; compose mounts under ../../../config/
+# helm lint + both-scope template renders ('<no value>' rejected) plus edge
+# certificate/route/ExternalName/RBAC checks; compose mounts under ../../../config/
 # must exist. Variable NAMES and paths only are printed — values never reach
 # stdout/stderr. Runs from any machine; the host-gated deploy preconditions
 # (Compose machine-fact .env, srv0 runtime state and cluster access) run only
@@ -33,9 +33,8 @@ usage() {
     echo "    k3s-apps), rejecting '<no value>' renders"
     echo "  - every HelmChart repo is in the approved chart allowlist"
     echo "  - local Traefik plugin copies under files/ match their plugins/ sources"
-    echo "  - Gateway certificateRefs resolve to the shared edge Certificate and"
-    echo "    cross-namespace refs are covered by a"
-    echo "    ReferenceGrant"
+    echo "  - EDGE_ROUTES drives the edge Certificate, IngressRoutes and ExternalName"
+    echo "    aliases; Traefik is namespaced to edge with no ClusterRole"
     echo "  - compose mounts under ../../../config/ point at existing files"
     echo "  - raw image refs are exact-tagged (or allowlisted) and digest-pinned"
     echo "  - on the target machine: the generated Compose machine-fact .env is"
@@ -199,56 +198,98 @@ check_compose_mounts() {
     [ "$ok" = 1 ]
 }
 
-# check_gateway_certrefs <rendered-manifests> — every Gateway listener TLS
-# certificateRef must resolve to a Certificate secret in the same namespace, and
-# every cross-namespace ref must be covered by a ReferenceGrant from that
-# Gateway. Key names only are printed.
-check_gateway_certrefs() {
-    local rendered="$1"
-    local ok=1
+# check_edge_rbac <rendered> — Traefik is namespaced to edge. There must be no
+# Traefik ClusterRole/ClusterRoleBinding, the chart must create Role/
+# RoleBinding/SA/DaemonSet in edge, the CRD/Ingress providers must be scoped to
+# edge, and no application Secret may be rendered in edge. Key names only.
+check_edge_rbac() {
+    local rendered="$1" ok=1
 
-    local certs refs missing
-    certs=$(yq -N 'select(.kind == "Certificate") |
-        [(.metadata.namespace // "default"), (.spec.secretName // .metadata.name)] | join("/")' \
-        <<<"$rendered" | awk 'NF' | sort -u)
-    # shellcheck disable=SC2016  # $gns is a yq variable, not a shell one
-    refs=$(yq -N 'select(.kind == "Gateway") | .metadata.namespace as $gns |
-        .spec.listeners[] | .tls.certificateRefs[]? |
-        [(.namespace // $gns), .name] | join("/")' <<<"$rendered" | awk 'NF' | sort -u)
-    if [ -n "$refs" ]; then
-        missing=$(comm -23 <(printf '%s\n' "$refs") <(printf '%s\n' "$certs"))
-        if [ -n "$missing" ]; then
-            _err "ERROR: Gateway certificateRefs without a matching Certificate:"
-            awk 'NF {print "  " $0}' <<<"$missing" >&2
-            ok=0
-        fi
-    fi
-
-    local xrefs grants ungranted
-    # shellcheck disable=SC2016  # $gns is a yq variable, not a shell one
-    xrefs=$(yq -N 'select(.kind == "Gateway") | .metadata.namespace as $gns |
-        .spec.listeners[] | .tls.certificateRefs[]? |
-        select((.namespace // $gns) != $gns) | [.namespace, $gns] | join("/")' \
-        <<<"$rendered" | awk 'NF' | sort -u)
-    # shellcheck disable=SC2016  # $ns is a yq variable, not a shell one
-    grants=$(yq -N 'select(.kind == "ReferenceGrant") | .metadata.namespace as $ns |
-        select([.spec.to[]? | select((.group // "") == "" or (.group // "") == "core") |
-            select(.kind == "Secret")] | length > 0) |
-        .spec.from[] | select(.group == "gateway.networking.k8s.io" and .kind == "Gateway") |
-        [$ns, .namespace] | join("/")' <<<"$rendered" | awk 'NF' | sort -u)
-    if [ -n "$xrefs" ]; then
-        ungranted=$(comm -23 <(printf '%s\n' "$xrefs") <(printf '%s\n' "$grants"))
-        if [ -n "$ungranted" ]; then
-            _err "ERROR: cross-namespace Gateway certificateRefs without a ReferenceGrant (<secret-ns>/<gateway-ns>):"
-            awk 'NF {print "  " $0}' <<<"$ungranted" >&2
-            ok=0
-        fi
-    fi
-
-    # The edge TLS inventory is exactly one shared Certificate.
-    if ! grep -qx 'base/edge-tls' <<<"$certs"; then
-        _err "ERROR: missing shared edge Certificate: edge-tls"
+    local cr cb
+    cr=$(yq -N 'select(.kind == "ClusterRole" and (.metadata.name | test("traefik"))) | .metadata.name' <<<"$rendered")
+    if [ -n "$cr" ]; then
+        _err "ERROR: Traefik ClusterRole rendered (must be namespaced to edge):"
+        awk 'NF {print "  " $0}' <<<"$cr" >&2
         ok=0
+    fi
+    cb=$(yq -N 'select(.kind == "ClusterRoleBinding" and ((.metadata.name | test("traefik")) or ([.subjects[]? | select(.namespace == "edge" and .name == "traefik")] | length > 0))) | .metadata.name' <<<"$rendered")
+    if [ -n "$cb" ]; then
+        _err "ERROR: Traefik ClusterRoleBinding rendered (must be namespaced to edge):"
+        awk 'NF {print "  " $0}' <<<"$cb" >&2
+        ok=0
+    fi
+
+    local kind name
+    for kind_name in         'Role|traefik'         'RoleBinding|traefik'         'ServiceAccount|traefik'         'DaemonSet|traefik'; do
+        kind="${kind_name%%|*}"
+        name="${kind_name#*|}"
+        if ! yq -N "select(.kind == \"$kind\" and .metadata.namespace == \"edge\" and .metadata.name == \"$name\") | .metadata.name" <<<"$rendered" | grep -qx "$name"; then
+            _err "ERROR: edge/$name $kind is missing"
+            ok=0
+        fi
+    done
+
+    # The only Secret in edge should be the runtime edge-tls/cert-manager
+    # material, not an application Secret. The chart renders no Secret in edge.
+    local edge_secrets
+    edge_secrets=$(yq -N 'select(.kind == "Secret" and .metadata.namespace == "edge") | .metadata.name' <<<"$rendered" | awk 'NF')
+    if [ -n "$edge_secrets" ]; then
+        _err "ERROR: unexpected Secret rendered in edge:"
+        awk 'NF {print "  " $0}' <<<"$edge_secrets" >&2
+        ok=0
+    fi
+
+    # The provider watches must be edge-only, with cluster-scope resources
+    # disabled. Gateway provider is gone.
+    local args
+    args=$(yq -N 'select(.kind == "DaemonSet" and .metadata.namespace == "edge") |
+        .spec.template.spec.containers[]?.args[]?' <<<"$rendered" | awk 'NF')
+    for want in         '--providers.kubernetescrd.namespaces=edge'         '--providers.kubernetesingress.namespaces=edge'         '--providers.kubernetescrd.disableClusterScopeResources=true'         '--providers.kubernetesingress.disableClusterScopeResources=true'         '--providers.kubernetescrd.allowExternalNameServices=true'; do
+        if ! grep -qxF -- "$want" <<<"$args"; then
+            _err "ERROR: Traefik is missing provider arg: $want"
+            ok=0
+        fi
+    done
+    if grep -q -- '--providers.kubernetesgateway' <<<"$args"; then
+        _err "ERROR: Traefik still enables the Kubernetes Gateway provider"
+        ok=0
+    fi
+
+    # The Traefik HelmChart CRs are self-managed, pinned, target edge, and keep
+    # the CRDs on uninstall. The old k3s HelmChartConfig must be gone.
+    if yq -N 'select(.kind == "HelmChartConfig" and .metadata.name == "traefik") | .metadata.name' <<<"$rendered" | grep -qx traefik; then
+        _err "ERROR: legacy Traefik HelmChartConfig rendered"
+        ok=0
+    fi
+    local chart_target
+    chart_target=$(yq -N 'select(.kind == "HelmChart" and .metadata.name == "traefik") | .spec.targetNamespace' <<<"$rendered")
+    if [ "$chart_target" != "edge" ]; then
+        _err "ERROR: Traefik HelmChart targetNamespace is '$chart_target' (expected edge)"
+        ok=0
+    fi
+    local crd_target crd_values
+    crd_target=$(yq -N 'select(.kind == "HelmChart" and .metadata.name == "traefik-crds") | .spec.targetNamespace' <<<"$rendered")
+    if [ "$crd_target" != "edge" ]; then
+        _err "ERROR: traefik-crds HelmChart targetNamespace is '$crd_target' (expected edge)"
+        ok=0
+    fi
+    crd_values=$(yq -N 'select(.kind == "HelmChart" and .metadata.name == "traefik-crds") | .spec.valuesContent' <<<"$rendered")
+    if ! grep -q 'deleteOnUninstall: false' <<<"$crd_values"; then
+        _err "ERROR: traefik-crds must keep CRDs on uninstall (deleteOnUninstall: false)"
+        ok=0
+    fi
+    local traefik_values
+    traefik_values=$(yq -N 'select(.kind == "HelmChart" and .metadata.name == "traefik") | .spec.valuesContent' <<<"$rendered")
+    if grep -q 'namespaceOverride' <<<"$traefik_values"; then
+        _err "ERROR: Traefik HelmChart still uses namespaceOverride (self-managed target should be edge)"
+        ok=0
+    fi
+    if ! grep -q 'namespaced: true' <<<"$traefik_values"; then
+        _err "ERROR: Traefik HelmChart does not enable namespaced RBAC"
+        ok=0
+    fi
+    if ! grep -q 'kubernetesGateway:' <<<"$traefik_values" || ! grep -q 'enabled: false' <<<"$traefik_values"; then
+        : # detailed Gateway check is done via the rendered DaemonSet args
     fi
 
     [ "$ok" = 1 ]
@@ -304,94 +345,180 @@ EOF
     [ "$ok" = 1 ]
 }
 
-# check_san_routes <rendered> [config] — edge-tls covers every configured host;
-# every route has a SAN; public routes attach websecure-proxy; private routes
-# stay off it and carry the private-access middleware. Also rejects the old
-# broad 10.42/10.43 app egress.
+# check_san_routes <rendered> [config] — the certificate, IngressRoutes and
+# ExternalName aliases must all derive from the single EDGE_ROUTES map.
+# Public routes attach websecure-proxy; private routes stay off it and carry
+# private-access. Also checks the edge namespace, D4TA host consistency, and
+# rejects the old broad 10.42/10.43 app egress.
 check_san_routes() {
     local rendered="$1" config_file="${2:-}" ok=1
-    local cert routes domain private_hosts public_hosts hosts
-    local missing stale overlap name host parents filters
-    cert=$(yq -N 'select(.kind == "Certificate" and .metadata.name == "edge-tls") | .spec.dnsNames[]' <<<"$rendered" | sort -u)
-    routes=$(yq -N 'select(.kind == "HTTPRoute") | .spec.hostnames[]?' <<<"$rendered" | sort -u)
+    local map_file domain cert hosts routes
+    local missing stale route_host
 
-    if [ -n "$config_file" ]; then
-        domain=$(yq -r '.SERVICES_DOMAIN // ""' "$config_file")
-        if [ -z "$domain" ] || [ "$domain" = "null" ]; then
-            _err "ERROR: SERVICES_DOMAIN missing from $config_file"
-            return 1
-        fi
-        public_hosts=$(yq -r '.PUBLIC_HOSTS[]?' "$config_file" | sed "s/\$/.$domain/" | sort -u)
-        private_hosts=$(yq -r '.PRIVATE_HOSTS[]?' "$config_file" | sed "s/\$/.$domain/" | sort -u)
-        hosts=$(printf '%s\n%s\n' "$public_hosts" "$private_hosts" | awk 'NF' | sort -u)
-
-        overlap=$(comm -12 <(printf '%s\n' "$public_hosts") <(printf '%s\n' "$private_hosts"))
-        if [ -n "$overlap" ]; then
-            _err "ERROR: hosts present in both PUBLIC_HOSTS and PRIVATE_HOSTS:"
-            awk 'NF {print "  " $0}' <<<"$overlap" >&2
-            ok=0
-        fi
-
-        missing=$(comm -23 <(printf '%s\n' "$hosts") <(printf '%s\n' "$cert"))
-        if [ -n "$missing" ]; then
-            _err "ERROR: configured hosts missing from edge-tls:"
-            awk 'NF {print "  " $0}' <<<"$missing" >&2
-            ok=0
-        fi
-        stale=$(comm -13 <(printf '%s\n' "$hosts") <(printf '%s\n' "$cert"))
-        if [ -n "$stale" ]; then
-            _err "WARNING: edge-tls names without a PUBLIC_HOSTS/PRIVATE_HOSTS entry:"
-            awk 'NF {print "  " $0}' <<<"$stale" >&2
-        fi
-    else
-        private_hosts=""
-        public_hosts=""
+    if [ -z "$config_file" ] || [ ! -f "$config_file" ]; then
+        _err "ERROR: config values file is required for edge route validation"
+        return 1
+    fi
+    domain=$(yq -r '.SERVICES_DOMAIN // ""' "$config_file")
+    if [ -z "$domain" ] || [ "$domain" = "null" ]; then
+        _err "ERROR: SERVICES_DOMAIN missing from $config_file"
+        return 1
+    fi
+    map_file="$INFRA_ROOT/targets/$TARGET/k3s-base/values.yaml"
+    if ! yq -e '.EDGE_ROUTES' "$map_file" >/dev/null 2>&1; then
+        _err "ERROR: EDGE_ROUTES missing from $map_file"
+        return 1
     fi
 
+    cert=$(yq -N 'select(.kind == "Certificate" and .metadata.name == "edge-tls" and .metadata.namespace == "edge") | .spec.dnsNames[]' <<<"$rendered" | sort -u)
+    if [ -z "$cert" ]; then
+        _err "ERROR: edge/edge-tls Certificate is missing"
+        ok=0
+    fi
+    hosts=$(yq -r '.EDGE_ROUTES | keys[]' "$map_file" | sed "s/\$/.$domain/" | sort -u)
+    missing=$(comm -23 <(printf '%s\n' "$hosts") <(printf '%s\n' "$cert"))
+    if [ -n "$missing" ]; then
+        _err "ERROR: EDGE_ROUTES hosts missing from edge-tls:"
+        awk 'NF {print "  " $0}' <<<"$missing" >&2
+        ok=0
+    fi
+    stale=$(comm -13 <(printf '%s\n' "$hosts") <(printf '%s\n' "$cert"))
+    if [ -n "$stale" ]; then
+        _err "WARNING: edge-tls names without an EDGE_ROUTES entry:"
+        awk 'NF {print "  " $0}' <<<"$stale" >&2
+    fi
+
+    if yq -N 'select(.kind == "HTTPRoute" or .kind == "Gateway" or .kind == "ReferenceGrant") | .kind' <<<"$rendered" | grep -q .; then
+        _err "ERROR: Gateway API objects still rendered (expected IngressRoute only):"
+        yq -N 'select(.kind == "HTTPRoute" or .kind == "Gateway" or .kind == "ReferenceGrant") | .kind' <<<"$rendered" | sort -u >&2
+        ok=0
+    fi
+
+    routes=$(yq -o=json -N 'select(.kind == "IngressRoute")' <<<"$rendered" |
+        jq -r '.spec.routes[]? | .match' 2>/dev/null |
+        sed -n 's/.*Host(`\([^`]*\)`.*/\1/p' | sort -u)
     missing=$(comm -23 <(printf '%s\n' "$routes") <(printf '%s\n' "$cert"))
     if [ -n "$missing" ]; then
-        _err "ERROR: HTTPRoute hostnames missing from edge-tls:"
+        _err "ERROR: IngressRoute hosts missing from edge-tls:"
         awk 'NF {print "  " $0}' <<<"$missing" >&2
         ok=0
     fi
     stale=$(comm -13 <(printf '%s\n' "$routes") <(printf '%s\n' "$cert"))
     if [ -n "$stale" ]; then
-        _err "WARNING: edge-tls names without an srv0 HTTPRoute (vps0-owned or stale):"
+        _err "WARNING: edge-tls names without an IngressRoute (vps0-owned or stale):"
         awk 'NF {print "  " $0}' <<<"$stale" >&2
     fi
 
-    # Per-rule route exposure checks. Each line is name, host, parent
-    # listeners, and filter names for one rule.
-    while IFS=$'\t' read -r name host parents filters; do
+    local bootstrap
+    bootstrap=$(yq -r '.BOOTSTRAP_PRIVATE_APPS // "false"' "$config_file" 2>/dev/null || true)
+    if [ -z "$bootstrap" ] || [ "$bootstrap" = "null" ]; then
+        bootstrap=$(yq -r '.BOOTSTRAP_PRIVATE_APPS // "false"' "$map_file" 2>/dev/null || echo false)
+    fi
+
+    # Per-route listener/middleware checks, keyed by the route host label.
+    while IFS=$'\t' read -r name host eps tls mws; do
         [ -n "$host" ] || continue
-        if printf '%s\n' "$private_hosts" | grep -qxF "$host"; then
-            if grep -q 'websecure-proxy' <<<"$parents"; then
+        route_host=${host%."$domain"}
+        if [ "$tls" != "edge-tls" ]; then
+            _err "ERROR: route $name ($host) does not use edge-tls"
+            ok=0
+        fi
+        local exposure bootstrap_route
+        exposure=$(h="$route_host" yq -r '.EDGE_ROUTES[env(h)].exposure // ""' "$map_file")
+        bootstrap_route=$(h="$route_host" yq -r '.EDGE_ROUTES[env(h)].bootstrapPrivate // false' "$map_file")
+        if [ -z "$exposure" ]; then
+            _err "ERROR: route $name host $host is not in EDGE_ROUTES"
+            ok=0
+            continue
+        fi
+        if [ "$exposure" = "private" ]; then
+            if grep -q 'websecure-proxy' <<<"$eps"; then
                 _err "ERROR: private route $name ($host) is attached to websecure-proxy"
                 ok=0
             fi
-            if ! grep -q 'private-access' <<<"$filters"; then
-                _err "ERROR: private route $name ($host) is missing the private-access middleware"
+            if ! grep -q 'private-access' <<<"$mws"; then
+                _err "ERROR: private route $name ($host) is missing private-access"
                 ok=0
             fi
-        elif [ -n "$public_hosts" ] && printf '%s\n' "$public_hosts" | grep -qxF "$host"; then
-            if ! grep -q 'websecure-proxy' <<<"$parents"; then
-                _err "ERROR: public route $name ($host) is missing websecure-proxy"
-                ok=0
+        elif [ "$exposure" = "public" ]; then
+            if ! grep -q 'websecure-proxy' <<<"$eps"; then
+                if [ "$bootstrap" != "true" ] || [ "$bootstrap_route" != "true" ]; then
+                    _err "ERROR: public route $name ($host) is missing websecure-proxy"
+                    ok=0
+                fi
             fi
-        elif [ -n "$public_hosts$private_hosts" ]; then
-            _err "ERROR: route $name host $host is not in PUBLIC_HOSTS or PRIVATE_HOSTS"
+        else
+            _err "ERROR: route $name has invalid exposure '$exposure'"
             ok=0
         fi
-    done < <(yq -o=json -N 'select(.kind == "HTTPRoute")' <<<"$rendered" |
-        jq -r '.metadata.name as $n | (.spec.hostnames // [])[] as $h |
-            .spec.rules[]? as $r |
-            [$n, $h,
-             ([.spec.parentRefs[]?.sectionName // empty] | join(",")),
-             ([$r.filters[]?.extensionRef.name // empty] | unique | join(","))] | @tsv')
+    done < <(yq -o=json -N 'select(.kind == "IngressRoute")' <<<"$rendered" |
+        jq -r '.metadata.name as $n |
+            ([.metadata.namespace] | join("")) as $ns |
+            ([.spec.entryPoints[]?] | join(",")) as $eps |
+            (.spec.tls.secretName // "") as $tls |
+            .spec.routes[]? as $r |
+            [$n, ($r.match | capture("Host\\(`(?<h>[^`]+)`\\)").h), $eps, $tls,
+             ([$r.middlewares[]?.name] | unique | join(","))] | @tsv' 2>/dev/null)
 
-    if ! yq -N 'select(.kind == "Middleware" and .metadata.namespace == "base" and .metadata.name == "private-access") | .metadata.name' \
-        <<<"$rendered" | grep -qx private-access; then
-        _err "ERROR: base/private-access middleware is missing"
+    # Every route must be in edge and every middleware must exist there.
+    local bad_ns bad_mw
+    bad_ns=$(yq -N 'select(.kind == "IngressRoute" and .metadata.namespace != "edge") | .metadata.name' <<<"$rendered")
+    if [ -n "$bad_ns" ]; then
+        _err "ERROR: IngressRoute outside edge:"
+        awk 'NF {print "  " $0}' <<<"$bad_ns" >&2
+        ok=0
+    fi
+    bad_mw=$(yq -o=json -N 'select(.kind == "IngressRoute")' <<<"$rendered" |
+        jq -r '.spec.routes[]?.middlewares[]?.name' 2>/dev/null | sort -u)
+    while IFS= read -r mw; do
+        [ -n "$mw" ] || continue
+        if ! mw="$mw" yq -N 'select(.kind == "Middleware" and .metadata.namespace == "edge" and .metadata.name == env(mw)) | .metadata.name' <<<"$rendered" | grep -qx "$mw"; then
+            _err "ERROR: route middleware edge/$mw is missing"
+            ok=0
+        fi
+    done <<<"$bad_mw"
+    if ! yq -N 'select(.kind == "Middleware" and .metadata.namespace == "edge" and .metadata.name == "private-access") | .metadata.name' <<<"$rendered" | grep -qx private-access; then
+        _err "ERROR: edge/private-access middleware is missing"
+        ok=0
+    fi
+
+    # ExternalName aliases are generated from the same map; every referenced
+    # upstream must have an alias with the expected name/type/port.
+    local ns name port alias got_type got_ext got_ports
+    while IFS=$'\t' read -r ns name port; do
+        [ -n "$name" ] || continue
+        alias="${ns}-${name}"
+        got_type=$(n="$alias" yq -N 'select(.kind == "Service" and .metadata.namespace == "edge" and .metadata.name == env(n)) | .spec.type' <<<"$rendered")
+        got_ext=$(n="$alias" yq -N 'select(.kind == "Service" and .metadata.namespace == "edge" and .metadata.name == env(n)) | .spec.externalName' <<<"$rendered")
+        got_ports=$(n="$alias" yq -N 'select(.kind == "Service" and .metadata.namespace == "edge" and .metadata.name == env(n)) | .spec.ports[]?.port' <<<"$rendered" | sort -n | paste -sd, -)
+        if [ "$got_type" != "ExternalName" ] || [ "$got_ext" != "$name.$ns.svc.cluster.local" ] || ! grep -qx "$port" <<<"${got_ports//,/ }"; then
+            _err "ERROR: edge alias $alias is invalid (type=$got_type externalName=$got_ext ports=$got_ports; expected $name.$ns.svc.cluster.local:$port)"
+            ok=0
+        fi
+    done < <(yq -o=json '.EDGE_ROUTES' "$map_file" |
+        jq -r 'to_entries[] | .value as $r |
+            ([$r.service?] + [($r.rules // [])[]?.service?])[] |
+            select(. != null) | [.namespace, .name, (.port|tostring)] | @tsv' | sort -u)
+
+    # Every IngressRoute service reference must resolve to an edge alias (or
+    # the Traefik-internal api@internal service).
+    local svc_name svc_port
+    while IFS=$'\t' read -r svc_name svc_port; do
+        [ -n "$svc_name" ] || continue
+        [ "$svc_name" = "api@internal" ] && continue
+        if ! n="$svc_name" yq -N 'select(.kind == "Service" and .metadata.namespace == "edge" and .metadata.name == env(n)) | .metadata.name' <<<"$rendered" | grep -qx "$svc_name"; then
+            _err "ERROR: IngressRoute service edge/$svc_name is missing"
+            ok=0
+        fi
+    done < <(yq -o=json -N 'select(.kind == "IngressRoute")' <<<"$rendered" |
+        jq -r '.spec.routes[]?.services[]? | [.name, (.port // "" | tostring)] | @tsv' 2>/dev/null | sort -u)
+
+    # D4TA keeps ingress.host for PUBLIC_URL; the edge route still owns the
+    # host. Fail if the chart input drifts from EDGE_ROUTES.data.
+    local d4ta_host
+    d4ta_host=$(yq -r '.d4ta.ingress.host // ""' "$config_file")
+    if [ -n "$d4ta_host" ] && [ "$d4ta_host" != "data.$domain" ]; then
+        _err "ERROR: d4ta.ingress.host '$d4ta_host' does not match EDGE_ROUTES.data (data.$domain)"
         ok=0
     fi
 
@@ -671,9 +798,9 @@ check_pod_security() {
     # Edge rate limits are part of the hardening baseline.
     local mw
     for mw in auth-ratelimit ntfy-ratelimit admin-ratelimit; do
-        if ! yq -N -o=json 'select(.kind == "Middleware" and .metadata.namespace == "base")' \
+        if ! yq -N -o=json 'select(.kind == "Middleware" and .metadata.namespace == "edge")' \
             <<<"$rendered" | jq -r 'select(.metadata.name != null) | .metadata.name' | grep -qx "$mw"; then
-            _err "ERROR: base/$mw middleware is missing"
+            _err "ERROR: edge/$mw middleware is missing"
             ok=0
         fi
     done
@@ -730,6 +857,30 @@ render_app_template_crs() {
     rm -rf "$tmp"
 }
 
+# render_edge_helmcharts <rendered> — render the self-managed Traefik HelmChart
+# CRs so the namespaced RBAC, provider args and DaemonSet are checked as the
+# cluster will actually install them.
+render_edge_helmcharts() {
+    local rendered="$1"
+    local tmp name chart repo version ns values
+    tmp="$(umask 077; mktemp -d)"
+    while IFS=$'\t' read -r name chart repo version ns; do
+        [ -n "$name" ] || continue
+        values="$tmp/$name-values.yaml"
+        yq -r "select(.kind == \"HelmChart\" and .metadata.name == \"$name\") | .spec.valuesContent" \
+            <<<"$rendered" >"$values"
+        if ! helm template "$name" "$chart" --repo "$repo" --version "$version" \
+            -n "$ns" -f "$values" --skip-tests; then
+            rm -rf "$tmp"
+            return 1
+        fi
+    done < <(yq -r '
+        select(.kind == "HelmChart" and (.metadata.name == "traefik" or .metadata.name == "traefik-crds")) |
+        [.metadata.name, .spec.chart, .spec.repo, .spec.version, .spec.targetNamespace] | @tsv' \
+        <<<"$rendered")
+    rm -rf "$tmp"
+}
+
 check_helm() {
     local target_dir="$1"
     local config_file="$INFRA_ROOT/config/$TARGET/values.yaml"
@@ -765,17 +916,23 @@ check_helm() {
         all_out+="$out"$'\n'
     done
 
-    local nested
+    local nested edge_rendered
     if nested=$(render_app_template_crs "$all_out"); then
         all_out+="$nested"$'\n'
     else
         _err "ERROR: rendering app-template HelmChart CRs failed"
         ok=0
     fi
+    if edge_rendered=$(render_edge_helmcharts "$all_out"); then
+        all_out+="$edge_rendered"$'\n'
+    else
+        _err "ERROR: rendering self-managed Traefik HelmChart CRs failed"
+        ok=0
+    fi
 
     check_rendered_paths "$all_out" "$config_file" || ok=0
     check_san_routes "$all_out" "$config_file" || ok=0
-    check_gateway_certrefs "$all_out" || ok=0
+    check_edge_rbac "$all_out" || ok=0
     check_pod_security "$all_out" || ok=0
     [ "$ok" = 1 ]
 }
@@ -798,6 +955,7 @@ check_chart_repos() {
         "https://prometheus-community.github.io/helm-charts"
         "https://bjw-s-labs.github.io/helm-charts"
         "https://kubernetes-sigs.github.io/headlamp"
+        "https://traefik.github.io/charts"
         "oci://ghcr.io/immich-app/immich-charts/immich"
         "oci://ghcr.io/seerr-team/seerr/seerr-chart"
         "https://helm.openwebui.com"

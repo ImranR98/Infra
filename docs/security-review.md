@@ -18,7 +18,6 @@ new evidence appears.
 | AR-3 | The home WAN IP is not in either CrowdSec allowlist | Owner decision. A `/.env`-style probe from home can self-ban the public edge (28-day default). The 2026-12-12 review removed the bans it triggered. | Repeated self-bans, or the WAN IP becomes static enough to allowlist safely. |
 | AR-4 | vps0 Authelia `users_database.yml` has password-like comments; `db.sqlite3` is mode `0644` | Owner decision. The file lives under `/root`; the comments do not match current hashes; the DB is covered by the host/root boundary. | vps0 state moves outside `/root` or the DB is exposed to another UID/container. |
 | AR-5 | Authelia password policy is disabled on both edges | Owner decision. Admin accounts use 2FA; login is rate-limited/regulated; users are trusted. | A non-admin account gets access to sensitive apps, or a weak-password incident occurs. |
-| AR-6 | Traefik (srv0) ClusterRole has cluster-wide `secrets` read | Upstream limitation: the Traefik chart's **Gateway provider requires a ClusterRole** and does not support `rbac.namespaced`. A custom scoped RBAC was tested and failed. A second test served TLS from a mounted Secret via the file provider and removed `certificateRefs`; the Gateway provider still started cluster-wide and per-namespace (`base`, `apps`) Secret informers, so the RBAC could not be removed. The certificate mount works; the provider does not. | Traefik upstream adds per-namespace Gateway secrets, or the Gateway provider is replaced with IngressRoute/Ingress + the file-provider certificate. |
 | AR-7 | Alloy instance roles and the Alloy operator still have some secret/configmap reach | The `Alloy` CR now carries discovery-only rules without `secrets`; the live instance ClusterRoles were patched. The operator is scoped to `base` with `createClusterRoles: false`, but its `alloy-objects` Role and the Alloy chart defaults may re-add rules on reconcile/upgrade. | An Alloy/operator upgrade, a new collector, or a changed `Alloy` CR. Verify the generated roles after each change. |
 | AR-8 | NFS `no_root_squash` on `/exports/apps`; exports use `*` | Intentional. `nfs-apps` sets `mountPermissions: "0777"` (CSI node root chmod) and root init/entrypoint chowns exist (linkwarden/nextcloud/authelia postgres, plik, syncthing, d4ta-flow, and several app entrypoints). Narrowing the export client to `LAN_CIDR` during this review broke new mounts with `mount.nfs: Operation not permitted`; `*` was restored. | A tested NFS migration removes root chowns/`mountPermissions`, or the NFS client model changes. Do not flip `root_squash` without the canary documented in `docs/platform.md#storage`. |
 | AR-9 | Home Assistant mounts the host `/run/dbus/system_bus_socket` (Bluetooth) | Intentional: HA uses BlueZ and direct HCI sockets; HA is LAN/VPN-only behind `private-access` and its own auth. Only `trusted_proxies` was narrowed in this review. | A filtered D-Bus proxy/private BlueZ sidecar is introduced, or HA becomes remotely reachable. |
@@ -28,6 +27,17 @@ new evidence appears.
 | AR-13 | vps0 `dockerproxy-traefik` still permits `containers/{id}/json` | Required by the Traefik Docker provider. The socket was split: Dozzle has logs/stats only and logtfy has its own inspect/log proxy; neither shares Traefik's proxy. | A Traefik plugin/provider change removes inspect, or Dozzle/logtfy no longer need their proxies. |
 | AR-14 | Public apps without Authelia (`immich`, `nextcloud`, `jellyfin`, `navidrome`, `linkwarden`, `seerr`, `plik`, `ntfy`, `open-webui`, `fmd`, `opodsync`) use their own auth | Intentional so native clients and OIDC flows work. Registration is disabled/gated where applicable (`opodsync /register.php` is now behind Authelia; `plik` is forced auth; `ntfy` denies anonymous). | An app enables open signup, loses its own auth, or gets a public admin/default account. |
 | AR-15 | `vps0` SSH permits root key-only login; `ubuntu` has no NOPASSWD grant now | Key-only root is the deploy path; password auth and X11 are off, allow-agent-forwarding is on, TCP forwarding is off, fail2ban is active. | The key set changes or an alternate auth method is enabled. |
+| AR-16 | Traefik can read Secrets in `edge` | The CRD and Ingress providers always start Secret informers for watched namespaces. Traefik now watches only `edge`; the only Secrets there should be `edge-tls` and cert-manager temporary certificate material. `validate.sh` rejects rendered application Secrets in `edge`; app/base/kube-system Secrets are out of scope of the namespaced Role. | Any application Secret or non-cert workload is added to `edge`, the Role is widened, or a provider namespace is changed. |
+
+## Resolved after the 2026-12-12 review
+
+- **AR-6 — Traefik cluster-wide Secret read:** resolved. The k3s Traefik addon is
+  disabled; `srv0-base` owns pinned `traefik-crds`/`traefik` HelmChart CRs in
+  `edge`. Traefik has one namespaced Role/RoleBinding, no ClusterRole, and its
+  CRD/Ingress providers watch only `edge` with ExternalName backends. The only
+  Secrets it can read are the edge certificate material (AR-16).
+  Re-review trigger: a Traefik ClusterRole is added, a provider namespace is
+  widened, or Gateway API is re-enabled on srv0.
 
 ## Reviewed and verified (not findings)
 
@@ -53,17 +63,12 @@ new findings without new evidence:
 
 ## Operational findings from this review (context, not open security work)
 
-- **Traefik Gateway provider namespace scope:** setting
-  `providers.kubernetesGateway.namespaces: [base]` broke every cross-namespace
-  backend with `namespace apps is not within watched namespaces` (Jellyfin 500
-  was the visible symptom). The provider must watch both `base` (Gateway/HTTPRoutes)
-  and `apps` (Services/ReferenceGrants).
-- **Traefik RBAC scoping attempts:** custom scoped RBAC failed because the Gateway
-  provider needs cluster-wide secret list/watch. A second attempt served TLS from a
-  mounted `edge-tls` Secret via the file provider and used a `TLSOption` instead of
-  `certificateRefs`; Gateway validation passed, but the provider still started
-  cluster-wide and per-namespace (`base`, `apps`) Secret informers. File-provider TLS
-  does not remove the RBAC while the Gateway provider is enabled. See AR-6.
+- **Traefik routing/RBAC (historical):** the old Gateway provider required
+  base/apps watches, and the earlier custom-RBAC test failed because the Ingress/CRD
+  providers were left unscoped. The final design disables Gateway, self-manages
+  Traefik in `edge`, watches only `edge`, and uses ExternalName aliases. The old
+  addon and its CRD release are disabled; `traefik-crds` owns the CRDs with
+  `deleteOnUninstall: false`.
 - **NFS mount test:** narrowing the export client to `LAN_CIDR` made new CSI mounts
   fail with `mount.nfs: Operation not permitted`; the wildcard was restored. A manual
   NFSv4.2 mount from the CSI node succeeded once the server was ready. `showmount`
@@ -71,8 +76,9 @@ new findings without new evidence:
 - **Syncthing readiness:** the GUI binds pod loopback with TLS; a kubelet probe with
   `host: 127.0.0.1` runs on the node and cannot reach it. The readiness probe now
   checks the pod's sync listener on 22000.
-- **Jellyfin 500:** caused by the `[base]` Gateway namespace scope, not Jellyfin;
-  after `[base, apps]` the root redirects to `/web/` (200) and `/web/` is 200.
+- **Jellyfin 500 (historical):** the Gateway namespace-scope failure was fixed
+  before the edge migration; the current Jellyfin route is generated from
+  `EDGE_ROUTES.tv` and `/web/` is the smoke check.
 - **Syncthing hostNetwork:** removed so its source is the pod network and it is not
   implicitly trusted by the NFS node-IP export. It keeps LAN sync with hostPorts
   22000/21027 and a LAN-only NetworkPolicy.
@@ -83,9 +89,9 @@ new findings without new evidence:
 - NFS `root_squash` migration canary (AR-8).
 - k3s audit policy / secrets encryption / stricter PSA (AR-10).
 - Re-check generated Alloy instance/operator roles after upgrades (AR-7).
-- If removing Traefik’s cluster-wide secret read is required, replace the Gateway
-  provider with IngressRoute/Ingress and keep the file-provider certificate; this is
-  a larger route migration, not a chart-values tweak (AR-6).
+- Keep the self-managed Traefik edge: no ClusterRole, providers scoped to `edge`,
+  `traefik-crds` retained on uninstall, and no application Secret in `edge`.
+  Re-check the rendered Role/provider args after Traefik chart upgrades (AR-16).
 - Rotate the `state_backups`/`config` path or `.stignore` if the Syncthing trust
   model changes (AR-1).
 
@@ -99,7 +105,11 @@ curl --noproxy '*' -sk -o /dev/null -w '%{http_code} %{redirect_url}\n' \
   -H 'X-Forwarded-Host: auth.cloud.imranr.dev' https://docker.cloud.imranr.dev/
 
 # RBAC checks
-kubectl auth can-i --list --as=system:serviceaccount:kube-system:traefik
+kubectl auth can-i --list --as=system:serviceaccount:edge:traefik
+kubectl auth can-i get secrets -n base --as=system:serviceaccount:edge:traefik
+kubectl auth can-i get secrets -n apps --as=system:serviceaccount:edge:traefik
+kubectl auth can-i get secrets -n kube-system --as=system:serviceaccount:edge:traefik
+kubectl auth can-i get secrets -n edge --as=system:serviceaccount:edge:traefik
 kubectl auth can-i --list --as=system:serviceaccount:base:loki
 kubectl auth can-i --list --as=system:serviceaccount:base:k8s-monitoring-alloy-logs
 

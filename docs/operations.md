@@ -47,6 +47,14 @@ Apply `base` before `apps`; delete in reverse order. Both releases build their c
 dependencies into the gitignored `charts/` directory; `validate.sh` does this, and
 `--dependency-update` covers direct Helm runs.
 
+Traefik is self-managed by `srv0-base`; the k3s addon is disabled in
+`scripts/k3s-server-config-common.yaml`. On an existing node, apply that config
+and restart K3s before the first deploy that installs the new `traefik-crds`/
+`traefik` HelmChart CRs. Disabling the addon uninstalls the old Traefik CRD chart;
+back up Traefik CRs first. The new CRD chart uses `takeOwnership` and keeps the
+CRDs (`deleteOnUninstall: false`). The edge is unavailable between the addon
+removal and the new Traefik install.
+
 ### Compose targets
 
 Run from the repo root, on the target, with sudo:
@@ -231,10 +239,10 @@ password or notification).
 - **NFS changes**: static PVs are immutable. Changing a `share` requires stopping the
   consuming app, deleting/recreating the PV/PVC, and re-deploying; data lives on the
   host paths. Test subdirectory mounts from the CSI node pod before switching.
-- **Certificates**: `edge-tls` is re-issued on the next
-  `srv0-base` deploy after `PUBLIC_HOSTS`/`PRIVATE_HOSTS` changes. The CrowdSec
-  cert-roll CronJob handles its own leaf/CA rotation; its Role is intentionally
-  limited to the five cert Secrets and four CrowdSec workloads.
+- **Certificates**: `edge-tls` is re-issued on the next `srv0-base` deploy after
+  `EDGE_ROUTES` changes. The CrowdSec cert-roll CronJob handles its own leaf/CA
+  rotation; its Role is intentionally limited to the five cert Secrets and four
+  CrowdSec workloads.
 - **Alerting**: edit `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml`
   (rules) or `grafana-policies.yaml` (notification policy), deploy `srv0-base`,
   then run the Grafana checks above. The contact point and ntfy token live in the

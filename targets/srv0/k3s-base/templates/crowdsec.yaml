@@ -84,7 +84,7 @@ spec:
       containerSecurityContext:
         allowPrivilegeEscalation: false
       acquisition:
-        - namespace: kube-system
+        - namespace: edge
           podName: traefik-*
           program: traefik
           poll_without_inotify: true

@@ -32,7 +32,7 @@ Internet
   → public-exposure WireGuard (vps0 10.99.0.1 ↔ srv0 10.99.0.2)
   → srv0 Traefik websecure-proxy :8443
       · terminates edge-tls
-      · geoblock + CrowdSec + Authelia, then HTTPRoute
+      · geoblock + CrowdSec + Authelia, then the edge IngressRoute
   → app Service
 ```
 

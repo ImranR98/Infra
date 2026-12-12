@@ -3,7 +3,7 @@
 #
 # POLICY MODEL (per namespace):
 #   deny-all-ingress      — block all ingress by default
-#   allow-traefik-ingress — HTTP from kube-system/traefik
+#   allow-traefik-ingress — HTTP from edge/traefik
 #
 # Egress: `apps` has the baseline in app-egress.yaml (DNS, internet,
 # same-namespace, apiserver/ntfy, plus exceptions). `base` currently has no
@@ -38,7 +38,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: kube-system
+              kubernetes.io/metadata.name: edge
           podSelector:
             matchLabels:
               app.kubernetes.io/name: traefik
@@ -71,7 +71,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: kube-system
+              kubernetes.io/metadata.name: edge
           podSelector:
             matchLabels:
               app.kubernetes.io/name: traefik
@@ -149,11 +149,56 @@ spec:
   policyTypes:
     - Ingress
 ---
+---
+# PSA labels. enforce stays `privileged` — legitimate holdouts remain:
+# nfs-server (kernel NFS), syncthing hostNetwork, mosquitto hostPorts,
+# opencanary hostPorts, falco (modern-eBPF sensor: spc_t + host reads).
+# `audit: restricted` records every remaining violation; `apps` also uses
+# `warn: restricted` so new workloads surface missing runAsNonRoot/caps/
+# seccomp fields at admission time without blocking them. `base` keeps
+# `warn: privileged` because infra charts legitimately need privileged pods.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: base
+  labels:
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: privileged
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: apps
+  labels:
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: edge
+  labels:
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all-ingress
+  namespace: edge
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-traefik-ingress
-  namespace: kube-system
+  namespace: edge
 spec:
   podSelector:
     matchLabels:
@@ -208,7 +253,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-acme-solver
-  namespace: kube-system
+  namespace: edge
 spec:
   podSelector:
     matchLabels:
@@ -217,33 +262,12 @@ spec:
     - Ingress
   ingress:
     - from:
-        - namespaceSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: edge
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
       ports:
         - protocol: TCP
           port: 8089
----
----
-# PSA labels. enforce stays `privileged` — legitimate holdouts remain:
-# nfs-server (kernel NFS), syncthing hostNetwork, mosquitto hostPorts,
-# opencanary hostPorts, falco (modern-eBPF sensor: spc_t + host reads).
-# `audit: restricted` records every remaining violation; `apps` also uses
-# `warn: restricted` so new workloads surface missing runAsNonRoot/caps/
-# seccomp fields at admission time without blocking them. `base` keeps
-# `warn: privileged` because infra charts legitimately need privileged pods.
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: base
-  labels:
-    pod-security.kubernetes.io/audit: restricted
-    pod-security.kubernetes.io/warn: privileged
-    pod-security.kubernetes.io/enforce: privileged
----
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: apps
-  labels:
-    pod-security.kubernetes.io/audit: restricted
-    pod-security.kubernetes.io/warn: restricted
-    pod-security.kubernetes.io/enforce: privileged

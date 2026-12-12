@@ -28,7 +28,7 @@ defined by the Compose labels under `CLOUD_SERVICES_DOMAIN` / `BASE_SERVICES_DOM
 
 ## srv0 — private origin and public tunnel target
 
-`srv0` runs the K3s Traefik DaemonSet with three listeners:
+`srv0` runs a self-managed Traefik in the `edge` namespace with three listeners:
 
 | Listener | Port | Use |
 |---|---|---|
@@ -36,22 +36,43 @@ defined by the Compose labels under `CLOUD_SERVICES_DOMAIN` / `BASE_SERVICES_DOM
 | `websecure` | 443 | LAN and VPN clients |
 | `websecure-proxy` | 8443 | public-exposure tunnel only |
 
-Gateway API is the routing layer: one `Gateway/srv0` in `base`, with `HTTPRoute`s in
-the `base` namespace. There is one shared certificate:
+The K3s Traefik addon is disabled. `srv0-base` owns pinned `traefik` and
+`traefik-crds` HelmChart CRs, installs them into `edge`, and keeps the Traefik
+CRDs on uninstall. Traefik has one namespaced Role/RoleBinding. The CRD and
+Ingress providers watch only `edge`, with `disableClusterScopeResources` and
+`allowExternalNameServices`; there is no ClusterRole and no base/apps Secret
+access. The HTTP-01 solver Ingress is in `edge`, so cert-manager still works.
 
-- `edge-tls` — every hostname in `PUBLIC_HOSTS` + `PRIVATE_HOSTS`; attached to both
-  `websecure` and `websecure-proxy`
+The routing inventory is one map in `targets/srv0/k3s-base/values.yaml`:
 
-Exact SANs, no wildcards and no per-app certificates. The certificate no longer
-distinguishes public from private. Private whole-app routes are attached only to
-`websecure` and carry the `private-access` middleware (`ipAllowList` for `LAN_CIDR` +
-the VPN subnet); public routes attach both listeners. `validate.sh` checks route/SAN
-drift, the public/private host lists, listener attachment, the private middleware, and
-Gateway certificate references.
+```yaml
+EDGE_ROUTES:
+  tv:
+    exposure: public
+    service: {name: jellyfin, namespace: apps, port: 8096}
+    middlewares: [crowdsec-bouncer, jellyfin-ratelimit]
+```
 
-`PUBLIC_HOSTS`/`PRIVATE_HOSTS` are still the intent source: the certificate is their
-union, while `PRIVATE_HOSTS` tells validation which routes must stay off the public
-listener and carry `private-access`.
+The generator produces:
+
+- the `edge-tls` SANs from the map keys;
+- one `IngressRoute` per host in `edge`;
+- one `ExternalName` Service per upstream (`<namespace>-<name>`) in `edge`, which
+  keeps the real workload Services in `base`/`apps`.
+
+`edge-tls` is one exact-SAN certificate, attached through each IngressRoute to both
+secure listeners. There are no wildcards and no per-app certificates. Private
+whole-app routes (`exposure: private`) are attached only to `websecure` and carry
+the `private-access` middleware (`ipAllowList` for `LAN_CIDR` + the VPN subnet).
+Public routes attach both listeners. `validate.sh` checks the map against the
+rendered certificate/routes/aliases, listener attachment, the private middleware,
+the namespaced Role, and the provider scope.
+
+`EDGE_ROUTES` is the only hostname inventory. There is no separate
+`PUBLIC_HOSTS`/`PRIVATE_HOSTS` list and no Gateway/HTTPRoute object. `api@internal`
+is special-cased for the Traefik dashboard; Plik gets the `web` listener. The D4TA
+route comes from `EDGE_ROUTES.data`; `d4ta.ingress.enabled` stays false, and
+`d4ta.ingress.host` remains only for the suite's `PUBLIC_URL`.
 
 ## Authentication and access control
 
@@ -63,7 +84,7 @@ listener and carry `private-access`.
   in `config/vps0/authelia/access_control.yml`, rendered by
   `scripts/render-vps0-authelia.sh`.
 - Some routes deliberately have **no** Authelia forward-auth filter; they rely on
-  their own auth. `PRIVATE_HOSTS` and the route values decide which ones stay
+  their own auth. `EDGE_ROUTES.exposure` and the route rules decide which ones stay
   LAN/VPN-only.
 - Apps that use OIDC can use Authelia as the provider instead of forward-auth. The
   app-specific username mapping lives with the app's notes.
@@ -82,14 +103,16 @@ listener and carry `private-access`.
 
 ## Adding a public app
 
-1. Deploy the workload with a Service and an `HTTPRoute` in `base`.
-2. Add the host label to `PUBLIC_HOSTS` in `config/srv0/values.yaml`.
+1. Deploy the workload with a Service in `apps` (or `base`).
+2. Add one entry to `EDGE_ROUTES` in `targets/srv0/k3s-base/values.yaml`:
+   `exposure: public`, the `service` name/namespace/port, and the middlewares.
+   Add path-specific `rules` only when the app needs them.
 3. If the app lives on `vps0`, add its Traefik labels under the right domain.
 4. Choose auth: Authelia forward-auth, app-native auth, or private-only.
 5. Run `bash scripts/validate.sh srv0` (and `vps0` if touched).
-6. Re-issue `edge-tls` via the next `srv0-base` deploy; verify the certificate
-   covers the new SAN.
+6. Deploy `srv0-base`; the next `edge-tls` issuance covers the new SAN.
 
-For private-only names, add to `PRIVATE_HOSTS` instead, keep the route off
-`websecure-proxy`, and add `private-access` as the first route filter. The current
-private names are the values in `PRIVATE_HOSTS`, not a list in this page.
+For private-only names, set `exposure: private`; the generator attaches the route
+only to `websecure` and adds `private-access`. For a private path on a public host,
+set `private: true` on that rule. The current private names are the map entries
+with `exposure: private`, not a list in this page.

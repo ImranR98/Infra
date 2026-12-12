@@ -173,49 +173,6 @@ persistence:
       - path: {{ .mount }}
 {{- end }}
 {{- end }}
-{{- if .host }}
-route:
-  main:
-    kind: HTTPRoute
-    namespaceOverride: base
-    parentRefs:
-      - name: srv0
-        sectionName: websecure
-      {{- if .exposeProxy }}
-      - name: srv0
-        sectionName: websecure-proxy
-      {{- end }}
-    hostnames:
-      - {{ .host }}
-    rules:
-      - matches:
-          - path:
-              type: PathPrefix
-              value: /
-        filters:
-          - type: ExtensionRef
-            extensionRef:
-              group: traefik.io
-              kind: Middleware
-              name: geoblock
-          - type: ExtensionRef
-            extensionRef:
-              group: traefik.io
-              kind: Middleware
-              name: crowdsec-bouncer
-          {{- if .authelia }}
-          - type: ExtensionRef
-            extensionRef:
-              group: traefik.io
-              kind: Middleware
-              name: forwardauth-authelia
-          {{- end }}
-        backendRefs:
-          - identifier: main
-            port: http
-    referenceGrant:
-      enabled: false
-{{- end }}
 {{- with .ingress }}
 networkpolicies:
   main:
@@ -275,7 +232,6 @@ spec:
         "port" 8080
         "host" (printf "opodsync.%s" .Values.SERVICES_DOMAIN)
         "authelia" false
-        "exposeProxy" (ne .Values.BOOTSTRAP_PRIVATE_APPS "true")
         "envFrom" (list (dict "configMapRef" (dict "name" "egress-proxy-broad-env")))
         "capabilities" (list)
         "runAsUser" .Values.MY_UID

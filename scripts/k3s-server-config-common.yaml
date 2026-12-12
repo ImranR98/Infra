@@ -5,6 +5,9 @@
 # a minute, so the renew deadline is 2x the worst. Dead-leader detection is
 # slower, which costs nothing on a small cluster. The cloud-controller-manager
 # needs its own key: the controller-manager args do not reach it.
+# Traefik is self-managed by srv0-base in the edge namespace.
+# Do not let k3s install the bundled Traefik/CRD addon.
+disable: [traefik]
 selinux: true
 write-kubeconfig-mode: "0600"
 flannel-backend: wireguard-native

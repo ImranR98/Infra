@@ -4,11 +4,6 @@
 # Host UID/GID used by app workloads and hostPath ownership.
 MY_UID: 1000
 
-# First-boot switch: "true" keeps the remaining user-facing apps (Immich,
-# Jellyfin, Linkwarden, Navidrome, Opodsync) on the LAN/VPN listener only
-# until Authelia is Ready. Home Assistant is always LAN/VPN-only now.
-BOOTSTRAP_PRIVATE_APPS: "false"
-
 # ====== Deployment paths / LAN ======
 # Required in config/srv0/values.yaml.
 HOME_DIR: ""
@@ -50,6 +45,10 @@ NEXTCLOUD_USER_OIDC_SHA256: "6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424
 # them; machine-specific paths, claims and the ingress host live in the
 # gitignored config file.
 d4ta:
+  # The D4TA route is generated from EDGE_ROUTES.data in k3s-base. The chart
+  # ingress stays off; d4ta.ingress.host is still consumed for PUBLIC_URL.
+  ingress:
+    enabled: false
   images:
     home:
       repository: ghcr.io/imranr98/d4ta-home

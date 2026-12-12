@@ -149,43 +149,6 @@ persistence:
     globalMounts:
       - path: /data
 {{- end }}
-route:
-  main:
-    kind: HTTPRoute
-    namespaceOverride: base
-    parentRefs:
-      - name: srv0
-        sectionName: websecure
-      - name: srv0
-        sectionName: websecure-proxy
-    hostnames:
-      - {{ .host }}
-    rules:
-      - matches:
-          - path:
-              type: PathPrefix
-              value: /
-        filters:
-          - type: ExtensionRef
-            extensionRef:
-              group: traefik.io
-              kind: Middleware
-              name: geoblock
-          - type: ExtensionRef
-            extensionRef:
-              group: traefik.io
-              kind: Middleware
-              name: crowdsec-bouncer
-          - type: ExtensionRef
-            extensionRef:
-              group: traefik.io
-              kind: Middleware
-              name: forwardauth-authelia
-        backendRefs:
-          - identifier: main
-            port: http
-    referenceGrant:
-      enabled: false
 networkpolicies:
   main:
     controller: main

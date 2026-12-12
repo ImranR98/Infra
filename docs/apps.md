@@ -77,6 +77,10 @@ checkout. The internal modules talk over the Service; the public hostname carrie
 the dashboard and module routes. Do not split a suite like this into per-module
 hosts or deployment names.
 
+The edge route is `EDGE_ROUTES.data` in `targets/srv0/k3s-base/values.yaml`.
+Keep `d4ta.ingress.enabled: false`; `d4ta.ingress.host` is still consumed for the
+suite's `PUBLIC_URL`, and validation checks it matches `data.<SERVICES_DOMAIN>`.
+
 ### D4TA proxy support
 
 D4TA's chart takes opt-in proxy values. Modules that only fetch known metadata use

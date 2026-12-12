@@ -1,136 +1,77 @@
-{{- $lanCidr := required "LAN_CIDR must be set in config/srv0/values.yaml" .Values.LAN_CIDR -}}
-# Geoblock — allowlist-mode plugin that restricts access by country of origin.
-# Uses a self-hosted MaxMind GeoLite2 service instead of a third-party API.
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: geoblock
-  namespace: base
-spec:
-  plugin:
-    geoblock:
-      silentStartUp: false
-      allowLocalRequests: true
-      logLocalRequests: false
-      logAllowedRequests: true
-      logApiRequests: true
-      api: "https://get.geojs.io/v1/ip/country/{ip}"
-      apiTimeoutMs: 2000
-      cacheSize: 1000
-      forceMonthlyUpdate: true
-      allowUnknownCountries: false
-      unknownCountryApiResponse: "nil"
-{{ .Values.GEOBLOCK_CONFIG_SUBSET | indent 6 }}
----
-# CrowdSec bouncer — checks IPs against CrowdSec's ban list in streaming mode.
-# Requires CrowdSec LAPI to be running (crowdsec.yaml).
-# Bouncer key inline — Traefik Middleware CRDs don't support secretKeyRef.
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: crowdsec-bouncer
-  namespace: base
-spec:
-  plugin:
-    crowdsec-bouncer-traefik-plugin:
-      enabled: true
-      logLevel: INFO
-      crowdsecMode: stream
-      crowdsecLapiScheme: https
-      crowdsecLapiHost: crowdsec-service.base.svc.cluster.local:8080
-      # Deliberate: the LAPI serves a chart-generated self-signed cert and the
-      # connection is in-cluster. Do not "fix" without a CA rollout plan.
-      crowdsecLapiTLSInsecureVerify: "true"
-      crowdsecLapiKey: {{ .Values.CROWDSEC_BOUNCER_KEY }}
-      crowdsecappsecenabled: true
-      crowdsecAppsecScheme: http
-      crowdsecAppsecHost: crowdsec-appsec-service.base.svc.cluster.local:7422
-      crowdsecAppsecPath: "/"
-      forwardedheaderstrustedips: "127.0.0.1/32"
----
-# Forward auth middleware for Authelia — used by all public HTTPRoutes.
-# Sends unauthenticated requests to Authelia's /api/authz/forward-auth endpoint.
-# The response headers (Remote-User, Remote-Groups, etc.) are forwarded to backend services.
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: forwardauth-authelia
-  namespace: base
-spec:
-  forwardAuth:
-    trustForwardHeader: true
-    address: 'http://authelia.base.svc.cluster.local/api/authz/forward-auth'
-    authResponseHeaders:
-      - 'Remote-User'
-      - 'Remote-Groups'
-      - 'Remote-Email'
-      - 'Remote-Name'
----
-# Static custom-card assets under /local/community: mark responses
-# uncacheable. HA's service worker caches /local files via its catch-all
-# StaleWhileRevalidate route (any 200 response, e.g. login-page HTML from
-# the pre-exemption era), which can poison card loading on some clients.
-# no-store keeps browser/WebView caches from re-caching bad responses.
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: local-no-store
-  namespace: base
-spec:
-  headers:
-    customResponseHeaders:
-      Cache-Control: "no-store"
----
-# Whole-app private routes. These hosts are only attached to websecure, but
-# apply this middleware as the independent network gate as well: if a private
-# route is ever accidentally attached to websecure-proxy, public clients still
-# receive 403 instead of reaching the app.
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: private-access
-  namespace: base
-spec:
-  ipAllowList:
-    sourceRange:
-      - {{ $lanCidr | quote }}
-      - "10.100.0.0/24" # remote-access AmneziaWG clients
+# Self-managed Traefik. K3s ships Traefik as an addon; that addon is disabled in
+# scripts/k3s-server-config-common.yaml so the edge controller has one owner:
+# this chart, in the `edge` namespace. The CRDs are installed separately and
+# kept on uninstall (deleteOnUninstall: false).
 ---
 apiVersion: helm.cattle.io/v1
-kind: HelmChartConfig
+kind: HelmChart
+metadata:
+  name: traefik-crds
+  namespace: base
+spec:
+  chart: traefik-crds
+  repo: https://traefik.github.io/charts
+  version: "1.18.0"
+  targetNamespace: edge
+  createNamespace: false
+  failurePolicy: abort
+  takeOwnership: true
+  forceConflicts: true
+  valuesContent: |-
+    traefik: true
+    gatewayAPI: false
+    gatewayAPIExperimental: false
+    knative: false
+    hub: false
+    deleteOnUninstall: false
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
 metadata:
   name: traefik
-  namespace: kube-system
+  namespace: base
 spec:
+  chart: traefik
+  repo: https://traefik.github.io/charts
+  version: "42.2.0"
+  targetNamespace: edge
+  createNamespace: false
+  failurePolicy: abort
   valuesContent: |-
     image:
+      repository: "rancher/mirrored-library-traefik"
       tag: "3.7.16"
+    # Traefik is namespaced to `edge`: one Role/RoleBinding, no ClusterRole.
+    # The CRD and Ingress providers only watch `edge`; ExternalName backends
+    # connect to the real Services without reading base/apps Secrets.
+    rbac:
+      namespaced: true
     providers:
-      kubernetesGateway:
+      kubernetesCRD:
         enabled: true
-        # Only the srv0 Gateway lives in base; keep the Gateway provider's
-        # secret informer scoped to the namespace the edge certificate is in.
-        # Gateway and its HTTPRoutes live in base; cross-namespace backend
-        # Services and ReferenceGrants live in apps. The provider must watch
-        # both or every apps backend fails with "namespace apps is not within
-        # watched namespaces".
         namespaces:
-          - base
-          - apps
-        # No Service follows (see service.enabled below).
-        statusAddress:
-          service:
-            enabled: false
+          - edge
+        allowExternalNameServices: true
       kubernetesIngress:
+        enabled: true
+        namespaces:
+          - edge
         publishedService:
           enabled: false
-    # The chart's default Gateway is a placeholder listener on :8000; the real
-    # edge is the srv0 Gateway in templates/gateway.yaml.
+      kubernetesGateway:
+        enabled: false
     gateway:
       enabled: false
     # The edge runs only on the externally exposed node (srv0).
     nodeSelector:
       infra.local/external-exposed: "true"
+    priorityClassName: "system-cluster-critical"
+    tolerations:
+      - key: "CriticalAddonsOnly"
+        operator: "Exists"
+      - key: "node-role.kubernetes.io/control-plane"
+        operator: "Exists"
+        effect: "NoSchedule"
     # Pod-network DaemonSet with hostPorts and NO Service: no ServiceLB, no
     # NodePorts, no kube-proxy LB VIPs. The CNI hostPort DNAT is the only way
     # in, and it preserves real client sources (only pod/loopback hairpin
@@ -144,6 +85,14 @@ spec:
         maxSurge: 0
     service:
       enabled: false
+    deployment:
+      kind: DaemonSet
+      podAnnotations:
+        prometheus.io/port: "8082"
+        prometheus.io/scrape: "true"
+      additionalVolumes:
+        - name: plugins
+          emptyDir: {}
     additionalArguments:
       - "--api.dashboard=true"
       - "--global.sendAnonymousUsage=false"
@@ -166,11 +115,6 @@ spec:
     additionalVolumeMounts:
       - name: plugins
         mountPath: /plugins-storage
-    deployment:
-      kind: DaemonSet
-      additionalVolumes:
-        - name: plugins
-          emptyDir: {}
     {{- include "infra.resources" (dict "tier" "large") | nindent 4 }}
     ports:
       web:
@@ -191,49 +135,3 @@ spec:
         expose:
           default: true
         exposedPort: 8443
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: traefik-ingress
-  namespace: base
-spec:
-  parentRefs:
-    # Public and LAN/VPN. The public listener is gated by geoblock + CrowdSec +
-    # Authelia (admin-only two-factor via the wildcard access-control rule).
-    - name: srv0
-      sectionName: websecure
-    - name: srv0
-      sectionName: websecure-proxy
-  hostnames:
-    - traefik.{{ .Values.SERVICES_DOMAIN }}
-  rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: geoblock
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: crowdsec-bouncer
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: forwardauth-authelia
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: admin-ratelimit
-      backendRefs:
-        - group: traefik.io
-          kind: TraefikService
-          name: api@internal

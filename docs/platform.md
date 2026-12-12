@@ -34,8 +34,11 @@ specifically so additional nodes can be added. Before adding one, check:
 
 | Release | Namespace | Contents |
 |---|---|---|
-| `srv0-base` | `base` | namespaces, storage, security, Traefik/Gateway, cert-manager, monitoring, NFS, Renovate, VPN |
+| `srv0-base` | `base` | namespaces, storage, security, self-managed Traefik edge, cert-manager, monitoring, NFS, Renovate, VPN |
 | `srv0-apps` | `apps` | app workloads |
+
+`srv0-base` also creates and owns the `edge` namespace resources (self-managed
+Traefik, IngressRoutes, Middlewares, `edge-tls`, ExternalName aliases).
 
 Apply `base` first, then `apps`; delete in reverse order. Both use
 `targets/srv0/k3s-*/values.yaml` plus `config/srv0/values.yaml` and depend on the local
@@ -90,11 +93,20 @@ same fields through their chart values.
 
 ## Edge and routing
 
-- Traefik runs as a DaemonSet with hostPorts and no Service; the Gateway API is the
-  routing layer. See [Public edge](public-edge.md).
-- cert-manager issues the shared `edge-tls` certificate from `edge-certs.yaml`.
-- The `srv0` Gateway has `web`, `websecure`, and `websecure-proxy` listeners; all
-  `HTTPRoute`s live in `base` so they can reference the shared Middlewares.
+- The k3s Traefik addon is disabled (`disable: [traefik]`). `srv0-base` installs
+  the pinned `traefik-crds`/`traefik` HelmChart CRs into `edge`, so the controller
+  has one owner and Renovate tracks chart upgrades.
+- Traefik runs in `edge` as a DaemonSet with hostPorts and no Service. It has one
+  namespaced `Role`/`RoleBinding`; no `ClusterRole`. The CRD and Ingress providers
+  watch only `edge`, with `disableClusterScopeResources` and
+  `allowExternalNameServices`.
+- The routing layer is Traefik `IngressRoute` plus one shared
+  `EDGE_ROUTES` map in `k3s-base/values.yaml`. The map generates the `edge-tls`
+  SANs, routes, and `edge` ExternalName aliases for the real `base`/`apps`
+  Services. Gateway API is not used on srv0. See [Public edge](public-edge.md).
+- cert-manager issues the shared `edge-tls` certificate from `edge-certs.yaml`;
+  the HTTP-01 solver Ingress is in `edge`, served by the namespaced Ingress
+  provider.
 
 ## Hardware
 

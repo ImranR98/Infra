@@ -58,11 +58,22 @@ Targets, request paths, and design goals: `docs/architecture.md`.
 - **D4TA is one suite, one host** — `data.<SERVICES_DOMAIN>` carries the dashboard and
   modules. Don't reintroduce per-app hosts/deployment names. Chart `0.1.5+` owns
   proxy env/labels; FL0W and its browser are broad, the other modules are strict.
-  See `docs/apps.md#d4ta-multi-module-suite` and
+  The edge route comes from `EDGE_ROUTES.data`, so keep `d4ta.ingress.enabled`
+  false; `d4ta.ingress.host` remains only for the suite's `PUBLIC_URL`. See
+  `docs/apps.md#d4ta-multi-module-suite` and
   `docs/apps.md#d4ta-proxy-support`.
-- **TLS** — one `edge-tls` certificate covers `PUBLIC_HOSTS` + `PRIVATE_HOSTS` on
-  both secure listeners. Private whole-app routes are websecure-only and must carry
-  `private-access`. No per-app certs or wildcards. See `docs/public-edge.md`.
+- **Edge routing** — one `EDGE_ROUTES` map in
+  `targets/srv0/k3s-base/values.yaml` is the only srv0 hostname inventory. It
+  generates the `edge-tls` SANs, all `IngressRoute`s, and the `edge`-namespace
+  ExternalName aliases. Traefik is self-managed by `srv0-base` in `edge` (the k3s
+  Traefik addon is disabled) and has one namespaced Role only: no ClusterRole and
+  no base/apps Secret access. Routes are Traefik `IngressRoute`s; do not
+  reintroduce Gateway/HTTPRoute or per-app route files. Private whole-app routes
+  are websecure-only and must carry `private-access`. No per-app certs or
+  wildcards. See `docs/public-edge.md`.
+- **Traefik lifecycle** — `traefik`/`traefik-crds` are pinned HelmChart CRs in
+  `srv0-base`, installed into `edge`. `scripts/k3s-server-config-common.yaml`
+  disables the k3s addon. Do not re-enable it or add a Traefik ClusterRole.
 - **App egress** — `apps` allows DNS, public internet, same-namespace, apiserver and
   `base/ntfy`; do not restore broad `10.42/10.43` egress. Destination ingress policies
   are the app-to-app boundary. The proxy has a strict `:3128` allowlist and a

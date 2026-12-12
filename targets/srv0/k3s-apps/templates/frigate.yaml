@@ -311,48 +311,6 @@ spec:
           persistentVolumeClaim:
             claimName: frigate-media-pvc
 ---
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: frigate-ingress
-  namespace: base
-spec:
-  parentRefs:
-    - name: srv0
-      sectionName: websecure
-    - name: srv0
-      sectionName: websecure-proxy
-  hostnames:
-    - frigate.{{ .Values.SERVICES_DOMAIN }}
-  rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: geoblock
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: crowdsec-bouncer
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: forwardauth-authelia
-      backendRefs:
-        # Frigate 0.17 serves 8971 (http-auth) over HTTPS with its own cert, which
-        # Traefik's plain-HTTP backend forwarding can't handle. Use the plain 5000
-        # listener instead - external access is still gated by Authelia here.
-        - name: frigate
-          namespace: apps
-          port: 5000
----
 # In-cluster consumers: Home Assistant's Frigate integration polls the API on
 # 5000 and may proxy camera streams itself via go2rtc on 8554 (the browser's
 # default live view goes through Traefik instead, covered by the baseline).

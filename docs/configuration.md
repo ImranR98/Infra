@@ -63,7 +63,7 @@ Compose always needs this file. Passing any `--env-file` disables Compose's auto
 - every template has a filled counterpart with no placeholders;
 - key completeness for `values.yaml` and `compose.env`;
 - Helm lint/render, `<no value>` rejection, chart repo allowlist;
-- Gateway certificate refs, route/SAN drift, rendered PV paths;
+- edge route/SAN/ExternalName/RBAC drift, self-managed Traefik provider scope, rendered PV paths;
 - image pinning and the resource-tier rule;
 - on the target machine: machine-fact `.env`, runtime state tree, and cluster access.
 
