@@ -40,10 +40,10 @@ Targets, request paths, and design goals: `docs/architecture.md`.
 - **Storage**: `nfs-apps` is the default RWX class, `local-apps` is the RWO local
   twin, and the static `hostpath` PV/PVCs pin the Main tree. Don't add other dynamic
   PVs or raw hostPath app data. Keep the NFS exports narrow (LAN + pod CIDR; never
-  `*`). `/exports/apps` keeps `no_root_squash` and the `nfs-apps`
-  `mountPermissions: "0777"` until the existing PVs are rebuilt: the CSI chmod and
-  the immutable `spec.csi.volumeAttributes` make an export-only root-squash switch
-  break mounts. Don't narrow the client further without a tested canary. See
+  `*`). `/exports/apps` keeps `no_root_squash` until the app UID/entrypoint pass
+  is complete; the PVs are already rebuilt without `mountPermissions`, so the
+  remaining blockers are root app entrypoints and `fsGroup` recursion, not the
+  CSI chmod. Don't narrow the client further without a tested canary. See
   `docs/platform.md#nfs-exports-and-ownership` and `docs/security-review.md` (AR-8).
 - **Hardware**: use `infra.local/amd-igpu`, `infra.local/vaapi`, or
   `infra.local/conbee`; workloads are fixed to the current AMD/VAAPI/ConBee board.

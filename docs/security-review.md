@@ -101,8 +101,11 @@ new findings without new evidence:
   `scripts/xdg-dbus-proxy-ha.service`; HA still mounts the host bus until the
   host service is installed and the chart is switched.
 - NFS `root_squash` migration canary (AR-8). Exports are narrowed (LAN + pod
-  CIDR) and the avoidable root chowns are gone; existing PVs' immutable
-  `mountPermissions` force a PV rebuild before root squash can be enabled.
+  CIDR), the avoidable root chowns are gone, and the NFS PVs were rebuilt
+  without `mountPermissions`. Root squash is still off: Immich PostgreSQL and
+  D4TA still run root entrypoints that chown their data, and `fsGroup` recursion
+  needs the remaining pod policies/pre-created dirs. Finish that app UID pass,
+  then flip `/exports/apps` with a canary.
 - Re-check generated Alloy instance/operator roles after upgrades (AR-7).
 - Keep the self-managed Traefik edge: no ClusterRole, providers scoped to `edge`,
   upstream CRDs applied via `scripts/apply-traefik-crds.sh`, and no application
