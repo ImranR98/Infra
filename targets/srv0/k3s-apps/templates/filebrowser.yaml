@@ -11,6 +11,8 @@ server:
           # The state snapshot tree is Syncthing's source, not a user browsing
           # target; indexing it on startup is pure overhead.
           - folderPath: "Infra/state_backups"
+          # Keep the Infra secrets tree out of the file browser.
+          - folderPath: "Infra/config"
 http:
   port: 80
   # Single boolean in v2 (was trustedHeaders in v1); honors X-Forwarded-*.

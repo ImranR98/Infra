@@ -30,6 +30,7 @@ rules:
     verbs: ["get", "patch", "update"]
   - apiGroups: [""]
     resources: ["secrets"]
+    resourceNames: ["immich-seed-admin"]
     verbs: ["create"]
   - apiGroups: ["apps"]
     resources: ["deployments"]

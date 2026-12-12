@@ -103,9 +103,15 @@ metadata:
   namespace: kube-system
 spec:
   valuesContent: |-
+    image:
+      tag: "3.7.16"
     providers:
       kubernetesGateway:
         enabled: true
+        # Only the srv0 Gateway lives in base; keep the Gateway provider's
+        # secret informer scoped to the namespace the edge certificate is in.
+        namespaces:
+          - base
         # No Service follows (see service.enabled below).
         statusAddress:
           service:

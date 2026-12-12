@@ -308,6 +308,12 @@ spec:
             policy: bypass
           - domain: auth.{{ .Values.SERVICES_DOMAIN }}
             policy: bypass
+          # Registration is the only open-write surface; require SSO for it.
+          # The matching exact-path HTTPRoute opts /register.php into forward auth.
+          - domain: opodsync.{{ .Values.SERVICES_DOMAIN }}
+            resources:
+            - '^/register\.php$'
+            policy: two_factor
           - domain: opodsync.{{ .Values.SERVICES_DOMAIN }}
             policy: bypass
           # Grafana's unauthenticated health endpoint is probed by the external

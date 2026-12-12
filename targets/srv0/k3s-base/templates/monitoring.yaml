@@ -36,6 +36,32 @@ spec:
             - operator: Exists
         alloy:
           {{- include "infra.resources" (dict "tier" "2xlarge") | nindent 10 }}
+          rbac:
+            create: true
+            rules:
+              - apiGroups: ["", "discovery.k8s.io", "networking.k8s.io"]
+                resources: ["endpoints", "endpointslices", "ingresses", "pods", "services"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: [""]
+                resources: ["pods", "pods/log", "namespaces"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: ["monitoring.grafana.com"]
+                resources: ["podlogs"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: ["monitoring.coreos.com"]
+                resources: ["prometheusrules", "alertmanagerconfigs", "podmonitors", "servicemonitors", "probes", "scrapeconfigs"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: [""]
+                resources: ["events"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: ["apps", "extensions"]
+                resources: ["replicasets"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: [""]
+                resources: ["nodes", "nodes/pods", "nodes/metrics"]
+                verbs: ["get", "list", "watch"]
+              - nonResourceURLs: ["/metrics"]
+                verbs: ["get"]
       alloy-logs:
         enabled: true
         presets: [clustered]
@@ -53,7 +79,38 @@ spec:
             seLinuxOptions:
               type: spc_t
           {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
+          rbac:
+            create: true
+            rules:
+              - apiGroups: ["", "discovery.k8s.io", "networking.k8s.io"]
+                resources: ["endpoints", "endpointslices", "ingresses", "pods", "services"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: [""]
+                resources: ["pods", "pods/log", "namespaces"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: ["monitoring.grafana.com"]
+                resources: ["podlogs"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: ["monitoring.coreos.com"]
+                resources: ["prometheusrules", "alertmanagerconfigs", "podmonitors", "servicemonitors", "probes", "scrapeconfigs"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: [""]
+                resources: ["events"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: ["apps", "extensions"]
+                resources: ["replicasets"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: [""]
+                resources: ["nodes", "nodes/pods", "nodes/metrics"]
+                verbs: ["get", "list", "watch"]
+              - nonResourceURLs: ["/metrics"]
+                verbs: ["get"]
     alloy-operator:
+      # Operator only manages the two Alloy CRs in base; avoid cluster-wide
+      # create/delete on secrets and RBAC objects.
+      namespaces: [base]
+      rbac:
+        createClusterRoles: false
       {{- include "infra.resources" (dict "tier" "medium") | nindent 6 }}
     clusterMetrics:
       enabled: true
@@ -488,7 +545,15 @@ spec:
   version: 22.0.1
   valuesContent: |-
     deploymentMode: SingleBinary
+    # Loki only needs configmap/secret access for the optional rules sidecar.
+    # No Loki rules are used here, so disable that sidecar and all API access.
+    rbac:
+      namespaced: true
+    serviceAccount:
+      automountServiceAccountToken: false
     sidecar:
+      rules:
+        enabled: false
       resources:
         {{- $sidecarResources := include "infra.resources" (dict "tier" "small") | fromYaml }}
         {{- toYaml $sidecarResources.resources | nindent 8 }}

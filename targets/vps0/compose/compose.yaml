@@ -229,6 +229,10 @@ services:
         network_mode: host
         cap_add:
             - NET_ADMIN
+        environment:
+            # Pinned traefik network address; only this container may use the
+            # home websecure-proxy SNAT path to srv0.
+            - TRAEFIK_IP=172.19.0.7
         volumes:
           - ../../../config/vps0/public-exposure/pubexp-server0.conf:/etc/wireguard/pubexp-server0.conf:ro
           - ./files/public-exposure/server-entrypoint.sh:/usr/local/bin/server-entrypoint.sh:ro
@@ -259,13 +263,17 @@ services:
         cpus: 0.25
         logging: *logging
 
-    # https://github.com/wollomatic/socket-proxy for Traefik and other read-only needs
-    dockerproxy:
+    # https://github.com/wollomatic/socket-proxy for Traefik and other read-only needs.
+    # Two sockets, so a Dozzle/logtfy compromise cannot inspect container env:
+    # - dockerproxy-traefik: Traefik's Docker provider (needs containers/{id}/json)
+    # - dockerproxy-ui: Dozzle (logs/stats only; no json/export)
+    # - dockerproxy-logtfy: logtfy (metadata + logs; separate from Dozzle)
+    dockerproxy-traefik:
         <<: *socket-proxy
-        container_name: dockerproxy
+        container_name: dockerproxy-traefik
         command:
             - "-loglevel=info"
-            - '-allowGET=(/v1\..{1,2})?/(version|info|containers/.*|events.*)'
+            - '-allowGET=(/v1\..{1,2})?/(version|info|containers/json.*|events.*|containers/[A-Za-z0-9][A-Za-z0-9_.-]*/json.*)'
             - "-allowHEAD=/_ping"
             - "-shutdowngracetime=5"
             - "-watchdoginterval=600"
@@ -275,7 +283,44 @@ services:
             - "-allowhealthcheck"
         volumes:
             - /var/run/docker.sock:/var/run/docker.sock:ro
-            - dockerproxy:/socket/
+            - dockerproxy-traefik:/socket/
+
+    dockerproxy-ui:
+        <<: *socket-proxy
+        container_name: dockerproxy-ui
+        command:
+            - "-loglevel=info"
+            # Dozzle only: logs and stats, never env or rootfs.
+            - '-allowGET=(/v1\..{1,2})?/(version|info|containers/json.*|events.*|containers/[A-Za-z0-9][A-Za-z0-9_.-]*/(logs|stats).*)'
+            - "-allowHEAD=/_ping"
+            - "-shutdowngracetime=5"
+            - "-watchdoginterval=600"
+            - "-stoponwatchdog"
+            - "-proxysocketendpoint=/socket/docker.sock"
+            - "-proxysocketendpointfilemode=0600"
+            - "-allowhealthcheck"
+        volumes:
+            - /var/run/docker.sock:/var/run/docker.sock:ro
+            - dockerproxy-ui:/socket/
+
+    dockerproxy-logtfy:
+        <<: *socket-proxy
+        container_name: dockerproxy-logtfy
+        command:
+            - "-loglevel=info"
+            # logtfy maps container metadata (names/labels) and tails logs;
+            # keep its env-inspect capability away from Dozzle and Traefik.
+            - '-allowGET=(/v1\..{1,2})?/(version|info|containers/json.*|events.*|containers/[A-Za-z0-9][A-Za-z0-9_.-]*/(json|logs).*)'
+            - "-allowHEAD=/_ping"
+            - "-shutdowngracetime=5"
+            - "-watchdoginterval=600"
+            - "-stoponwatchdog"
+            - "-proxysocketendpoint=/socket/docker.sock"
+            - "-proxysocketendpointfilemode=0600"
+            - "-allowhealthcheck"
+        volumes:
+            - /var/run/docker.sock:/var/run/docker.sock:ro
+            - dockerproxy-logtfy:/socket/
 
     # Authelia - 2FA Authentication
     authelia:
@@ -336,7 +381,7 @@ services:
         image: traefik:v3.8.2@sha256:72627d0bb6cf903d5bf83bc5c7ed623172b1d1abc3dd750cc00fb8f6890fe531
         container_name: traefik
         depends_on:
-            dockerproxy:
+            dockerproxy-traefik:
                 condition: service_started
             crowdsec:
                 condition: service_started
@@ -358,11 +403,9 @@ services:
             - "--entryPoints.websecure.address=:443"
             - "--entryPoints.rtmp=true"
             - "--entryPoints.rtmp.address=:1935"
-            # Cloudflare proxy support: if a hostname is proxied, restore the real
-            # client IP from X-Forwarded-For so CrowdSec/logs see the client, not the
-            # CF edge. No vps0 host is proxied today (all DNS-only).
-            - "--entryPoints.web.forwardedHeaders.trustedIPs=173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32"
-            - "--entryPoints.websecure.forwardedHeaders.trustedIPs=173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32"
+            # No vps0 host is Cloudflare-proxied (all DNS-only), so do not trust
+            # X-Forwarded-For from Cloudflare ranges. If a host is ever proxied,
+            # add the ranges AND firewall the origin to Cloudflare only.
             - "--certificatesresolvers.le.acme.email=$DOMAIN_OWNER_EMAIL"
             - "--certificatesresolvers.le.acme.storage=/acme/acme.json"
             # TLS-ALPN-01 avoids intercepting /.well-known/acme-challenge/ on :80,
@@ -381,7 +424,7 @@ services:
         volumes:
             - ${COMPOSE_STATE_DIR}/traefik/acme:/acme
             - ${COMPOSE_STATE_DIR}/traefik/logs:/var/log/traefik/
-            - dockerproxy:/socket/:ro
+            - dockerproxy-traefik:/socket/:ro
         configs:
           - source: traefik_dynamic
             target: /etc/traefik/dynamic-configuration.yaml
@@ -404,7 +447,10 @@ services:
         mem_limit: 384M
         cpus: 2.0
         networks:
-            - traefik
+            traefik:
+                # Pinned so the public-exposure host SNAT/FORWARD rules can
+                # allow only this container to reach srv0's websecure-proxy.
+                ipv4_address: 172.19.0.7
         logging: *logging
 
     # Traefik logrotate - caps the host-mounted access log (CrowdSec's acquisition source)
@@ -902,10 +948,10 @@ services:
         mem_limit: 256M
         cpus: 0.5
         depends_on:
-            - dockerproxy
+            - dockerproxy-logtfy
         volumes:
             - /var/log/journal:/var/log/journal:ro
-            - dockerproxy:/socket/:ro
+            - dockerproxy-logtfy:/socket/:ro
         configs:
           - source: logtfy_config
             target: /logtfy/config.json
@@ -1004,7 +1050,7 @@ services:
         logging: *logging
 
     # Dozzle - Docker container health/log viewer (headlamp equivalent for the
-    # compose stack). Read-only: talks to the existing dockerproxy socket proxy
+    # compose stack). Read-only: talks to the dockerproxy-ui socket proxy
     # (GET rules only), so no write access to the docker socket is exposed.
     dozzle:
         image: amir20/dozzle:v11.6.2@sha256:eb26b30adc2284e7b1a0ba2aeda78b1665c5271942c4b00c9d68e5a313ea4ac9
@@ -1013,13 +1059,13 @@ services:
         mem_limit: 128M
         cpus: 0.25
         depends_on:
-            - dockerproxy
+            - dockerproxy-ui
         environment:
             - DOCKER_HOST=unix:///socket/docker.sock
             - DOZZLE_LEVEL=info
             - DOZZLE_ENABLE_ACTIONS=false
         volumes:
-            - dockerproxy:/socket/:ro
+            - dockerproxy-ui:/socket/:ro
         labels:
             - "traefik.enable=true"
             - "traefik.http.routers.dozzle.rule=Host(`docker.$CLOUD_SERVICES_DOMAIN`)"
@@ -1106,7 +1152,19 @@ networks:
                 - subnet: 172.19.0.0/24
 
 volumes:
-    dockerproxy:
+    dockerproxy-traefik:
+        driver: local
+        driver_opts:
+            type: tmpfs
+            device: tmpfs
+            o: size=1k,uid=65534,gid=0,mode=0700,noexec
+    dockerproxy-ui:
+        driver: local
+        driver_opts:
+            type: tmpfs
+            device: tmpfs
+            o: size=1k,uid=65534,gid=0,mode=0700,noexec
+    dockerproxy-logtfy:
         driver: local
         driver_opts:
             type: tmpfs

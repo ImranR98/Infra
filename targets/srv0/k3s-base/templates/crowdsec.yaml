@@ -56,6 +56,17 @@ spec:
         notifications:
             - http_default
         on_success: break
+      # Restrict chart auto-registration to the pod network; the default also
+      # trusts 192.168/16 and 172.16/12, which is unnecessary here.
+      config.yaml.local: |
+        api:
+          server:
+            auto_registration:
+              enabled: true
+              token: "${REGISTRATION_TOKEN}"
+              allowed_ranges:
+                - "127.0.0.1/32"
+                - "10.42.0.0/16"
 
     agent:
       # Node sensor: run on every Linux node.
