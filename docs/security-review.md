@@ -18,7 +18,7 @@ new evidence appears.
 | AR-3 | The home WAN IP is not in either CrowdSec allowlist | Owner decision. A `/.env`-style probe from home can self-ban the public edge (28-day default). The 2026-12-12 review removed the bans it triggered. | Repeated self-bans, or the WAN IP becomes static enough to allowlist safely. |
 | AR-4 | vps0 Authelia `users_database.yml` has password-like comments; `db.sqlite3` is mode `0644` | Owner decision. The file lives under `/root`; the comments do not match current hashes; the DB is covered by the host/root boundary. | vps0 state moves outside `/root` or the DB is exposed to another UID/container. |
 | AR-5 | Authelia password policy is disabled on both edges | Owner decision. Admin accounts use 2FA; login is rate-limited/regulated; users are trusted. | A non-admin account gets access to sensitive apps, or a weak-password incident occurs. |
-| AR-6 | Traefik (srv0) ClusterRole has cluster-wide `secrets` read | Upstream limitation: the Traefik chart's **Gateway provider requires a ClusterRole** and does not support `rbac.namespaced`. A custom scoped RBAC was tested during this review and failed (`secrets is forbidden ... at the cluster scope`); it was reverted. | Traefik upstream adds per-secret/namespaced Gateway RBAC, or the Gateway/cert is moved to a separate TLS terminator. |
+| AR-6 | Traefik (srv0) ClusterRole has cluster-wide `secrets` read | Upstream limitation: the Traefik chart's **Gateway provider requires a ClusterRole** and does not support `rbac.namespaced`. A custom scoped RBAC was tested and failed. A second test served TLS from a mounted Secret via the file provider and removed `certificateRefs`; the Gateway provider still started cluster-wide and per-namespace (`base`, `apps`) Secret informers, so the RBAC could not be removed. The certificate mount works; the provider does not. | Traefik upstream adds per-namespace Gateway secrets, or the Gateway provider is replaced with IngressRoute/Ingress + the file-provider certificate. |
 | AR-7 | Alloy instance roles and the Alloy operator still have some secret/configmap reach | The `Alloy` CR now carries discovery-only rules without `secrets`; the live instance ClusterRoles were patched. The operator is scoped to `base` with `createClusterRoles: false`, but its `alloy-objects` Role and the Alloy chart defaults may re-add rules on reconcile/upgrade. | An Alloy/operator upgrade, a new collector, or a changed `Alloy` CR. Verify the generated roles after each change. |
 | AR-8 | NFS `no_root_squash` on `/exports/apps`; exports use `*` | Intentional. `nfs-apps` sets `mountPermissions: "0777"` (CSI node root chmod) and root init/entrypoint chowns exist (linkwarden/nextcloud/authelia postgres, plik, syncthing, d4ta-flow, and several app entrypoints). Narrowing the export client to `LAN_CIDR` during this review broke new mounts with `mount.nfs: Operation not permitted`; `*` was restored. | A tested NFS migration removes root chowns/`mountPermissions`, or the NFS client model changes. Do not flip `root_squash` without the canary documented in `docs/platform.md#storage`. |
 | AR-9 | Home Assistant mounts the host `/run/dbus/system_bus_socket` (Bluetooth) | Intentional: HA uses BlueZ and direct HCI sockets; HA is LAN/VPN-only behind `private-access` and its own auth. Only `trusted_proxies` was narrowed in this review. | A filtered D-Bus proxy/private BlueZ sidecar is introduced, or HA becomes remotely reachable. |
@@ -58,8 +58,12 @@ new findings without new evidence:
   backend with `namespace apps is not within watched namespaces` (Jellyfin 500
   was the visible symptom). The provider must watch both `base` (Gateway/HTTPRoutes)
   and `apps` (Services/ReferenceGrants).
-- **Traefik RBAC scoping attempt:** custom scoped RBAC was tested and failed because
-  the Gateway provider needs cluster-wide secret list/watch; see AR-6.
+- **Traefik RBAC scoping attempts:** custom scoped RBAC failed because the Gateway
+  provider needs cluster-wide secret list/watch. A second attempt served TLS from a
+  mounted `edge-tls` Secret via the file provider and used a `TLSOption` instead of
+  `certificateRefs`; Gateway validation passed, but the provider still started
+  cluster-wide and per-namespace (`base`, `apps`) Secret informers. File-provider TLS
+  does not remove the RBAC while the Gateway provider is enabled. See AR-6.
 - **NFS mount test:** narrowing the export client to `LAN_CIDR` made new CSI mounts
   fail with `mount.nfs: Operation not permitted`; the wildcard was restored. A manual
   NFSv4.2 mount from the CSI node succeeded once the server was ready. `showmount`
@@ -79,7 +83,9 @@ new findings without new evidence:
 - NFS `root_squash` migration canary (AR-8).
 - k3s audit policy / secrets encryption / stricter PSA (AR-10).
 - Re-check generated Alloy instance/operator roles after upgrades (AR-7).
-- Re-check Traefik chart RBAC when upstream supports scoped Gateway secrets (AR-6).
+- If removing Traefik’s cluster-wide secret read is required, replace the Gateway
+  provider with IngressRoute/Ingress and keep the file-provider certificate; this is
+  a larger route migration, not a chart-values tweak (AR-6).
 - Rotate the `state_backups`/`config` path or `.stignore` if the Syncthing trust
   model changes (AR-1).
 
