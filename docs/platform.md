@@ -164,6 +164,23 @@ Do not add other dynamic PVs; don't replace host-path app data with a raw
 `hostPath` mount. The exact claims are in
 `targets/srv0/k3s-base/templates/host-volumes.yaml`.
 
+### NFS ownership and `no_root_squash`
+
+`/exports/apps` intentionally keeps `no_root_squash`, and the `nfs-apps` class keeps
+`mountPermissions: "0777"`. The CSI node applies the mount permissions as root, and
+several app init containers/entrypoints chown their volumes as root
+(`linkwarden-postgresql`, `nextcloud-postgresql`, `authelia-postgresql`, `plik`,
+`syncthing`, `d4ta-flow`, and LinuxServer/app entrypoints). Removing root squash
+without migrating those chowns breaks new mounts/PVCs.
+
+The export client is intentionally `*`; the NetworkPolicy restricts NFS ingress to
+the LAN, and hostNetwork consumers are limited to trusted infrastructure. A 2026-12-12
+attempt to narrow the export client to `LAN_CIDR` made new CSI mounts fail with
+`mount.nfs: Operation not permitted`; it was reverted. Do not retry the client
+narrowing or `root_squash` without the canary described in
+[Security review notes](security-review.md#owner-accepted-risks-do-not-re-flag-without-a-trigger)
+(AR-8).
+
 PVCs labelled `auto-backup: "true"` are copied by the backup task. Use
 `backup.infra/exclude` for rebuildable caches. Media, recordings, and other
 replaceable bulk data are deliberately not labelled.

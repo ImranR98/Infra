@@ -108,12 +108,11 @@ spec:
           # alone would only reserve 250m.
           {{- include "infra.resources" (dict "tier" "3xlarge" "cpu" "500m") | nindent 10 }}
           readinessProbe:
-            # The GUI binds loopback and has tls="true"; an HTTP/HTTPS health
-            # probe is unreliable across image TLS changes. The sync service is
-            # what matters, and the GUI listener itself is the readiness gate.
+            # The GUI binds pod loopback (127.0.0.1); a kubelet tcpSocket probe
+            # with host 127.0.0.1 runs on the node and can never reach it.
+            # Probe the pod's sync listener instead, which is what peers use.
             tcpSocket:
-              port: 8384
-              host: 127.0.0.1
+              port: 22000
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3

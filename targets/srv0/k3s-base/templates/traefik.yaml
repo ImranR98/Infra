@@ -110,8 +110,13 @@ spec:
         enabled: true
         # Only the srv0 Gateway lives in base; keep the Gateway provider's
         # secret informer scoped to the namespace the edge certificate is in.
+        # Gateway and its HTTPRoutes live in base; cross-namespace backend
+        # Services and ReferenceGrants live in apps. The provider must watch
+        # both or every apps backend fails with "namespace apps is not within
+        # watched namespaces".
         namespaces:
           - base
+          - apps
         # No Service follows (see service.enabled below).
         statusAddress:
           service:

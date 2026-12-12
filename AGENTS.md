@@ -14,6 +14,8 @@ Targets, request paths, and design goals: `docs/architecture.md`.
 - `docs/operations.md` — deploy, updates, backups, maintenance
 - `docs/configuration.md` — config, secrets, host facts
 - `docs/decisions.md` — invariants and tradeoffs
+- `docs/security-review.md` — owner-accepted risks and reviewed limitations;
+  do not re-open without the stated re-review trigger
 
 ## Hard rules
 
@@ -37,7 +39,11 @@ Targets, request paths, and design goals: `docs/architecture.md`.
   fails on regressions.
 - **Storage**: `nfs-apps` is the default RWX class, `local-apps` is the RWO local
   twin, and the static `hostpath` PV/PVCs pin the Main tree. Don't add other dynamic
-  PVs or raw hostPath app data. See `docs/platform.md#storage`.
+  PVs or raw hostPath app data. Keep `/exports/apps` `no_root_squash` and the
+  `nfs-apps` `mountPermissions: "0777"`: root CSI chmod and root app init/entrypoint
+  chowns depend on them. Don't narrow the NFS export client without a tested canary.
+  See `docs/platform.md#nfs-ownership-and-no_root_squash` and
+  `docs/security-review.md` (AR-8).
 - **Hardware**: use `infra.local/amd-igpu`, `infra.local/vaapi`, or
   `infra.local/conbee`; workloads are fixed to the current AMD/VAAPI/ConBee board.
   The device list is static in the base chart; no generic Intel/dGPU resources are

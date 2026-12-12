@@ -16,6 +16,7 @@ Target roles and request paths: [Architecture](architecture.md#targets).
 7. [Configuration](configuration.md) — config tree, secrets, host facts
 8. [Operations](operations.md) — first boot, deploy, updates, backups, maintenance
 9. [Decisions](decisions.md) — invariants and tradeoffs
+10. [Security review notes](security-review.md) — accepted risks, reviewed limitations, test evidence
 
 ## Quick answers
 
@@ -30,6 +31,7 @@ Target roles and request paths: [Architecture](architecture.md#targets).
 | How does public traffic reach srv0? | [Architecture](architecture.md#request-paths) |
 | How do I add a public hostname? | [Public edge](public-edge.md#adding-a-public-app) |
 | How do I add a K3s node? | [Platform: multi-node](platform.md#multi-node) |
+| What security risks are accepted? | [Security review notes](security-review.md) |
 
 Docs describe the infrastructure, not a snapshot of every app running on it; the
 templates, scripts, and config templates are authoritative if they disagree.
