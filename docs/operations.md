@@ -55,6 +55,54 @@ back up Traefik CRs first. The new CRD chart uses `takeOwnership` and keeps the
 CRDs (`deleteOnUninstall: false`). The edge is unavailable between the addon
 removal and the new Traefik install.
 
+Existing-node cutover (maintenance window):
+
+```bash
+# Back up the old routes/releases; keep the old edge-tls Secret until stable.
+kubectl get ingressroute,middleware,tlsoption,tlsstore,traefikservice -A -o yaml \
+  > /tmp/traefik-crs-before-edge.yaml
+helm get values -n kube-system traefik > /tmp/traefik-values-before-edge.yaml
+kubectl get secret -n base edge-tls -o yaml > /tmp/edge-tls-before-edge.yaml
+
+# Disable the k3s addon and restart. Check the config first: if a disable: key
+# already exists, merge `traefik` into it instead of appending a duplicate key.
+sudo grep -n '^disable' /etc/rancher/k3s/config.yaml || true
+sudo sh -c 'grep -q "^disable:" /etc/rancher/k3s/config.yaml || printf "\ndisable: [traefik]\n" >> /etc/rancher/k3s/config.yaml'
+sudo systemctl restart k3s
+
+# Pre-create edge, install the CRDs before the base chart applies its CRs, and
+# keep the existing certificate for the cutover.
+kubectl create namespace edge --dry-run=client -o yaml | kubectl apply -f -
+helm template srv0-base targets/srv0/k3s-base -n base \
+  -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml \
+  --show-only templates/traefik.yaml |
+  yq 'select(.kind == "HelmChart" and .metadata.name == "traefik-crds")' |
+  kubectl apply -f -
+for i in $(seq 1 60); do
+  kubectl get crd ingressroutes.traefik.io >/dev/null 2>&1 && \
+  kubectl get crd middlewares.traefik.io >/dev/null 2>&1 && break
+  sleep 2
+done
+kubectl get secret -n base edge-tls -o json |
+  jq 'del(.metadata.resourceVersion,.metadata.uid,.metadata.creationTimestamp,
+          .metadata.managedFields,.metadata.selfLink) |
+      .metadata.namespace = "edge"' |
+  kubectl apply -f -
+
+# The base release adopts the pre-created edge/CRD objects.
+helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespace \
+  -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml \
+  --dependency-update --take-ownership --timeout 15m
+helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespace \
+  -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml \
+  --dependency-update --timeout 15m
+
+# Verify; then remove the old base Secret.
+kubectl get ds,role,rolebinding -n edge
+kubectl rollout status ds/traefik -n edge --timeout=300s
+kubectl delete secret -n base edge-tls
+```
+
 ### Compose targets
 
 Run from the repo root, on the target, with sudo:

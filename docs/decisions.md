@@ -46,7 +46,7 @@ The k3s Traefik addon is disabled. `srv0-base` owns pinned `traefik` and
 `traefik-crds` HelmChart CRs and installs them into `edge`. Traefik watches only
 `edge`, has one namespaced Role/RoleBinding, and uses ExternalName aliases to
 reach `base`/`apps` Services. The chart ClusterRole, base/apps Secret reads, and
-the Gateway API provider are gone. Do not re-enable the addon or add a
+the Gateway API provider is gone. Do not re-enable the addon or add a
 cluster-scoped Traefik Role.
 
 ## App egress is broad at L3; ingress is the boundary
