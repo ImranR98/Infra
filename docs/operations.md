@@ -100,6 +100,8 @@ helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespac
 # Verify; then remove the old base Secret.
 kubectl get ds,role,rolebinding -n edge
 kubectl rollout status ds/traefik -n edge --timeout=300s
+kubectl rollout restart ds/crowdsec-agent -n base
+kubectl rollout status ds/crowdsec-agent -n base --timeout=120s
 kubectl delete secret -n base edge-tls
 ```
 
