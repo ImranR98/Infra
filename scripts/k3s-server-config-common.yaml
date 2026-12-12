@@ -28,9 +28,13 @@ kube-cloud-controller-manager-arg:
 # The policy file is installed by k3s-server.sh / k3s-join.sh before the
 # service starts. Logs stay host-local; rotate with the apiserver defaults
 # below. Enable secrets encryption on a new cluster from first boot.
+#
+# Current K3s does not accept the audit-* flags at the top level; they are
+# kube-apiserver flags, so pass them through kube-apiserver-arg.
 secrets-encryption: true
-audit-policy-file: /etc/rancher/k3s/audit-policy.yaml
-audit-log-path: /var/lib/rancher/k3s/server/logs/audit.log
-audit-log-maxage: 7
-audit-log-maxbackup: 7
-audit-log-maxsize: 100
+kube-apiserver-arg:
+  - audit-policy-file=/etc/rancher/k3s/audit-policy.yaml
+  - audit-log-path=/var/lib/rancher/k3s/server/logs/audit.log
+  - audit-log-maxage=7
+  - audit-log-maxbackup=7
+  - audit-log-maxsize=100

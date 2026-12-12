@@ -21,7 +21,6 @@ new evidence appears.
 | AR-7 | Alloy instance roles and the Alloy operator still have some secret/configmap reach | The `Alloy` CR now carries discovery-only rules without `secrets`; the live instance ClusterRoles were patched. The operator is scoped to `base` with `createClusterRoles: false`, but its `alloy-objects` Role and the Alloy chart defaults may re-add rules on reconcile/upgrade. | An Alloy/operator upgrade, a new collector, or a changed `Alloy` CR. Verify the generated roles after each change. |
 | AR-8 | NFS `no_root_squash` on `/exports/apps`; exports use `*` | Intentional. `nfs-apps` sets `mountPermissions: "0777"` (CSI node root chmod) and root init/entrypoint chowns exist (linkwarden/nextcloud/authelia postgres, plik, syncthing, d4ta-flow, and several app entrypoints). Narrowing the export client to `LAN_CIDR` during this review broke new mounts with `mount.nfs: Operation not permitted`; `*` was restored. | A tested NFS migration removes root chowns/`mountPermissions`, or the NFS client model changes. Do not flip `root_squash` without the canary documented in `docs/platform.md#storage`. |
 | AR-9 | Home Assistant mounts the host `/run/dbus/system_bus_socket` (Bluetooth) | Intentional: HA uses BlueZ and direct HCI sockets; HA is LAN/VPN-only behind `private-access` and its own auth. Only `trusted_proxies` was narrowed in this review. | A filtered D-Bus proxy/private BlueZ sidecar is introduced, or HA becomes remotely reachable. |
-| AR-10 | k3s API audit logging, etcd secrets encryption, and strict PSA are not enabled | The host uses LUKS, SELinux, firewalld, and authenticated kubelet/etcd/API endpoints. `apps`/`base` keep `enforce: privileged` for documented holdouts (NFS, hostNetwork apps, Falco, etc.); `validate.sh` is the admission-time guard. | Compliance/forensics requirements change, or the intentional privileged holdouts are removed. |
 | AR-11 | `helm-hooks` SA can `pods/exec` any pod in `apps` | Deploy-only seed hooks need `kubectl exec` into the target app; RBAC cannot restrict `pods/exec` by pod label. `secrets create` is limited to `immich-seed-admin`; hook images are digest-pinned and hooks are short-lived. | A non-deploy workload gets this SA, or the hook scripts/images are changed. |
 | AR-12 | `filebrowser` and `d4ta-flow` have broad `Main`/`infra_state` mounts | Intentional: file manager and backup orchestrator. Filebrowser is OIDC admin-only and excludes `Infra/state_backups`/`Infra/config` from indexing; d4ta-flow is behind Authelia and is the backup tool. | Either app becomes unauthenticated, or a non-admin path can reach the mounts. |
 | AR-13 | vps0 `dockerproxy-traefik` still permits `containers/{id}/json` | Required by the Traefik Docker provider. The socket was split: Dozzle has logs/stats only and logtfy has its own inspect/log proxy; neither shares Traefik's proxy. | A Traefik plugin/provider change removes inspect, or Dozzle/logtfy no longer need their proxies. |
@@ -31,6 +30,14 @@ new evidence appears.
 
 ## Resolved after the 2026-12-12 review
 
+- **AR-10 — K3s audit/encryption and PSA:** resolved. API audit logging writes to
+  `/var/lib/rancher/k3s/server/logs/audit.log` (7 days / 7 files / 100 MiB;
+  metadata only for Secrets/ConfigMaps, request+response for exec/attach/
+  portforward). etcd secrets encryption is enabled and existing Secrets were
+  reencrypted. PSA is split: `platform` and `apps-privileged` are the named
+  privileged exceptions, while `base` and `apps` enforce `baseline`.
+  Re-review trigger: an audit-* flag is removed, encryption is disabled, or a
+  privileged workload is moved back into `base`/`apps`.
 - **AR-6 — Traefik cluster-wide Secret read:** resolved. The k3s Traefik addon is
   disabled; `srv0-base` owns the pinned `traefik` chart HelmChart CR in `edge`,
   and the upstream chart's `crds/` plus `scripts/apply-traefik-crds.sh` own the
@@ -96,10 +103,6 @@ new findings without new evidence:
 - NFS `root_squash` migration canary (AR-8). Exports are narrowed (LAN + pod
   CIDR) and the avoidable root chowns are gone; existing PVs' immutable
   `mountPermissions` force a PV rebuild before root squash can be enabled.
-- k3s audit policy / secrets encryption / stricter PSA (AR-10). The repo
-  supports all three; the live server still needs
-  `sudo bash scripts/apply-k3s-hardening.sh --reencrypt` (control-plane restart)
-  before AR-10 can be marked resolved.
 - Re-check generated Alloy instance/operator roles after upgrades (AR-7).
 - Keep the self-managed Traefik edge: no ClusterRole, providers scoped to `edge`,
   upstream CRDs applied via `scripts/apply-traefik-crds.sh`, and no application

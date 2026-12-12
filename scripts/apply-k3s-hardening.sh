@@ -58,12 +58,24 @@ add_key() {
         echo "==> Added $key"
     fi
 }
+# Older runs/versions may have written the audit-* keys at the top level.
+# Current K3s rejects those with "Unknown flag"; remove them and use the
+# kube-apiserver-arg passthrough instead.
+sed -i -E '/^audit-(policy-file|log-path|log-maxage|log-maxbackup|log-maxsize):/d' "$config"
 add_key secrets-encryption "secrets-encryption: true"
-add_key audit-policy-file "audit-policy-file: $policy"
-add_key audit-log-path "audit-log-path: $logdir/audit.log"
-add_key audit-log-maxage "audit-log-maxage: 7"
-add_key audit-log-maxbackup "audit-log-maxbackup: 7"
-add_key audit-log-maxsize "audit-log-maxsize: 100"
+if ! grep -q '^kube-apiserver-arg:' "$config"; then
+    cat >>"$config" <<EOF
+kube-apiserver-arg:
+  - audit-policy-file=$policy
+  - audit-log-path=$logdir/audit.log
+  - audit-log-maxage=7
+  - audit-log-maxbackup=7
+  - audit-log-maxsize=100
+EOF
+    echo "==> Added kube-apiserver-arg audit flags"
+else
+    echo "==> kube-apiserver-arg already present; merge the audit flags manually if missing"
+fi
 
 echo "==> Restarting K3s"
 systemctl restart k3s
@@ -81,9 +93,17 @@ kubectl get --raw /readyz >/dev/null 2>&1 || {
 }
 
 echo "==> Audit log"
-ls -l "$logdir/audit.log" || echo "WARNING: audit log not created yet (no requests logged)"
+# Generate an auditable metadata event before checking the file.
+kubectl get secrets -n kube-system >/dev/null 2>&1 || true
+sleep 2
+ls -l "$logdir/audit.log" || echo "WARNING: audit log not created yet"
 echo "==> Secrets encryption status"
-k3s secrets-encrypt status
+for _ in $(seq 1 12); do
+    if k3s secrets-encrypt status; then
+        break
+    fi
+    sleep 5
+done
 
 if [ "$reencrypt" = true ]; then
     echo "==> Reencrypting existing Secrets"
