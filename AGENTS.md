@@ -63,20 +63,21 @@ Targets, request paths, and design goals: `docs/architecture.md`.
   `docs/apps.md#d4ta-multi-module-suite` and
   `docs/apps.md#d4ta-proxy-support`.
 - **Edge routing** — one `EDGE_ROUTES` map in
-  `targets/srv0/k3s-base/values.yaml` is the only srv0 hostname inventory. It
+  `targets/srv0/k3s-edge/values.yaml` is the only srv0 hostname inventory. It
   generates the `edge-tls` SANs, all `IngressRoute`s, and the `edge`-namespace
-  ExternalName aliases. Traefik is self-managed by `srv0-base` in `edge` (the k3s
-  Traefik addon is disabled) and has one namespaced Role only: no ClusterRole and
-  no base/apps Secret access. Routes are Traefik `IngressRoute`s; do not
+  ExternalName aliases, and is deployed as its own `srv0-edge` release. The
+  Traefik HelmChart CR itself stays in `srv0-base`; the k3s Traefik addon is
+  disabled. Traefik has one namespaced Role only: no ClusterRole and no
+  base/apps Secret access. Routes are Traefik `IngressRoute`s; do not
   reintroduce Gateway/HTTPRoute or per-app route files. Private whole-app routes
   are websecure-only and must carry `private-access`. No per-app certs or
   wildcards. See `docs/public-edge.md`.
 - **Traefik lifecycle** — the `traefik` chart is a pinned HelmChart CR in
-  `srv0-base`, installed into `edge`; the Traefik CRDs are vendored under
-  `targets/srv0/k3s-base/crds/`. Helm installs `crds/` on first install but does
-  not upgrade them, so apply the vendored file with `kubectl apply --server-side`
-  when a chart bump changes it. `scripts/k3s-server-config-common.yaml` disables
-  the k3s addon. Do not re-enable it or add a Traefik ClusterRole.
+  `srv0-base`, installed into `edge`; the repo keeps no CRD copy. The upstream
+  chart's `crds/` installs them on first install, and
+  `scripts/apply-traefik-crds.sh` re-renders the same pinned version and applies
+  the CRDs server-side on upgrades. `scripts/k3s-server-config-common.yaml`
+  disables the k3s addon. Do not re-enable it or add a Traefik ClusterRole.
 - **App egress** — `apps` allows DNS, public internet, same-namespace, apiserver and
   `base/ntfy`; do not restore broad `10.42/10.43` egress. Destination ingress policies
   are the app-to-app boundary. The proxy has a strict `:3128` allowlist and a

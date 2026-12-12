@@ -2,15 +2,9 @@
 # scripts/k3s-server-config-common.yaml so the edge controller has one owner:
 # this chart, in the `edge` namespace.
 #
-# The Traefik CRDs are vendored under crds/ (Helm installs them before the
-# templates; they are not stored in the Helm release Secret). Helm does not
-# upgrade crds/ on release upgrades, so update the vendored file and run
-# `kubectl apply --server-side -f targets/srv0/k3s-base/crds/traefik-crds.yaml`
-# when the Traefik chart bump changes them.
-# Self-managed Traefik. K3s ships Traefik as an addon; that addon is disabled in
-# scripts/k3s-server-config-common.yaml so the edge controller has one owner:
-# this chart, in the `edge` namespace. The CRDs are installed separately and
-# kept on uninstall (deleteOnUninstall: false).
+# The upstream chart's own crds/ installs the CRDs on first install; Helm does
+# not upgrade crds/. Run scripts/apply-traefik-crds.sh before a chart bump: it
+# renders the same pinned version and applies only its CRDs server-side.
 ---
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
@@ -24,9 +18,9 @@ spec:
   targetNamespace: edge
   createNamespace: false
   failurePolicy: abort
-  # The chart embeds its CRDs; the base chart also vendors them for the
-  # pre-install/test path. Force server-side conflicts so the chart can
-  # reconcile overlapping CRD field ownership.
+  # The upstream chart's crds/ owns CRD creation; the repo keeps no copy.
+  # Force server-side conflicts so the chart can reconcile field ownership
+  # after scripts/apply-traefik-crds.sh updates the CRDs out of band.
   forceConflicts: true
   valuesContent: |-
     image:

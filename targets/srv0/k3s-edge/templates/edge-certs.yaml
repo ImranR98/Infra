@@ -1,9 +1,9 @@
-{{- $routes := required "EDGE_ROUTES must be set in targets/srv0/k3s-base/values.yaml" .Values.EDGE_ROUTES -}}
+{{- $routes := required "EDGE_ROUTES must be set in targets/srv0/k3s-edge/values.yaml" .Values.EDGE_ROUTES -}}
 # One shared exact-name edge certificate for every srv0 hostname, public and
 # private. Both secure listeners use it; path/route policy (including the
 # private-access middleware) is the private/public gate, not the certificate.
 # Names are exact (not a wildcard), and adding/removing a route key re-issues
-# the certificate on the next srv0-base deploy.
+# the certificate on the next srv0-edge deploy.
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: srv0-edge
+description: srv0 edge chart — TLS certificate, middlewares, IngressRoutes and ExternalName aliases in the edge namespace
+type: application
+version: 0.1.0

@@ -41,20 +41,26 @@ helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespac
 helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespace \
   -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml \
   --dependency-update --timeout 15m
+
+# On a Traefik chart bump, before srv0-edge/base:
+bash scripts/apply-traefik-crds.sh
+
+helm upgrade --install srv0-edge targets/srv0/k3s-edge -n edge \
+  -f targets/srv0/k3s-edge/values.yaml -f config/srv0/values.yaml \
+  --timeout 10m
 ```
 
-Apply `base` before `apps`; delete in reverse order. Both releases build their chart
-dependencies into the gitignored `charts/` directory; `validate.sh` does this, and
-`--dependency-update` covers direct Helm runs.
+Apply `base`, then `apps`, then `edge`; delete in reverse order. `base`/`apps`
+build their chart dependencies into the gitignored `charts/` directory;
+`validate.sh` does this, and `--dependency-update` covers direct Helm runs.
+`k3s-edge` has no dependencies but needs the `edge` namespace from `srv0-base`.
 
 Traefik is self-managed by `srv0-base`; the k3s addon is disabled in
-`scripts/k3s-server-config-common.yaml`. On an existing node, apply that config
-and restart K3s before the first deploy that installs the new `traefik` chart.
-Disabling the addon uninstalls the old Traefik CRD chart; back up Traefik CRs
-first. The CRDs are vendored under `targets/srv0/k3s-base/crds/` because Helm
-cannot store the full CRD chart in a release Secret. Helm installs `crds/` on a
-fresh install but not on upgrade, so an existing node applies the vendored file.
-The edge is unavailable between the addon removal and the new Traefik install.
+`scripts/k3s-server-config-common.yaml`. The upstream chart's `crds/` installs
+the CRDs on first install; Helm does not upgrade them, so run
+`bash scripts/apply-traefik-crds.sh` before a Traefik chart bump (it renders the
+same pinned version and applies only its CRDs server-side). The edge routing
+objects live in the separate `srv0-edge` release.
 
 Existing-node cutover (maintenance window):
 
@@ -71,11 +77,10 @@ sudo grep -n '^disable' /etc/rancher/k3s/config.yaml || true
 sudo sh -c 'grep -q "^disable:" /etc/rancher/k3s/config.yaml || printf "\ndisable: [traefik]\n" >> /etc/rancher/k3s/config.yaml'
 sudo systemctl restart k3s
 
-# Pre-create edge, apply the vendored CRDs before the base chart applies its CRs,
-# and keep the existing certificate for the cutover.
+# Pre-create edge, apply the pinned upstream CRDs before the base chart applies
+# its HelmChart CR, and keep the existing certificate for the cutover.
 kubectl create namespace edge --dry-run=client -o yaml | kubectl apply -f -
-kubectl apply --server-side --force-conflicts \
-  -f targets/srv0/k3s-base/crds/traefik-crds.yaml
+bash scripts/apply-traefik-crds.sh
 crd_wait=0
 until kubectl get crd ingressroutes.traefik.io >/dev/null 2>&1 && \
       kubectl get crd middlewares.traefik.io >/dev/null 2>&1; do
@@ -96,6 +101,9 @@ helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespac
 helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespace \
   -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml \
   --dependency-update --timeout 15m
+helm upgrade --install srv0-edge targets/srv0/k3s-edge -n edge \
+  -f targets/srv0/k3s-edge/values.yaml -f config/srv0/values.yaml \
+  --timeout 10m
 
 # Verify; then remove the old base Secret.
 kubectl get ds,role,rolebinding -n edge
@@ -289,7 +297,7 @@ password or notification).
 - **NFS changes**: static PVs are immutable. Changing a `share` requires stopping the
   consuming app, deleting/recreating the PV/PVC, and re-deploying; data lives on the
   host paths. Test subdirectory mounts from the CSI node pod before switching.
-- **Certificates**: `edge-tls` is re-issued on the next `srv0-base` deploy after
+- **Certificates**: `edge-tls` is re-issued on the next `srv0-edge` deploy after
   `EDGE_ROUTES` changes. The CrowdSec cert-roll CronJob handles its own leaf/CA
   rotation; its Role is intentionally limited to the five cert Secrets and four
   CrowdSec workloads.

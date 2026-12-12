@@ -1,0 +1,180 @@
+# values.yaml — committed defaults for the srv0 edge release. Machine-specific
+# values (SERVICES_DOMAIN, LAN_CIDR, GEOBLOCK_CONFIG_SUBSET,
+# CROWDSEC_BOUNCER_KEY) come from the gitignored config/srv0/values.yaml,
+# passed as a later -f so it wins on conflicts.
+SERVICES_DOMAIN: ""
+LAN_CIDR: ""
+GEOBLOCK_CONFIG_SUBSET: ""
+CROWDSEC_BOUNCER_KEY: ""
+
+# First-boot switch: "true" keeps the listed routes on websecure only until
+# Authelia is Ready. Per-route opt-in via bootstrapPrivate in EDGE_ROUTES.
+BOOTSTRAP_PRIVATE_APPS: "false"
+
+# The complete edge routing inventory. One entry per hostname label; the
+# edge-tls SANs, IngressRoutes, and ExternalName aliases are generated from
+# this map. service.target is {name, namespace, port}; the generated alias in
+# `edge` is named <namespace>-<name>. `rules` override the route defaults.
+# exposure: public -> websecure + websecure-proxy; private -> websecure only
+# and the private-access middleware. `private: true` marks a private rule on a
+# public host. `proxy: true` keeps a rule on websecure-proxy during bootstrap.
+EDGE_ROUTES:
+  auth:
+    exposure: public
+    service: {name: authelia, namespace: base, port: 80}
+    rules:
+      - path: /static
+        middlewares: [crowdsec-bouncer]
+      - path: /api
+        middlewares: [crowdsec-bouncer, auth-ratelimit]
+      - path: /
+        middlewares: [crowdsec-bouncer]
+  crowdsec:
+    exposure: public
+    service: {name: crowdsec-web-ui, namespace: base, port: 3000}
+    middlewares: [admin-ratelimit, crowdsec-bouncer, forwardauth-authelia, geoblock]
+  data:
+    exposure: public
+    service: {name: d4ta-home, namespace: apps, port: 8080}
+    middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
+    rules:
+      - path: /dscpln/api
+        service: {name: d4ta-dscpln, namespace: apps, port: 3300}
+        middlewares: [geoblock, crowdsec-bouncer]
+      - path: /tags
+        service: {name: d4ta-tags, namespace: apps, port: 8080}
+        middlewares: [crowdsec-bouncer, forwardauth-authelia]
+      - path: /lockdown
+        service: {name: d4ta-home, namespace: apps, port: 8080}
+        middlewares: [crowdsec-bouncer, forwardauth-authelia]
+      - path: /dscpln
+        service: {name: d4ta-dscpln, namespace: apps, port: 3300}
+        middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
+      - path: /watxt
+        service: {name: d4ta-watxt, namespace: apps, port: 8787}
+        middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
+      - path: /flow
+        service: {name: d4ta-flow, namespace: apps, port: 8085}
+        middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
+      - path: /api/notify
+        private: true
+        middlewares: []
+      - path: /
+        middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
+  files:
+    exposure: private
+    service: {name: filebrowser, namespace: apps, port: 80}
+  fmd:
+    exposure: public
+    service: {name: fmd, namespace: apps, port: 8080}
+    middlewares: [crowdsec-bouncer, geoblock]
+  fmdstats:
+    exposure: public
+    service: {name: fmd-stats, namespace: apps, port: 3000}
+    middlewares: [crowdsec-bouncer, forwardauth-authelia, geoblock]
+  frigate:
+    exposure: public
+    service: {name: frigate, namespace: apps, port: 5000}
+    middlewares: [crowdsec-bouncer, geoblock, forwardauth-authelia]
+  gpt:
+    exposure: public
+    service: {name: open-webui, namespace: apps, port: 80}
+    middlewares: [crowdsec-bouncer, geoblock]
+  grafana:
+    exposure: public
+    service: {name: grafana, namespace: base, port: 80}
+    middlewares: [admin-ratelimit, crowdsec-bouncer, forwardauth-authelia, geoblock]
+  ha:
+    exposure: private
+    service: {name: homeassistant-home-assistant, namespace: apps, port: 8080}
+    middlewares: [geoblock, crowdsec-bouncer]
+    rules:
+      - path: /local/community
+        middlewares: [geoblock, local-no-store]
+      - path: /
+        middlewares: [geoblock, crowdsec-bouncer]
+  immich:
+    exposure: public
+    service: {name: immich-server, namespace: apps, port: 2283}
+    middlewares: [crowdsec-bouncer, geoblock]
+    bootstrapPrivate: true
+  k8s:
+    exposure: private
+    service: {name: headlamp, namespace: apps, port: 80}
+    middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
+  links:
+    exposure: public
+    service: {name: linkwarden, namespace: apps, port: 3000}
+    middlewares: [crowdsec-bouncer, geoblock]
+    bootstrapPrivate: true
+  models:
+    exposure: public
+    service: {name: llama-cpp, namespace: apps, port: 8080}
+    middlewares: [crowdsec-bouncer, forwardauth-authelia, geoblock]
+  music:
+    exposure: public
+    service: {name: navidrome, namespace: apps, port: 4533}
+    middlewares: [crowdsec-bouncer, geoblock]
+    bootstrapPrivate: true
+  nextcloud:
+    exposure: public
+    service: {name: nextcloud, namespace: apps, port: 80}
+    rules:
+      - path: /heartbeat
+        middlewares: [nextcloud-hsts]
+      - path: /
+        middlewares: [nextcloud-hsts, geoblock, crowdsec-bouncer]
+  ntfy:
+    exposure: public
+    service: {name: ntfy, namespace: base, port: 3000}
+    middlewares: [crowdsec-bouncer, geoblock, ntfy-ratelimit]
+  opodsync:
+    exposure: public
+    service: {name: opodsync, namespace: apps, port: 8080}
+    middlewares: [crowdsec-bouncer, geoblock]
+    bootstrapPrivate: true
+    rules:
+      - path: /register.php
+        pathType: Exact
+        middlewares: [forwardauth-authelia]
+        proxy: true
+      - path: /
+        middlewares: [crowdsec-bouncer, geoblock]
+  prowlarr:
+    exposure: public
+    service: {name: prowlarr, namespace: apps, port: 9696}
+    middlewares: [crowdsec-bouncer, forwardauth-authelia, geoblock]
+  qbittorrent:
+    exposure: public
+    service: {name: qbittorrent, namespace: apps, port: 8080}
+    middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
+  radarr:
+    exposure: public
+    service: {name: radarr, namespace: apps, port: 7878}
+    middlewares: [crowdsec-bouncer, forwardauth-authelia, geoblock]
+  rss:
+    exposure: public
+    service: {name: freshrss, namespace: apps, port: 80}
+    middlewares: [crowdsec-bouncer, geoblock]
+  seerr:
+    exposure: public
+    service: {name: seerr, namespace: apps, port: 80}
+    middlewares: [crowdsec-bouncer, geoblock]
+  send:
+    exposure: public
+    service: {name: plik, namespace: apps, port: 8080}
+    middlewares: [crowdsec-bouncer, geoblock]
+    http: true
+  sonarr:
+    exposure: public
+    service: {name: sonarr, namespace: apps, port: 8989}
+    middlewares: [crowdsec-bouncer, forwardauth-authelia, geoblock]
+  traefik:
+    exposure: public
+    internal: api@internal
+    middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia, admin-ratelimit]
+  tv:
+    exposure: public
+    service: {name: jellyfin, namespace: apps, port: 8096}
+    middlewares: [crowdsec-bouncer, jellyfin-ratelimit]
+    bootstrapPrivate: true

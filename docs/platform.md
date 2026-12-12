@@ -34,17 +34,18 @@ specifically so additional nodes can be added. Before adding one, check:
 
 | Release | Namespace | Contents |
 |---|---|---|
-| `srv0-base` | `base` | namespaces, storage, security, self-managed Traefik edge, cert-manager, monitoring, NFS, Renovate, VPN |
+| `srv0-base` | `base` | namespaces, storage, security, self-managed Traefik HelmChart, cert-manager, monitoring, NFS, Renovate, VPN |
 | `srv0-apps` | `apps` | app workloads |
+| `srv0-edge` | `edge` | `edge-tls`, edge Middlewares/rate limits, IngressRoutes, ExternalName aliases |
 
-`srv0-base` also creates and owns the `edge` namespace resources (self-managed
-Traefik, IngressRoutes, Middlewares, `edge-tls`, ExternalName aliases).
+`srv0-base` creates the `edge` namespace and the Traefik workload; `srv0-edge`
+owns the routing layer and must not create the namespace.
 
-Apply `base` first, then `apps`; delete in reverse order. Both use
-`targets/srv0/k3s-*/values.yaml` plus `config/srv0/values.yaml` and depend on the local
-`k3s-common` library chart for shared helpers. Upstream charts are installed as
-`helm.cattle.io/HelmChart` CRs, so the Helm release completing is not the end of the
-rollout.
+Apply `base`, then `apps`, then `edge`; delete in reverse order. `base`/`apps`
+depend on the local `k3s-common` library chart; `k3s-edge` has no dependencies.
+All three use `targets/srv0/k3s-*/values.yaml` plus `config/srv0/values.yaml`.
+Upstream charts are installed as `helm.cattle.io/HelmChart` CRs, so the Helm
+release completing is not the end of the rollout.
 
 ## NetworkPolicy model
 
@@ -94,15 +95,15 @@ same fields through their chart values.
 ## Edge and routing
 
 - The k3s Traefik addon is disabled (`disable: [traefik]`). `srv0-base` installs
-  the pinned `traefik` HelmChart CR into `edge`; the Traefik CRDs are vendored
-  under `targets/srv0/k3s-base/crds/` (Helm installs them on first install; an
-  existing node applies them with `kubectl apply --server-side`).
+  the pinned `traefik` HelmChart CR into `edge`; the upstream chart's `crds/`
+  installs the CRDs on first install, and `scripts/apply-traefik-crds.sh`
+  applies the pinned chart's CRDs on upgrades. The repo keeps no CRD copy.
 - Traefik runs in `edge` as a DaemonSet with hostPorts and no Service. It has one
   namespaced `Role`/`RoleBinding`; no `ClusterRole`. The CRD and Ingress providers
   watch only `edge`, with `disableClusterScopeResources` and
   `allowExternalNameServices`.
-- The routing layer is Traefik `IngressRoute` plus one shared
-  `EDGE_ROUTES` map in `k3s-base/values.yaml`. The map generates the `edge-tls`
+- The routing layer is the `srv0-edge` release: Traefik `IngressRoute`s plus one
+  shared `EDGE_ROUTES` map in `k3s-edge/values.yaml`. The map generates the `edge-tls`
   SANs, routes, and `edge` ExternalName aliases for the real `base`/`apps`
   Services. Gateway API is not used on srv0. See [Public edge](public-edge.md).
 - cert-manager issues the shared `edge-tls` certificate from `edge-certs.yaml`;

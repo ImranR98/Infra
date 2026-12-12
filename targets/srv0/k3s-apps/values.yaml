@@ -45,7 +45,7 @@ NEXTCLOUD_USER_OIDC_SHA256: "6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424
 # them; machine-specific paths, claims and the ingress host live in the
 # gitignored config file.
 d4ta:
-  # The D4TA route is generated from EDGE_ROUTES.data in k3s-base. The chart
+  # The D4TA route is generated from EDGE_ROUTES.data in k3s-edge. The chart
   # ingress stays off; d4ta.ingress.host is still consumed for PUBLIC_URL.
   ingress:
     enabled: false

@@ -1,5 +1,5 @@
 {{- $domain := required "SERVICES_DOMAIN must be set in config/srv0/values.yaml" .Values.SERVICES_DOMAIN -}}
-{{- $routes := required "EDGE_ROUTES must be set in targets/srv0/k3s-base/values.yaml" .Values.EDGE_ROUTES -}}
+{{- $routes := required "EDGE_ROUTES must be set in targets/srv0/k3s-edge/values.yaml" .Values.EDGE_ROUTES -}}
 {{- $bootstrapPrivate := eq (toString .Values.BOOTSTRAP_PRIVATE_APPS) "true" -}}
 {{- $services := dict -}}
 {{- range $host, $route := $routes -}}

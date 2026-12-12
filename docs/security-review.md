@@ -33,7 +33,8 @@ new evidence appears.
 
 - **AR-6 — Traefik cluster-wide Secret read:** resolved. The k3s Traefik addon is
   disabled; `srv0-base` owns the pinned `traefik` chart HelmChart CR in `edge`,
-  with the CRDs vendored under `targets/srv0/k3s-base/crds/`. Traefik has one
+  and the upstream chart's `crds/` plus `scripts/apply-traefik-crds.sh` own the
+  CRDs. Traefik has one
   namespaced Role/RoleBinding, no ClusterRole, and its
   CRD/Ingress providers watch only `edge` with ExternalName backends. The only
   Secrets it can read are the edge certificate material and the Traefik Helm
@@ -69,8 +70,9 @@ new findings without new evidence:
   base/apps watches, and the earlier custom-RBAC test failed because the Ingress/CRD
   providers were left unscoped. The final design disables Gateway, self-manages
   Traefik in `edge`, watches only `edge`, and uses ExternalName aliases. The old
-  addon and its CRD release are disabled; the CRDs live in
-  `targets/srv0/k3s-base/crds/` and are applied with server-side apply.
+  addon and its CRD release are disabled; the upstream chart's `crds/` installs
+  the CRDs and `scripts/apply-traefik-crds.sh` applies chart-bump updates with
+  server-side apply.
 - **NFS mount test:** narrowing the export client to `LAN_CIDR` made new CSI mounts
   fail with `mount.nfs: Operation not permitted`; the wildcard was restored. A manual
   NFSv4.2 mount from the CSI node succeeded once the server was ready. `showmount`
@@ -92,8 +94,8 @@ new findings without new evidence:
 - k3s audit policy / secrets encryption / stricter PSA (AR-10).
 - Re-check generated Alloy instance/operator roles after upgrades (AR-7).
 - Keep the self-managed Traefik edge: no ClusterRole, providers scoped to `edge`,
-  vendored CRDs applied before the base chart's CRs, and no application Secret in
-  `edge`. Re-check the rendered Role/provider args after Traefik chart upgrades
+  upstream CRDs applied via `scripts/apply-traefik-crds.sh`, and no application
+  Secret in `edge`. Re-check the rendered Role/provider args after Traefik chart upgrades
   (AR-16).
 - Rotate the `state_backups`/`config` path or `.stignore` if the Syncthing trust
   model changes (AR-1).

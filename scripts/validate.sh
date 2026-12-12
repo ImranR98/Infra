@@ -30,7 +30,7 @@ usage() {
     echo "  - compose.env: key completeness vs the template (missing and extra keys)"
     echo "    and placeholder values"
     echo "  - helm lint + helm template of each k3s chart (targets/<target>/k3s-base,"
-    echo "    k3s-apps), rejecting '<no value>' renders"
+    echo "    k3s-apps, k3s-edge), rejecting '<no value>' renders"
     echo "  - every HelmChart repo is in the approved chart allowlist"
     echo "  - local Traefik plugin copies under files/ match their plugins/ sources"
     echo "  - EDGE_ROUTES drives the edge Certificate, IngressRoutes and ExternalName"
@@ -268,12 +268,19 @@ check_edge_rbac() {
         ok=0
     fi
     if yq -N 'select(.kind == "HelmChart" and .metadata.name == "traefik-crds") | .metadata.name' <<<"$rendered" | grep -qx traefik-crds; then
-        _err "ERROR: traefik-crds HelmChart CR rendered (CRDs are vendored under crds/)"
+        _err "ERROR: traefik-crds HelmChart CR rendered (the upstream Traefik chart owns its CRDs)"
         ok=0
     fi
-    local crds_file="$INFRA_ROOT/targets/$TARGET/k3s-base/crds/traefik-crds.yaml"
-    if [ ! -s "$crds_file" ] || ! grep -q 'kind: CustomResourceDefinition' "$crds_file"; then
-        _err "ERROR: vendored Traefik CRDs are missing from targets/$TARGET/k3s-base/crds/"
+    # The repo keeps no vendored Traefik CRD copy: the upstream chart's crds/
+    # installs them, and scripts/apply-traefik-crds.sh updates them on a chart
+    # bump. Other CRD templates (system-upgrade-controller) are unrelated.
+    if [ -d "$INFRA_ROOT/targets/$TARGET/k3s-base/crds" ]; then
+        _err "ERROR: vendored CRDs under targets/$TARGET/k3s-base/crds are not allowed"
+        ok=0
+    fi
+    local crd_script="$INFRA_ROOT/scripts/apply-traefik-crds.sh"
+    if [ ! -x "$crd_script" ]; then
+        _err "ERROR: scripts/apply-traefik-crds.sh is missing or not executable"
         ok=0
     fi
     local traefik_values
@@ -294,7 +301,8 @@ check_edge_rbac() {
 }
 
 # check_helm <target_dir> — lint + template render of each k3s chart
-# (targets/<t>/k3s-base → namespace/release base, k3s-apps → apps).
+# (targets/<t>/k3s-base → namespace/release base, k3s-apps → apps,
+# k3s-edge → edge).
 # check_template_values <template> <target_dir> — every top-level config key
 # must be referenced by .Values.KEY in the target charts/compose/scripts, or be
 # explicitly allowlisted for manual/script-only values.
@@ -307,7 +315,7 @@ check_template_values() {
             *" $key "*) continue ;;
         esac
         if ! grep -Rqs -- "\.Values\.$key\b" \
-            "$target_dir/k3s-base" "$target_dir/k3s-apps" "$target_dir/k3s-common" \
+            "$target_dir/k3s-base" "$target_dir/k3s-apps" "$target_dir/k3s-edge" "$target_dir/k3s-common" \
             "$target_dir/compose" "$INFRA_ROOT/scripts" 2>/dev/null; then
             _err "ERROR: config template key '$key' is not referenced by .Values.$key (dead or script-only?)"
             ok=0
@@ -362,7 +370,7 @@ check_san_routes() {
         _err "ERROR: SERVICES_DOMAIN missing from $config_file"
         return 1
     fi
-    map_file="$INFRA_ROOT/targets/$TARGET/k3s-base/values.yaml"
+    map_file="$INFRA_ROOT/targets/$TARGET/k3s-edge/values.yaml"
     if ! yq -e '.EDGE_ROUTES' "$map_file" >/dev/null 2>&1; then
         _err "ERROR: EDGE_ROUTES missing from $map_file"
         return 1
@@ -611,7 +619,8 @@ check_resource_tiers() {
     local hits
     hits=$(grep -rnE '^[[:space:]]+(memory|cpu):[[:space:]]*[^[:space:]]' \
         "$target_dir"/k3s-base/templates/*.yaml \
-        "$target_dir"/k3s-apps/templates/*.yaml 2>/dev/null || true)
+        "$target_dir"/k3s-apps/templates/*.yaml \
+        "$target_dir"/k3s-edge/templates/*.yaml 2>/dev/null || true)
     if [ -n "$hits" ]; then
         _err "ERROR: raw memory/cpu values in templates — use include \"infra.resources\" (AGENTS.md / docs/platform.md: Resource sizing)"
         printf '%s\n' "$hits" >&2
@@ -885,7 +894,7 @@ check_helm() {
     local ok=1
 
     local chart_dir chart ns release vars_args out all_out=""
-    for chart_dir in "$target_dir"/k3s-base "$target_dir"/k3s-apps; do
+    for chart_dir in "$target_dir"/k3s-base "$target_dir"/k3s-apps "$target_dir"/k3s-edge; do
         [ -d "$chart_dir" ] || continue
         chart="$(basename "$chart_dir")"
         ns="${chart#k3s-}"
@@ -969,7 +978,7 @@ check_chart_repos() {
         done
         return 1
     }
-    for f in "$target_dir"/k3s-base/templates/*.yaml "$target_dir"/k3s-apps/templates/*.yaml; do
+    for f in "$target_dir"/k3s-base/templates/*.yaml "$target_dir"/k3s-apps/templates/*.yaml "$target_dir"/k3s-edge/templates/*.yaml; do
         [ -f "$f" ] || continue
         while IFS= read -r repo; do
             repo="${repo#"${repo%%[![:space:]]*}"}"

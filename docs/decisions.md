@@ -33,9 +33,9 @@ the Main tree. See [Platform: storage](platform.md#storage).
 
 ## One exact-SAN edge certificate from one route map
 
-`EDGE_ROUTES` in `targets/srv0/k3s-base/values.yaml` is the only hostname
-inventory. It generates the `edge-tls` SANs, the `IngressRoute`s, and the
-`edge`-namespace ExternalName aliases in one pass. There are no wildcards,
+`EDGE_ROUTES` in `targets/srv0/k3s-edge/values.yaml` is the only hostname
+inventory. The `srv0-edge` release generates the `edge-tls` SANs, the
+`IngressRoute`s, and the `edge`-namespace ExternalName aliases in one pass. There are no wildcards,
 per-app certificates, or separate public/private host lists. Private whole-app
 routes are gated by `websecure`-only placement plus the `private-access`
 middleware. See [Public edge](public-edge.md).
@@ -43,8 +43,9 @@ middleware. See [Public edge](public-edge.md).
 ## Self-managed, namespaced Traefik edge
 
 The k3s Traefik addon is disabled. `srv0-base` owns the pinned `traefik` chart
-HelmChart CR and installs it into `edge`; the CRDs are vendored under
-`targets/srv0/k3s-base/crds/`. Traefik watches only
+HelmChart CR and installs it into `edge`; `srv0-edge` owns the routing layer.
+The upstream chart's `crds/` installs the CRDs, and
+`scripts/apply-traefik-crds.sh` applies them on upgrades. Traefik watches only
 `edge`, has one namespaced Role/RoleBinding, and uses ExternalName aliases to
 reach `base`/`apps` Services. The chart ClusterRole, base/apps Secret reads, and
 the Gateway API provider is gone. Do not re-enable the addon or add a

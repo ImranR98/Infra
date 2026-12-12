@@ -51,6 +51,8 @@ jobs:
             targets/srv0/k3s-base/values.yaml \
             targets/srv0/k3s-base/Chart.yaml \
             targets/srv0/k3s-base/files \
+            targets/srv0/k3s-edge/values.yaml \
+            targets/srv0/k3s-edge/Chart.yaml \
             targets/srv0/k3s-apps/values.yaml \
             targets/srv0/k3s-apps/Chart.yaml \
             targets/srv0/k3s-common/Chart.yaml
@@ -71,13 +73,19 @@ jobs:
           helm lint targets/srv0/k3s-apps \
             -f targets/srv0/k3s-apps/values.yaml \
             -f targets/srv0/config_template/values.yaml
+          helm lint targets/srv0/k3s-edge \
+            -f targets/srv0/k3s-edge/values.yaml \
+            -f targets/srv0/config_template/values.yaml
           helm template ci-base targets/srv0/k3s-base -n base \
             -f targets/srv0/k3s-base/values.yaml \
             -f targets/srv0/config_template/values.yaml > /tmp/base.yaml
           helm template ci-apps targets/srv0/k3s-apps -n apps \
             -f targets/srv0/k3s-apps/values.yaml \
             -f targets/srv0/config_template/values.yaml > /tmp/apps.yaml
-          if grep -R '<no value>' /tmp/base.yaml /tmp/apps.yaml; then
+          helm template ci-edge targets/srv0/k3s-edge -n edge \
+            -f targets/srv0/k3s-edge/values.yaml \
+            -f targets/srv0/config_template/values.yaml > /tmp/edge.yaml
+          if grep -R '<no value>' /tmp/base.yaml /tmp/apps.yaml /tmp/edge.yaml; then
             echo "::error::Helm rendered a missing value"
             exit 1
           fi

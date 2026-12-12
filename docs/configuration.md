@@ -19,13 +19,13 @@ hardware is fixed in the charts.
 
 | Target | Files | Consumed by |
 |---|---|---|
-| `srv0` | `values.yaml`, `compose.env`, `public-exposure/`, `remote-access/` | both Helm releases; public-exposure Compose sidecar; preboot |
+| `srv0` | `values.yaml`, `compose.env`, `public-exposure/`, `remote-access/` | the three Helm releases (`base`, `apps`, `edge`); public-exposure Compose sidecar; preboot |
 | `vps0` | `compose.env`, `authelia/`, `public-exposure/` | Compose; rendered Authelia config |
 | `bigpc` | `compose.env` | Compose |
 | `pc` | none | machine-fact `.env` only |
 | `rpi` | none | machine-fact `.env` only |
 
-`srv0`'s `values.yaml` is passed to both `srv0-base` and `srv0-apps`
+`srv0`'s `values.yaml` is passed to `srv0-base`, `srv0-apps` and `srv0-edge`
 (`-f targets/.../values.yaml -f config/srv0/values.yaml`). `compose.env` is passed to
 the srv0 Compose sidecar with `--env-file`. The same `values.yaml` supplies the
 Renovate token and Docker Hub credentials for the CronJob and local `renovate.sh`.

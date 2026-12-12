@@ -24,7 +24,7 @@ SERVICES_DOMAIN: "home.example.org"
 DOMAIN_OWNER_EMAIL: "contact@example.org"
 TZ: "America/Toronto"
 # The hostname inventory lives in EDGE_ROUTES in
-# targets/srv0/k3s-base/values.yaml. The edge-tls SANs and IngressRoutes are
+# targets/srv0/k3s-edge/values.yaml. The edge-tls SANs and IngressRoutes are
 # generated from that map; there is no separate public/private host list.
 
 # ====== Ntfy ======

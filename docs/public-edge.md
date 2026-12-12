@@ -36,13 +36,15 @@ defined by the Compose labels under `CLOUD_SERVICES_DOMAIN` / `BASE_SERVICES_DOM
 | `websecure-proxy` | 8443 | public-exposure tunnel only |
 
 The K3s Traefik addon is disabled. `srv0-base` owns the pinned `traefik` chart
-HelmChart CR, installs it into `edge`, and vendors the Traefik CRDs under
-`targets/srv0/k3s-base/crds/`. Traefik has one namespaced Role/RoleBinding. The CRD and
+HelmChart CR and installs it into `edge`; `srv0-edge` owns the routing layer.
+The upstream chart's `crds/` installs the CRDs and
+`scripts/apply-traefik-crds.sh` updates them on a chart bump. Traefik has one
+namespaced Role/RoleBinding. The CRD and
 Ingress providers watch only `edge`, with `disableClusterScopeResources` and
 `allowExternalNameServices`; there is no ClusterRole and no base/apps Secret
 access. The HTTP-01 solver Ingress is in `edge`, so cert-manager still works.
 
-The routing inventory is one map in `targets/srv0/k3s-base/values.yaml`:
+The routing inventory is one map in `targets/srv0/k3s-edge/values.yaml`:
 
 ```yaml
 EDGE_ROUTES:
@@ -103,13 +105,13 @@ route comes from `EDGE_ROUTES.data`; `d4ta.ingress.enabled` stays false, and
 ## Adding a public app
 
 1. Deploy the workload with a Service in `apps` (or `base`).
-2. Add one entry to `EDGE_ROUTES` in `targets/srv0/k3s-base/values.yaml`:
+2. Add one entry to `EDGE_ROUTES` in `targets/srv0/k3s-edge/values.yaml`:
    `exposure: public`, the `service` name/namespace/port, and the middlewares.
    Add path-specific `rules` only when the app needs them.
 3. If the app lives on `vps0`, add its Traefik labels under the right domain.
 4. Choose auth: Authelia forward-auth, app-native auth, or private-only.
 5. Run `bash scripts/validate.sh srv0` (and `vps0` if touched).
-6. Deploy `srv0-base`; the next `edge-tls` issuance covers the new SAN.
+6. Deploy `srv0-edge`; the next `edge-tls` issuance covers the new SAN.
 
 For private-only names, set `exposure: private`; the generator attaches the route
 only to `websecure` and adds `private-access`. For a private path on a public host,
