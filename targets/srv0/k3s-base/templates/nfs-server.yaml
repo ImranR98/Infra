@@ -148,6 +148,9 @@ spec:
         # hostNetwork CSI node plugin — traffic arrives from node IPs.
         - ipBlock:
             cidr: {{ $lanCidr }}
+        # CNI-sourced pod traffic (kept in sync with the export clients).
+        - ipBlock:
+            cidr: 10.42.0.0/16
       ports:
         - protocol: TCP
           port: 2049
