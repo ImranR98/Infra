@@ -87,9 +87,13 @@ spec:
       tag: 2026.12.2
     env:
 {{ include "infra.proxyEnvBroad" . | indent 6 }}
+      # Talk to the filtered BlueZ-only proxy socket, not the host system bus.
+      - name: DBUS_SYSTEM_BUS_ADDRESS
+        value: unix:path=/run/ha-dbus-proxy/bus
     podSecurityContext:
-      # spc_t (not privileged): SELinux blocks container_t from the host dbus
-      # socket (Bluetooth integration -> host bluez) and the ConBee II device.
+      # spc_t (not privileged): SELinux blocks container_t from the ConBee II
+      # device and the HCI sockets used by habluetooth. The D-Bus socket is the
+      # filtered proxy socket, not the host system bus.
       # The device itself is granted via the generic-device-plugin.
       # level s0: keeps PVC files category-free so the backup temp pods
       # (also s0) can read the config volume (see syncthing for precedent).
@@ -261,10 +265,10 @@ spec:
         hostPath:
           path: /dev/serial/by-id
           type: DirectoryOrCreate
-      - name: dbus
+      - name: dbus-proxy
         hostPath:
-          path: /run/dbus/system_bus_socket
-          type: Socket
+          path: /run/ha-dbus-proxy
+          type: DirectoryOrCreate
       - name: ha-dashboards
         configMap:
           name: ha-dashboards
@@ -272,8 +276,9 @@ spec:
       - name: usb-serial
         mountPath: /dev/serial/by-id
         readOnly: true
-      - name: dbus
-        mountPath: /run/dbus/system_bus_socket
+      - name: dbus-proxy
+        mountPath: /run/ha-dbus-proxy
+        readOnly: true
       - name: ha-dashboards
         mountPath: /config/dashboards
         readOnly: true

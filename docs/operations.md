@@ -340,7 +340,6 @@ password or notification).
 | `k3s-server.sh` / `k3s-join.sh` | node | Provision/replace K3s nodes |
 | `k3s-node-prep.sh` | node | Sysctls/firewall; called by the K3s scripts |
 | `apply-k3s-hardening.sh` | srv0 (root) | Backfill audit/encryption config on an existing server |
-| `install-ha-dbus-proxy.sh` | srv0 (root) | Optional filtered BlueZ D-Bus proxy for HA |
 | `egress-report.sh` | any machine with kubectl | Squid client-IP → pod → domain report |
 | `update-node-ip.sh` | srv0 | Node-IP/etcd/flannel update |
 | `preboot.sh` | srv0 | Initramfs LUKS unlock |

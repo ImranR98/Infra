@@ -50,7 +50,9 @@ Targets, request paths, and design goals: `docs/architecture.md`.
 - **Hardware**: use `infra.local/amd-igpu`, `infra.local/vaapi`, or
   `infra.local/conbee`; workloads are fixed to the current AMD/VAAPI/ConBee board.
   The device list is static in the base chart; no generic Intel/dGPU resources are
-  advertised. See `docs/platform.md#hardware`.
+  advertised. Home Assistant's Bluetooth D-Bus access is the `platform`
+  `ha-dbus-proxy` DaemonSet (only `org.bluez`); don't mount the host
+  `/run/dbus/system_bus_socket` in HA. See `docs/platform.md#hardware`.
 - **Renovate**: app repos extend `renovate-preset.json`; non-major app PRs auto-merge
   after `test`, majors wait on the Dependency Dashboard. Infra PRs are never
   auto-merged. Never hand-pin an app digest. See `docs/operations.md#updates`.

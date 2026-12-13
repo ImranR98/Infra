@@ -138,6 +138,11 @@ same fields through their chart values.
 
 ## Hardware
 
+Home Assistant's Bluetooth D-Bus access goes through the `ha-dbus-proxy`
+DaemonSet in `platform`: it reads the host system bus read-only and exposes only
+`org.bluez` at `/run/ha-dbus-proxy/bus`. HA mounts that filtered directory, not
+the host `/run/dbus` socket.
+
 The generic device plugin uses a static config rendered by the base chart:
 
 | Resource | Grants |
