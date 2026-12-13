@@ -110,3 +110,20 @@ spec:
   resources:
     requests:
       storage: 1Gi
+
+---
+# FL0W's HOME is a runtime cache/venv tree, not shared NFS data. Keeping it on
+# local-apps lets its root prepare-runtime chown the tree without tripping NFS
+# root_squash.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: d4ta-flow-home-pvc
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-apps
+  resources:
+    requests:
+      storage: 2Gi

@@ -171,8 +171,6 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext:
-        fsGroup: 999
-        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       # No root chown: the NFS PVC root is 0777 and PostgreSQL runs as 999.

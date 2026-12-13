@@ -339,7 +339,7 @@ spec:
             (dict "name" "FRESHRSS_USER" "value" (printf "--api-password $FRESHRSS_PASSWORD\n--email %s\n--language en\n--password $FRESHRSS_PASSWORD\n--user admin" .Values.DOMAIN_OWNER_EMAIL)))
         "envFrom" (list (dict "configMapRef" (dict "name" "egress-proxy-broad-env")))
         "capabilities" (list "CHOWN" "DAC_OVERRIDE" "FOWNER" "SETGID" "SETUID" "NET_BIND_SERVICE")
-        "podSecurityContext" (dict "fsGroup" 33 "fsGroupChangePolicy" "OnRootMismatch" "seLinuxOptions" (dict "level" "s0") "seccompProfile" (dict "type" "RuntimeDefault"))
+        "podSecurityContext" (dict "seLinuxOptions" (dict "level" "s0") "seccompProfile" (dict "type" "RuntimeDefault"))
         "persistence" (list
             (dict "name" "data" "claim" "freshrss-data-pvc" "mount" "/var/www/FreshRSS/data")
             (dict "name" "extensions" "claim" "freshrss-extensions-pvc" "mount" "/var/www/FreshRSS/extensions"))

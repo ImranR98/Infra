@@ -494,9 +494,7 @@ spec:
       annotations:
         checksum/authelia-redis-password: {{ .Values.AUTHELIA_REDIS_PASSWORD | sha256sum }}
     spec:
-      securityContext:
-        fsGroup: 1001
-        fsGroupChangePolicy: OnRootMismatch
+      securityContext: {}
       containers:
         - name: redis
           image: bitnami/redis:latest@sha256:94663aefa4f26531c1f63dfe3d0ea175c45a6b70cd3d30323324a86d928532b0

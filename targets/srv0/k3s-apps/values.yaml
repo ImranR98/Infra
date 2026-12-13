@@ -51,6 +51,10 @@ NEXTCLOUD_USER_OIDC_SHA256: "6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424
 # them; machine-specific paths, claims and the ingress host live in the
 # gitignored config file.
 d4ta:
+  flow:
+    # FL0W's HOME holds caches/venvs; keep it on local-apps so its root
+    # prepare-runtime chown is not affected by NFS root_squash.
+    homeClaim: d4ta-flow-home-pvc
   # The suite runs in the privileged PSA exception namespace (host mounts,
   # spc_t, root helper containers). The D4TA chart hardcodes this value's
   # default to `apps`; keep the override in sync with the storage PVCs.
