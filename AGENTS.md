@@ -43,9 +43,10 @@ Targets, request paths, and design goals: `docs/architecture.md`.
   `*`). `/exports/apps` uses `root_squash`; the only `no_root_squash`
   exceptions are the dedicated `nextcloud`, `meili`, `freshrss` and
   `remote-access` exports for entrypoints that still run as root. New
-  `nfs-apps` PVCs need their `<namespace>/<pvc>` directory pre-created with the
-  app UID/mode (no CSI `mountPermissions`). Don't add another exception without
-  review. See
+  `nfs-apps` PVs use `mountPermissions: "0777"`; the fresh claim root is owned by
+  the squashed root, so the node driver's chmod succeeds without pre-creating it.
+  Existing PVs have no `mountPermissions` and are unaffected. Don't add another
+  exception without review. See
   `docs/platform.md#nfs-exports-and-ownership` and `docs/security-review.md` (AR-8).
 - **Hardware**: use `infra.local/amd-igpu`, `infra.local/vaapi`, or
   `infra.local/conbee`; workloads are fixed to the current AMD/VAAPI/ConBee board.

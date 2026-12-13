@@ -225,10 +225,11 @@ NFS PVs were rebuilt without `mountPermissions`, `fsGroup` was removed from the
 NFS-backed pods, Immich PostgreSQL runs as UID 999, and D4TA's HOME is a
 `local-apps` claim.
 
-New `nfs-apps` PVCs do not get a CSI chmod under root squash. Before creating one,
-pre-create `/exports/apps/<namespace>/<pvc>` with the app UID/GID and the mode it
-needs (for example `1000:1000 0777`); the provisioner reuses the existing
-directory. Existing app data is already owned by its runtime UID. Do not add
+New `nfs-apps` PVs carry `mountPermissions: "0777"`. The provisioner-created claim
+root is owned by the squashed root (`nobody`), so the node driver's chmod is done
+by the owner and succeeds; a fresh claim is writable without a manual pre-create
+step. Existing PVs were rebuilt without `mountPermissions` and keep their current
+ownership/modes, so the StorageClass change only affects new claims. Do not add
 another `no_root_squash` export without reviewing the entrypoint and documenting
 it in [Security review](security-review.md).
 

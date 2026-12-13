@@ -39,9 +39,11 @@ parameters:
   share: /apps
   subDir: ${pvc.metadata.namespace}/${pvc.metadata.name}
   onDelete: retain
-  # No mountPermissions: the export is root_squash, so the node driver cannot
-  # chmod as root. New app directories must be pre-created with their app UID
-  # (or the app must run as the UID that creates them).
+  # New PVs get 0777. Under root_squash the freshly provisioned claim root is
+  # owned by nobody (the squashed root), so the node driver's chmod is done by
+  # the owner and succeeds. Existing PVs have no mountPermissions and are
+  # unaffected by this StorageClass change.
+  mountPermissions: "0777"
 mountOptions:
   - nfsvers=4.2
   - hard

@@ -36,8 +36,10 @@ new evidence appears.
   proxy filter is widened, or HA remounts the host system bus.
 - **AR-8 — NFS root squash:** resolved for the main app export. `/exports/apps`
   uses `root_squash`; clients are narrowed to `LAN_CIDR` + pod CIDR; the NFS PVs
-  were rebuilt without `mountPermissions`, `fsGroup` was removed from the NFS
-  pods, Immich PostgreSQL runs as UID 999, and D4TA's HOME moved to local-apps.
+  were rebuilt without `mountPermissions`; new `nfs-apps` PVs use
+  `mountPermissions: "0777"` so fresh claims are writable without pre-create.
+  `fsGroup` was removed from the NFS pods, Immich PostgreSQL runs as UID 999,
+  and D4TA's HOME moved to local-apps.
   Four dedicated top-level exports (`nextcloud`, `meili`, `freshrss`,
   `remote-access`) remain `no_root_squash` because those entrypoints still run
   as root; they are the documented exception list.
