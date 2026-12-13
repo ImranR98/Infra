@@ -41,11 +41,12 @@ portal HTML instead of JSON. This is the two-Basic-Auth failure described in
 [discussion #2645](https://github.com/owncast/owncast/discussions/2645); the
 [Jellyfin/Authelia discussion #8611](https://github.com/authelia/authelia/discussions/8611)
 shows the same header conflict. The token sidecar was the project's chosen
-workaround for months; the `febce497` attempt to put Authelia only on `/admin` and
-`/api/admin` regressed it and is known not to work. Do not repeat it.
+workaround after Authelia proved incompatible; `febce497` briefly reintroduced
+Authelia on the admin paths and regressed it. The admin-only variant is known not
+to work; do not repeat it.
 
-The last working pattern was the `owncast-auth` sidecar (deleted in `febce497`;
-recover it with
+The last working pattern was the `owncast-auth` sidecar, introduced in
+`de71603c` and hardened in `384f3ce5` (deleted in `febce497`; recover it with
 `git show febce497^:targets/vps0/compose/files/owncast-auth/auth.py`). It is a
 small forward-auth service that checks its own `owncast_token` cookie or `?token=`
 parameter, compares the token in constant time, and returns 200/401 without
