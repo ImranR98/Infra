@@ -395,7 +395,6 @@ password or notification).
 | `preboot.sh` | srv0 | Initramfs LUKS unlock |
 | `public-exposure-keygen.sh` | srv0 | Tunnel keys + confs |
 | `remote-access-client.sh` | unlocked host | Fetch an AmneziaWG client profile |
-| `mtu-watch.sh` | tunnel containers | Path-MTU watcher |
 | `renovate.sh` | any machine | On-demand Renovate run |
 | `repos.sh` | any machine | Repo list from `config/srv0/values.yaml` |
 | `state-restore.sh` | srv0 | List/stage/restore backups |

@@ -7,11 +7,11 @@ set -euo pipefail
 
 IF=pubexp-client0
 CONF=/etc/wireguard/pubexp-client0.conf
-WATCH_PID=""
+HEALTH_PID=""
 
 cleanup() {
-    if [[ -n "$WATCH_PID" ]]; then
-        kill "$WATCH_PID" 2>/dev/null || true
+    if [[ -n "$HEALTH_PID" ]]; then
+        kill "$HEALTH_PID" 2>/dev/null || true
     fi
     wg-quick down "$CONF" 2>/dev/null || true
     ip link del "$IF" 2>/dev/null || true
@@ -29,17 +29,17 @@ cleanup
 iptables -I INPUT 1 -i "$IF" -j ACCEPT
 iptables -I FORWARD 1 -i "$IF" -j ACCEPT
 iptables -I FORWARD 1 -o "$IF" -j ACCEPT
-# The srv0<->vps0 path MTU can drop to 1380; the tunnel is 1280 (the watcher adjusts it). Clamp
-# forwarded pod traffic and locally-originated host traffic so large segments
-# are never black-holed.
+# The tunnel MTU is static at 1280 (see docs/tunnels.md). Clamp forwarded pod
+# traffic and locally-originated host traffic so large segments are never
+# black-holed.
 iptables -t mangle -A FORWARD -o "$IF" -p tcp --tcp-flags SYN,RST SYN \
     -j TCPMSS --clamp-mss-to-pmtu
 iptables -t mangle -A OUTPUT -o "$IF" -p tcp --tcp-flags SYN,RST SYN \
     -j TCPMSS --clamp-mss-to-pmtu
 wg-quick up "$CONF"
-# Keep the tunnel MTU under whatever the current WAN path supports.
-bash /usr/local/bin/mtu-watch.sh "$IF" &
-WATCH_PID=$!
+# Rebind the UDP flow when the current CGNAT mapping goes lossy.
+bash /usr/local/bin/tunnel-watch.sh "$IF" "$CONF" &
+HEALTH_PID=$!
 echo "public-exposure-client-wg: $IF up"
 
 while true; do

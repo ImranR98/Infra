@@ -4,8 +4,9 @@
 #   "<tcp|udp> <public_port> <target_ip> <target_port> [masq]"
 # "masq" SNATs the flow to the hub address so replies from targets that route
 # via their own default (host services, initramfs) come back through the
-# tunnel. Also clamps TCP MSS to the tunnel MTU (the srv0<->vps0 path MTU can
-# drop to 1380, so the tunnel MTU defaults to 1280 and is adjusted by mtu-watch).
+# tunnel. Also clamps TCP MSS to the tunnel MTU. The tunnel MTU is static at
+# 1280 because srv0's traffic is double-encapsulated inside the GL.iNet's
+# Mullvad WireGuard (interface MTU 1420); see docs/tunnels.md.
 #
 # The only host services allowed to initiate traffic through the tunnel are the
 # mapped targets above and the Traefik container's home-proxy path to

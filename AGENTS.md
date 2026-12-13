@@ -109,8 +109,10 @@ Targets, request paths, and design goals: `docs/architecture.md`.
   chart enforces it. The `nextcloud-oidc-seed` hook pins `user_oidc`, seeds the
   provider, and syncs Authelia groups (`admins` → Nextcloud `admin`); don't configure
   the provider in the UI. See `docs/apps.md#nextcloud-oidc`.
-- **Keep the public-exposure MTU watcher and VPN connection notifications** unless a
-  replacement is measured and documented. See `docs/tunnels.md`.
+- **Public-exposure MTU is static** — both ends pin 1280. srv0's traffic is
+  double-encapsulated inside the GL.iNet's Mullvad WireGuard (interface MTU 1420),
+  so the public-exposure outer must stay ≤1360. Don't raise it without re-measuring
+  the Mullvad path. Keep VPN connection notifications. See `docs/tunnels.md`.
 
 ## Resource sizing
 
