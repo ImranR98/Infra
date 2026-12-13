@@ -91,6 +91,8 @@ spec:
       - "--entryPoints.web.http.redirections.entryPoint.priority=10"
       - "--entryPoints.websecure.transport.respondingTimeouts.readTimeout=0"
       - "--entryPoints.websecure-proxy.transport.respondingTimeouts.readTimeout=0"
+      - "--entryPoints.websecure.http.middlewares=edge-hsts@kubernetescrd"
+      - "--entryPoints.websecure-proxy.http.middlewares=edge-hsts@kubernetescrd"
 
       - "--experimental.abortonpluginfailure=true"
       - "--experimental.plugins.geoblock.modulename=github.com/PascalMinder/geoblock"

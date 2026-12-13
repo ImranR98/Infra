@@ -37,14 +37,17 @@ spec:
           type: spc_t
       containers:
         - name: probe
-          image: jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
+          # Small shell/curl image; this is only a probe, not a Jellyfin server.
+          # The pod needs hostPID/root/spc_t to read host /proc; keep those and
+          # keep the image surface small.
+          image: curlimages/curl:8.16.0@sha256:463eaf6072688fe96ac64fa623fe73e1dbe25d8ad6c34404a669ad3ce1f104b6
           imagePullPolicy: IfNotPresent
           # A steady ~260m of CPU (it shells out on every check), but only a
           # few MiB of memory, so the tier CPU is overridden rather than
           # promoting the whole container a rung.
           {{- include "infra.resources" (dict "tier" "tiny" "cpu" "250m") | nindent 10 }}
           command:
-            - /bin/bash
+            - /bin/sh
             - -c
             - |
               set -u
@@ -53,18 +56,33 @@ spec:
                 {
                   echo '# HELP nfsd_threads Number of nfsd kernel threads by state'
                   echo '# TYPE nfsd_threads gauge'
-                  declare -A c=([I]=0 [R]=0 [D]=0 [S]=0 [T]=0 [t]=0 [X]=0 [Z]=0 [P]=0)
-                  total=0
-                  for p in /proc/[0-9]*; do
-                    [ "$(cat "$p/comm" 2>/dev/null)" = "nfsd" ] || continue
-                    st=$(cut -d' ' -f3 "$p/stat" 2>/dev/null)
+                  i=0 r=0 d=0 s=0 t=0 tt=0 x=0 z=0 p=0 total=0
+                  for proc in /proc/[0-9]*; do
+                    [ "$(cat "$proc/comm" 2>/dev/null)" = "nfsd" ] || continue
+                    st=$(cut -d' ' -f3 "$proc/stat" 2>/dev/null) || true
                     [ -n "$st" ] || continue
                     total=$((total + 1))
-                    c[$st]=$(( ${c[$st]:-0} + 1 ))
+                    case "$st" in
+                      I) i=$((i + 1)) ;;
+                      R) r=$((r + 1)) ;;
+                      D) d=$((d + 1)) ;;
+                      S) s=$((s + 1)) ;;
+                      T) t=$((t + 1)) ;;
+                      t) tt=$((tt + 1)) ;;
+                      X) x=$((x + 1)) ;;
+                      Z) z=$((z + 1)) ;;
+                      P) p=$((p + 1)) ;;
+                    esac
                   done
-                  for s in I R D S T t X Z P; do
-                    echo "nfsd_threads{state=\"$s\"} ${c[$s]:-0}"
-                  done
+                  echo "nfsd_threads{state=\"I\"} $i"
+                  echo "nfsd_threads{state=\"R\"} $r"
+                  echo "nfsd_threads{state=\"D\"} $d"
+                  echo "nfsd_threads{state=\"S\"} $s"
+                  echo "nfsd_threads{state=\"T\"} $t"
+                  echo "nfsd_threads{state=\"t\"} $tt"
+                  echo "nfsd_threads{state=\"X\"} $x"
+                  echo "nfsd_threads{state=\"Z\"} $z"
+                  echo "nfsd_threads{state=\"P\"} $p"
                   echo "nfsd_threads_total $total"
                   echo '# HELP jellyfin_health_ttfb_seconds Jellyfin /health time to first byte'
                   echo '# TYPE jellyfin_health_ttfb_seconds gauge'

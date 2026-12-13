@@ -301,14 +301,15 @@ check_edge_rbac() {
 }
 
 # check_psa_namespaces <rendered> — the PSA split is explicit: platform and
-# apps-privileged are the named privileged exceptions; base/apps keep the
-# restricted audit/warn surface. Enforce on base/apps is checked after the
-# migration step flips it (see the release commit).
+# apps-privileged are the workload exceptions, edge needs privileged for
+# Traefik hostPorts, system-upgrade needs it for upgrade jobs, and base/apps
+# keep the restricted audit/warn surface. Enforce on base/apps is checked after
+# the migration step flips it (see the release commit).
 check_psa_namespaces() {
     local rendered="$1" ok=1 name enforce warn audit
     while IFS=$'\t' read -r name enforce warn audit; do
         case "$name" in
-            platform | apps-privileged)
+            platform | apps-privileged | edge | system-upgrade)
                 if [ "$enforce" != "privileged" ]; then
                     _err "ERROR: $name PSA enforce is '$enforce' (expected privileged)"
                     ok=0
@@ -1148,6 +1149,35 @@ check_cluster_access() {
     return 0
 }
 
+# check_cluster_rbac — catch the two high-value RBAC regressions that the
+# rendered-chart checks cannot see: Alloy must not regain cluster-wide Secret
+# access, and no external IdP group may be bound to cluster-admin.
+check_cluster_rbac() {
+    command -v kubectl >/dev/null 2>&1 || return 0
+    kubectl get nodes >/dev/null 2>&1 || return 0
+
+    local ok=1 sa bad
+    # AR-7: the upstream k8s-monitoring/Alloy chart re-adds secrets and RBAC
+    # reach on every release. Keep this visible without making every deploy fail
+    # until the chart can be replaced with a static Alloy deployment.
+    if kubectl auth can-i get secrets -A --as=system:serviceaccount:platform:srv0-alloy >/dev/null 2>&1; then
+        _err "WARNING: platform:srv0-alloy can read Secrets cluster-wide (AR-7)"
+    fi
+    if kubectl auth can-i create clusterrolebindings --as=system:serviceaccount:platform:srv0-alloy >/dev/null 2>&1; then
+        _err "WARNING: platform:srv0-alloy can create ClusterRoleBindings (AR-7)"
+    fi
+
+    bad=$(kubectl get clusterrolebindings -o json 2>/dev/null | jq -r '
+        .items[] | select(.roleRef.name == "cluster-admin") |
+        .subjects[]? | select(.kind == "Group" and (.name | startswith("system:") | not)) |
+        .name' | sort -u)
+    if [ -n "$bad" ]; then
+        _err "ERROR: non-system group(s) bound to cluster-admin: $bad"
+        ok=0
+    fi
+    [ "$ok" = 1 ]
+}
+
 [ $# -ge 1 ] || usage
 require_target "$1"
 target_dir="$INFRA_ROOT/targets/$TARGET"
@@ -1188,6 +1218,7 @@ if [ "$(hostname)" = "$TARGET" ]; then
     if [ "$TARGET" = srv0 ]; then
         check_runtime_state || ok=0
         check_cluster_access
+        check_cluster_rbac || ok=0
     fi
 fi
 

@@ -58,11 +58,13 @@ specifically so additional nodes can be added. Before adding one, check:
 | `edge` | `privileged` | Traefik DaemonSet (hostPorts) |
 | `kube-system`, `system-upgrade` | `privileged` | K3s system workloads |
 
-`platform` and `apps-privileged` are deliberate, finite exception namespaces.
-New workloads that need host namespaces, hostPath, hostPorts, added
-capabilities, `spc_t`, or a root init path go there; `base` and `apps` must stay
-baseline. `validate.sh` checks the namespace labels and the no-broad-egress
-rule for both app namespaces.
+`platform` and `apps-privileged` are deliberate, finite workload exception
+namespaces; `edge` is privileged only because Traefik needs hostPorts, and
+`system-upgrade`/`kube-system` are system exceptions. New workloads that need
+host namespaces, hostPath, hostPorts, added capabilities, `spc_t`, or a root
+init path go in the workload exceptions; `base` and `apps` must stay baseline.
+`validate.sh` checks the namespace labels and the no-broad-egress rule for both
+app namespaces.
 
 `srv0-base` creates the `edge` namespace and the Traefik workload; `srv0-edge`
 owns the routing layer and must not create the namespace.
@@ -114,7 +116,8 @@ Native app workloads set `automountServiceAccountToken: false` (except Logtfy, w
 reads pod logs through the API), `allowPrivilegeEscalation: false`, drop `ALL`
 capabilities with explicit adds, and use `RuntimeDefault` seccomp. `base` and
 `apps` enforce PSA `baseline` with `audit`/`warn: restricted`; the privileged
-holdouts are isolated in `platform`/`apps-privileged` (see above). `validate.sh`
+holdouts are isolated in `platform`/`apps-privileged`/`edge`/`system-upgrade`
+(see above). `validate.sh`
 checks the baseline on the rendered native app workloads. Helm chart apps carry the
 same fields through their chart values.
 

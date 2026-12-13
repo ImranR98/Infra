@@ -186,11 +186,11 @@ spec:
         - podSelector:
             matchLabels:
               app: sonarr
-        # Health exporter (base/infra-health-exporter) probes /health to make
-        # stalled request pipelines observable.
+        # Health exporter (platform/infra-health-exporter) probes /health to
+        # make stalled request pipelines observable.
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: base
+              kubernetes.io/metadata.name: {{ .Values.PLATFORM_NAMESPACE }}
           podSelector:
             matchLabels:
               app: infra-health-exporter

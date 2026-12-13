@@ -95,3 +95,18 @@ spec:
     sourceRange:
       - {{ $lanCidr | quote }}
       - "10.100.0.0/24" # remote-access AmneziaWG clients
+---
+# HSTS for every HTTP router on the secure entrypoints. Applied as an
+# entrypoint default in targets/srv0/k3s-base/templates/traefik.yaml so new
+# routes cannot forget it. Keep includeSubdomains false: the edge certificate
+# is exact-SAN, not a wildcard.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: hsts
+  namespace: edge
+spec:
+  headers:
+    stsSeconds: 15552000
+    stsIncludeSubdomains: false
+    stsPreload: false

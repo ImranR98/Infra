@@ -150,8 +150,9 @@ spec:
     - Ingress
 ---
 ---
-# PSA labels. The privileged holdouts live in `platform`/`apps-privileged`
-# (above); `base` and `apps` enforce baseline. `audit`/`warn: restricted`
+# PSA labels. The workload exceptions live in `platform`/`apps-privileged`;
+# `edge` needs privileged for Traefik hostPorts and `system-upgrade` for
+# upgrade jobs. `base` and `apps` enforce baseline. `audit`/`warn: restricted`
 # records fields that would still fail the stricter restricted profile without
 # blocking pods that need root or baseline-allowed capabilities.
 apiVersion: v1

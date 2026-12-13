@@ -37,7 +37,8 @@ spec:
         alloy:
           {{- include "infra.resources" (dict "tier" "2xlarge") | nindent 10 }}
           rbac:
-            create: true
+            # Static Alloy (templates/alloy.yaml) owns collector RBAC.
+            create: false
             rules:
               - apiGroups: ["", "discovery.k8s.io", "networking.k8s.io"]
                 resources: ["endpoints", "endpointslices", "ingresses", "pods", "services"]
@@ -80,7 +81,8 @@ spec:
               type: spc_t
           {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
           rbac:
-            create: true
+            # Static Alloy (templates/alloy.yaml) owns collector RBAC.
+            create: false
             rules:
               - apiGroups: ["", "discovery.k8s.io", "networking.k8s.io"]
                 resources: ["endpoints", "endpointslices", "ingresses", "pods", "services"]
@@ -106,14 +108,14 @@ spec:
               - nonResourceURLs: ["/metrics"]
                 verbs: ["get"]
     alloy-operator:
-      # Operator only manages the Alloy CRs in the platform namespace; avoid
-      # cluster-wide create/delete on secrets and RBAC objects.
+      # The collectors are static DaemonSets in templates/alloy.yaml. The
+      # operator is only needed to render the Alloy child releases; keeping it
+      # deployed re-adds a cluster-wide Secret-reading ClusterRole on upgrades.
+      deploy: false
       namespaces: [{{ .Values.PLATFORM_NAMESPACE }}]
       rbac:
-        # The operator creates the Alloy child releases, including their
-        # ClusterRoles/ClusterRoleBindings. It needs the matching cluster-scope
-        # RBAC (with bind/escalate) or the Alloy CRs stay in ReleaseFailed.
-        createClusterRoles: true
+        create: false
+        createClusterRoles: false
       {{- include "infra.resources" (dict "tier" "medium") | nindent 6 }}
     clusterMetrics:
       enabled: true
