@@ -1,20 +1,21 @@
 ---
 # local-apps — the local twin of the nfs-apps StorageClass.
 #
-# Upstream local-path-provisioner chart, pinned. It keeps the same
-# provisioner name and <namespace>/<pvc> layout as the previous custom
-# Deployment, so existing PVs and data are untouched. The distinct class is
+# Upstream local-path-provisioner chart, pinned. It runs in platform because
+# its helper pods mount hostPath; base enforces baseline and would reject them.
+# It keeps the same provisioner name and <namespace>/<pvc> layout as the
+# previous custom Deployment, so existing PVs and data are untouched. The distinct class is
 # for SQLite/POSIX workloads: the NFS client drops the page cache on every
 # fcntl lock, which serializes SQLite WAL transactions.
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
   name: local-apps-provisioner
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   chart: oci://ghcr.io/rancher/local-path-provisioner/charts/local-path-provisioner
   failurePolicy: abort
-  targetNamespace: base
+  targetNamespace: {{ .Values.PLATFORM_NAMESPACE }}
   createNamespace: false
   version: 0.0.38
   valuesContent: |-

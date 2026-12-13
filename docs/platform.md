@@ -51,9 +51,9 @@ specifically so additional nodes can be added. Before adding one, check:
 
 | Namespace | PSA enforce | Contents |
 |---|---|---|
-| `base` | `baseline` | cert-manager, Authelia, Grafana, Prometheus, Loki, ntfy, egress-proxy, Renovate, local-path provisioner |
+| `base` | `baseline` | cert-manager, Authelia, Grafana, Prometheus, Loki, ntfy, egress-proxy, Renovate |
 | `apps` | `baseline` | baseline-compliant app workloads (Jellyfin, Immich, Nextcloud, Linkwarden, arr stack, ...) |
-| `platform` | `privileged` | nfs-server, Falco, generic device plugin, remote-access, infra-health-exporter, CrowdSec, k8s-monitoring collectors |
+| `platform` | `privileged` | nfs-server, Falco, generic device plugin, remote-access, infra-health-exporter, CrowdSec, k8s-monitoring collectors, local-path provisioner |
 | `apps-privileged` | `privileged` | D4TA, Home Assistant, FileBrowser, Frigate, Mosquitto, OpenCanary, qBittorrent, Syncthing |
 | `edge` | `privileged` | Traefik DaemonSet (hostPorts) |
 | `kube-system`, `system-upgrade` | `privileged` | K3s system workloads |
