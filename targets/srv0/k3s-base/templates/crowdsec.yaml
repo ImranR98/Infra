@@ -107,9 +107,6 @@ spec:
           mountPath: /etc/crowdsec/postoverflows/s01-whitelist/seerr.yaml
           subPath: seerr.whitelist.yaml
         - name: crowdsec-lapi-configs
-          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/plik.yaml
-          subPath: plik.whitelist.yaml
-        - name: crowdsec-lapi-configs
           mountPath: /etc/crowdsec/postoverflows/s01-whitelist/linkwarden.yaml
           subPath: linkwarden.whitelist.yaml
         - name: crowdsec-lapi-configs
@@ -166,9 +163,6 @@ spec:
         - name: crowdsec-lapi-configs
           mountPath: /etc/crowdsec/postoverflows/s01-whitelist/seerr.yaml
           subPath: seerr.whitelist.yaml
-        - name: crowdsec-lapi-configs
-          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/plik.yaml
-          subPath: plik.whitelist.yaml
         - name: crowdsec-lapi-configs
           mountPath: /etc/crowdsec/postoverflows/s01-whitelist/linkwarden.yaml
           subPath: linkwarden.whitelist.yaml
@@ -324,13 +318,6 @@ stringData:
         - evt.Overflow.Alert.GetScenario() in ['crowdsecurity/http-probing', 'LePresidente/http-generic-403-bf']
         - evt.Meta.http_status == '403'
         - evt.Meta.http_path matches '^/api/.*'
-  plik.whitelist.yaml: |
-    name: plik
-    description: "Whitelist for Plik"
-    whitelist:
-      reason: "Uploading/downloading files from Plik can cause false positives"
-      expression:
-        - evt.Meta.target_fqdn == 'send.{{ .Values.SERVICES_DOMAIN }}' && evt.Overflow.Alert.GetScenario() in ['LePresidente/http-generic-403-bf', 'crowdsecurity/http-probing', 'crowdsecurity/http-crawl-non_statics']
   linkwarden.whitelist.yaml: |
     name: linkwarden
     description: "Whitelist for Linkwarden"

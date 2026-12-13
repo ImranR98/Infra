@@ -291,9 +291,6 @@ LINKWARDEN_MEILI_MASTER_KEY: "change_me" # openssl rand -base64 32
 # each on big pages). Low = lower peak memory at the cost of bulk-import speed.
 LINKWARDEN_ARCHIVE_TAKE_COUNT: "1"
 
-# ====== Plik ======
-PLIK_ADMIN_PASSWORD: "change_me" # openssl rand -hex 16
-
 # ====== FileBrowser ======
 # Session signing key (FILEBROWSER_JWT_TOKEN_SECRET). OIDC is the only login
 # method; the client secret is AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHABLE.

@@ -163,11 +163,6 @@ EDGE_ROUTES:
     exposure: public
     service: {name: seerr, namespace: apps, port: 80}
     middlewares: [crowdsec-bouncer, geoblock]
-  send:
-    exposure: public
-    service: {name: plik, namespace: apps, port: 8080}
-    middlewares: [crowdsec-bouncer, geoblock]
-    http: true
   sonarr:
     exposure: public
     service: {name: sonarr, namespace: apps, port: 8989}

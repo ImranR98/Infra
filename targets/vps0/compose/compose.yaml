@@ -178,6 +178,18 @@ configs:
                 - evt.Meta.http_verb == 'GET'
                 - evt.Meta.http_path matches '^/api/.+'
 
+    crowdsec_send_whitelist:
+        content: |
+            name: send
+            description: "Whitelist for Send"
+            whitelist:
+              reason: "Send is a SPA: the browser fetches params/metadata in bursts, tripping crawl scenarios"
+              expression:
+                - evt.Meta.target_fqdn == 'send.${CLOUD_SERVICES_DOMAIN}'
+                - evt.Overflow.Alert.GetScenario() in ['crowdsecurity/http-probing', 'crowdsecurity/http-crawl-non_statics']
+                - evt.Meta.http_verb == 'GET'
+                - evt.Meta.http_path matches '^/api/.+'
+
     logtfy_config:
         content: |
             {
@@ -516,6 +528,9 @@ services:
           - source: crowdsec_webui_whitelist
             target: /etc/crowdsec/postoverflows/s01-whitelist/crowdsec-webui.yaml
             mode: 0440
+          - source: crowdsec_send_whitelist
+            target: /etc/crowdsec/postoverflows/s01-whitelist/send.yaml
+            mode: 0440
         logging: *logging
 
     # CrowdSec Web UI - dashboard for the local LAPI (machine password auth)
@@ -618,7 +633,8 @@ services:
             - ${COMPOSE_STATE_DIR}/plausible/event_data:/var/lib/clickhouse
             - ${COMPOSE_STATE_DIR}/plausible/event_logs:/var/log/clickhouse-server
             - ${COMPOSE_STATE_DIR}/plausible/data:/var/lib/plausible
-        command: chown -R 101:101 /var/lib/clickhouse /var/log/clickhouse-server && chown -R 999:999 /var/lib/plausible
+            - ${COMPOSE_STATE_DIR}/send/uploads:/var/lib/send
+        command: chown -R 101:101 /var/lib/clickhouse /var/log/clickhouse-server && chown -R 999:999 /var/lib/plausible && chown -R 1000:1000 /var/lib/send
     plausible:
         image: ghcr.io/plausible/community-edition:v3.2.2@sha256:f92a0d7f608187ae6163fb9a033281d0a0c1d4fcb895205676432eff82c9aec4
         restart: unless-stopped
@@ -683,6 +699,91 @@ services:
             - ANALYTICS_SCRIPT_ELEMENT=<script defer data-domain="pixelntfy.$CLOUD_SERVICES_DOMAIN" src="https://plausible.$BASE_SERVICES_DOMAIN/js/script.js"></script>
         networks:
             - traefik
+        logging: *logging
+
+    # timvisee/send - temporary encrypted file sharing. Uploads are protected by
+    # Authelia; share/download links are public by design.
+    send-redis:
+        image: valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+        container_name: send-redis
+        <<: *hardening
+        restart: unless-stopped
+        mem_limit: 128M
+        cpus: 0.25
+        command: ["valkey-server", "--appendonly", "yes"]
+        volumes:
+            - send_redis:/data
+        healthcheck:
+            test: ["CMD", "valkey-cli", "ping"]
+            interval: 10s
+            timeout: 3s
+            retries: 5
+        networks:
+            - send
+        logging: *logging
+
+    send:
+        image: registry.gitlab.com/timvisee/send:v3.5.2@sha256:df7de33c9cdedc2cfd15500d739acfcd55f1f56bfd0d64bfcbe8098b7c34b0ae
+        container_name: send
+        <<: *hardening
+        restart: unless-stopped
+        read_only: true
+        cap_drop:
+            - ALL
+        mem_limit: 768M
+        cpus: 1.0
+        depends_on:
+            send-redis:
+                condition: service_healthy
+            state-fixperms:
+                condition: service_completed_successfully
+            traefik:
+                condition: service_started
+        environment:
+            - BASE_URL=https://send.$CLOUD_SERVICES_DOMAIN
+            - PORT=1443
+            - NODE_ENV=production
+            - REDIS_HOST=send-redis
+            - REDIS_PORT=6379
+            - FILE_DIR=/uploads
+            - MAX_FILE_SIZE=$SEND_MAX_FILE_SIZE
+            - MAX_EXPIRE_SECONDS=$SEND_MAX_EXPIRE_SECONDS
+            - DEFAULT_EXPIRE_SECONDS=$SEND_DEFAULT_EXPIRE_SECONDS
+            - MAX_DOWNLOADS=$SEND_MAX_DOWNLOADS
+            - DEFAULT_DOWNLOADS=$SEND_DEFAULT_DOWNLOADS
+            - EXPIRE_TIMES_SECONDS=$SEND_EXPIRE_TIMES_SECONDS
+            - DOWNLOAD_COUNTS=$SEND_DOWNLOAD_COUNTS
+        volumes:
+            - ${COMPOSE_STATE_DIR}/send/uploads:/uploads
+        tmpfs:
+            - /tmp
+        healthcheck:
+            test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:1443/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 20s
+        labels:
+            - "traefik.docker.network=traefik"
+            - "traefik.enable=true"
+            - "traefik.http.routers.send.rule=Host(`send.$CLOUD_SERVICES_DOMAIN`)"
+            - "traefik.http.routers.send.priority=100"
+            - "traefik.http.routers.send.entryPoints=websecure"
+            - "traefik.http.routers.send.tls.certresolver=le"
+            - "traefik.http.routers.send.tls=true"
+            - "traefik.http.routers.send.middlewares=crowdsec-bouncer@file,authelia@file,geoblock@file"
+            - "traefik.http.routers.send.service=send"
+            - "traefik.http.services.send.loadbalancer.server.port=1443"
+            - 'traefik.http.routers.send-public.rule=Host(`send.$CLOUD_SERVICES_DOMAIN`) && (PathPrefix(`/download`) || PathPrefix(`/api/download`) || PathPrefix(`/api/exists`) || PathPrefix(`/api/metadata`) || PathPrefix(`/api/filelist`) || PathPrefix(`/api/password`) || PathPrefix(`/api/params`) || PathPrefix(`/api/info`) || PathPrefix(`/api/report`) || PathPrefix(`/error`) || PathPrefix(`/unsupported`) || PathPrefix(`/app.webmanifest`) || PathPrefix(`/config`) || PathPrefix(`/__`) || PathPrefix(`/images`) || PathPrefix(`/fonts`) || PathPrefix(`/locales`) || PathRegexp(`^/[^/]+\.(js|css|map|woff2?|png|svg|ico|json|webmanifest|txt)$`))'
+            - "traefik.http.routers.send-public.entryPoints=websecure"
+            - "traefik.http.routers.send-public.tls.certresolver=le"
+            - "traefik.http.routers.send-public.tls=true"
+            - "traefik.http.routers.send-public.middlewares=crowdsec-bouncer@file,geoblock@file"
+            - "traefik.http.routers.send-public.priority=200"
+            - "traefik.http.routers.send-public.service=send"
+        networks:
+            - traefik
+            - send
         logging: *logging
 
     # ISBN Lookup
@@ -1159,6 +1260,9 @@ networks:
     shlink:
         name: vps0_shlink
         internal: true
+    send:
+        name: vps0_send
+        internal: true
 
 volumes:
     dockerproxy-traefik:
@@ -1180,3 +1284,5 @@ volumes:
             device: tmpfs
             o: size=1k,uid=65534,gid=0,mode=0700,noexec
     strelaysrv:
+    send_redis:
+        driver: local
