@@ -210,16 +210,13 @@ The exports are narrowed to `LAN_CIDR` plus the pod CIDR (`10.42.0.0/16`); there
 no wildcard client. The pod CIDR entry covers CNI-sourced mounts; the CSI node is
 hostNetwork and normally sources from the node LAN address.
 
-`/exports/apps` currently keeps `no_root_squash`. The existing NFS-backed PVs
-were rebuilt without the immutable `mountPermissions` attribute, so the CSI
-chmod is no longer the blocker. The remaining blockers for `root_squash` are
-app-side: Immich's PostgreSQL entrypoint starts as root and chowns its NFS data,
-D4TA's `prepare-runtime` chowns a hostPath tree as root, and several pods use
-`fsGroup` recursion that trips over root-owned files. Those need an app UID/
-entrypoint pass (run fixed-UID databases as their data UID, remove or soften the
-D4TA root chown, and use `fsGroupChangePolicy: OnRootMismatch` or pre-created
-directories) before the export can flip. Remaining root chowns on
-`local-apps`/`hostpath` claims are not affected by NFS root squash.
+`/exports/apps` currently keeps `no_root_squash`. The NFS PVs were rebuilt
+without the immutable `mountPermissions` attribute; Immich PostgreSQL now runs
+as UID 999, D4TA's HOME is a local-apps claim, and `fsGroup` was removed from the
+NFS-backed pods. The remaining blockers are app entrypoints that still write or
+chown NFS data as root: Nextcloud, Meilisearch, FreshRSS, and the remote-access
+key material in `/wg`. Finishing root squash needs those apps to run as the
+data UID (or to pre-own the specific directories) before flipping the export.
 
 The export client is intentionally `*`; the NetworkPolicy restricts NFS ingress to
 the LAN, and hostNetwork consumers are limited to trusted infrastructure. A 2026-12-12
