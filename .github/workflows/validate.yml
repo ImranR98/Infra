@@ -36,6 +36,7 @@ jobs:
           sha256sum -c "helm-v${helm_version}-linux-amd64.tar.gz.sha256sum"
           tar -xzf "helm-v${helm_version}-linux-amd64.tar.gz"
           sudo mv linux-amd64/helm /usr/local/bin/helm
+          helm repo add grafana https://grafana.github.io/helm-charts
 
           sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64
           sudo chmod +x /usr/local/bin/yq
