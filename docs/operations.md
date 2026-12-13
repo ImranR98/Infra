@@ -34,9 +34,9 @@ In another terminal:
 ```bash
 bash scripts/validate.sh srv0
 
-helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespace \
-  -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml \
-  --dependency-update --timeout 15m
+# srv0-base is rendered by Helm and applied by kubectl; it has no Helm release
+# Secret in base. Do not run `helm upgrade --install srv0-base`.
+bash scripts/apply-srv0-base.sh
 
 helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespace \
   -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml \
@@ -50,9 +50,10 @@ helm upgrade --install srv0-edge targets/srv0/k3s-edge -n edge \
   --timeout 10m
 ```
 
-Apply `base`, then `apps`, then `edge`; delete in reverse order. `base`/`apps`
-build their chart dependencies into the gitignored `charts/` directory;
-`validate.sh` does this, and `--dependency-update` covers direct Helm runs.
+Apply `base`, then `apps`, then `edge`; delete in reverse order. `srv0-base`
+and `srv0-apps` build their chart dependencies into the gitignored `charts/`
+directory; `validate.sh` does this, and `apply-srv0-base.sh`/`--dependency-update`
+cover direct runs.
 `k3s-edge` has no dependencies but needs the `edge` namespace from `srv0-base`.
 
 Traefik is self-managed by `srv0-base`; the k3s addon is disabled in
@@ -94,10 +95,8 @@ kubectl get secret -n base edge-tls -o json |
       .metadata.namespace = "edge"' |
   kubectl apply -f -
 
-# The base release adopts the pre-created edge namespace.
-helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespace \
-  -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml \
-  --dependency-update --take-ownership --timeout 15m
+# The base apply adopts the pre-created edge namespace.
+bash scripts/apply-srv0-base.sh
 helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespace \
   -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml \
   --dependency-update --timeout 15m
@@ -338,6 +337,8 @@ password or notification).
 | `prereqs.sh` | any machine | Packages, Helm, Docker, machine-fact `.env`, state dirs |
 | `init-config.sh` | any machine | Copy config templates; `--detect` sets srv0 `MY_UID` |
 | `validate.sh` | any machine | Deploy preflight: config, Helm render, image and security policy |
+| `apply-srv0-base.sh` | srv0 | Render `srv0-base` with Helm and apply with kubectl; no Helm release Secret |
+| `cleanup-helm-installers.sh` | any cluster client | Remove the standing cluster-admin SA/CRB left by completed HelmChart install Jobs |
 | `kubeconfig-unlock.sh` | srv0 | Temporary dev kubeconfig; root-only admin config stays 0600 |
 | `k3s-server.sh` / `k3s-join.sh` | node | Provision/replace K3s nodes |
 | `k3s-node-prep.sh` | node | Sysctls/firewall; called by the K3s scripts |

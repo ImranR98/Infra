@@ -177,6 +177,16 @@ CRD and binds the controller to `cluster-admin`, so it is not used.
 
 See [Platform: Helm](platform.md#helm).
 
+## srv0-base is rendered by Helm, applied by kubectl
+
+`srv0-base` deliberately has no Helm release Secret in `base`. Use
+`scripts/apply-srv0-base.sh`; it runs `helm template` and
+`kubectl apply --server-side --force-conflicts`. A plain
+`helm upgrade --install srv0-base` would recreate a release Secret containing
+every rendered Secret value. The chart still uses Helm templating and
+dependencies; only the release storage is gone. `srv0-apps` and `srv0-edge`
+remain Helm releases.
+
 ## Backups are label-driven
 
 The backup set follows PVC labels rather than disk layout. See

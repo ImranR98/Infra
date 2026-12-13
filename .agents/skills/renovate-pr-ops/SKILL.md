@@ -216,8 +216,8 @@ Push `master` first so remote checkouts can `git pull`. Present one consolidated
 ask, then deploy in risk order using
 [references/deploy-and-verify.md](references/deploy-and-verify.md):
 
-1. srv0: `bash scripts/validate.sh srv0` then the three `helm upgrade --install`
-   commands inside an unlock session (`srv0-base` → `srv0-apps` → `srv0-edge` →
+1. srv0: `bash scripts/validate.sh srv0` then `bash scripts/apply-srv0-base.sh`
+   and the two `helm upgrade --install` commands (`srv0-apps` → `srv0-edge` →
    helm-controller, rollout, pod, restart, and `/readyz` checks).
 2. srv0 compose sidecars that changed (for example the public-exposure client).
 3. vps0: compose `up -d <changed services>` over SSH, using the user-supplied

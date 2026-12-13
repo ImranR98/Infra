@@ -59,9 +59,16 @@ new evidence appears.
   field was evaluated by Helm as the whole chart context, so
   `platform/crowdsec-lapi-configs` carried every value (including Secrets). The
   runtime template is now escaped; the Secret carries only the payload template.
-  The old `srv0-base` release Secrets were purged. etcd history and host/etcd
-  backups may retain the old values until compaction, so rotate the high-value
-  credentials after reviewing the audit log for unexpected Secret reads.
+  The `srv0-base` release Secret is gone (the chart is rendered by Helm and
+  applied by kubectl), and old k3s HelmChart release metadata in `base` was
+  pruned. etcd history and host/etcd backups may retain the old values until
+  compaction, so rotate the high-value credentials after reviewing the audit log
+  for unexpected Secret reads.
+- **Helm installer RBAC:** the k3s helm-controller still creates a
+  cluster-admin ServiceAccount and ClusterRoleBinding for each HelmChart install
+  Job. `scripts/cleanup-helm-installers.sh` removes the pair after the Job
+  completes; the Job itself is left in place because deleting it makes the
+  controller recreate the whole set. Re-run the script after HelmChart upgrades.
 - **AR-6 — Traefik cluster-wide Secret read:** resolved. The k3s Traefik addon is
   disabled; `srv0-base` owns the pinned `traefik` chart HelmChart CR in `edge`,
   and the upstream chart's `crds/` plus `scripts/apply-traefik-crds.sh` own the
