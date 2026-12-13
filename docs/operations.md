@@ -207,6 +207,11 @@ done
 kubectl get pods -A --no-headers | grep -vE 'Running|Completed' || echo "pods OK"
 kubectl get --raw /readyz
 kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -20
+
+# A stale Helm release uninstall once deleted this cluster-scoped binding and
+# silently froze workload metrics. It must stay yes after every base deploy.
+kubectl auth can-i --as=system:serviceaccount:platform:k8s-monitoring-kube-state-metrics \
+  list pods --all-namespaces
 ```
 
 Check the alerting path after a base deploy. Grafana is the evaluator; Prometheus
@@ -352,7 +357,10 @@ password or notification).
   `secrets-encrypt status`. Control-plane restart; run in a maintenance window.
 - **NFS changes**: static PVs are immutable. Changing a `share` requires stopping the
   consuming app, deleting/recreating the PV/PVC, and re-deploying; data lives on the
-  host paths. Test subdirectory mounts from the CSI node pod before switching.
+  host paths. Test subdirectory mounts from the CSI node pod before switching. If the
+  NFS server pod itself moves or restarts, restart the NFS client workloads (or reboot
+  the node): existing hard mounts keep retrying the old endpoint even though the
+  ClusterIP is stable.
 - **Certificates**: `edge-tls` is re-issued on the next `srv0-edge` deploy after
   `EDGE_ROUTES` changes. The CrowdSec cert-roll CronJob handles its own leaf/CA
   rotation; its Role is intentionally limited to the five cert Secrets and four

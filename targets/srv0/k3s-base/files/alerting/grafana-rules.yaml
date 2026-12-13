@@ -461,14 +461,14 @@ groups:
               editorMode: code
               expr: |
                 (
-                  (kube_deployment_status_replicas_available{namespace=~"apps|base|kube-system|system-upgrade"}
+                  (kube_deployment_status_replicas_available{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
                    /
-                   kube_deployment_spec_replicas{namespace=~"apps|base|kube-system|system-upgrade"}) < bool 1
+                   kube_deployment_spec_replicas{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}) < bool 1
                 )
                 and on(namespace, deployment)
-                  (kube_deployment_spec_replicas{namespace=~"apps|base|kube-system|system-upgrade"} > bool 0)
+                  (kube_deployment_spec_replicas{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} > bool 0)
                 unless on(namespace, deployment)
-                  kube_deployment_spec_paused{namespace=~"apps|base|kube-system|system-upgrade"} == 1
+                  kube_deployment_spec_paused{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == 1
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -503,12 +503,12 @@ groups:
               editorMode: code
               expr: |
                 (
-                  (kube_statefulset_status_replicas_ready{namespace=~"apps|base"}
+                  (kube_statefulset_status_replicas_ready{namespace=~"apps|apps-privileged|base|platform"}
                    /
-                   kube_statefulset_replicas{namespace=~"apps|base"}) < bool 1
+                   kube_statefulset_replicas{namespace=~"apps|apps-privileged|base|platform"}) < bool 1
                 )
                 and on(namespace, statefulset)
-                  (kube_statefulset_replicas{namespace=~"apps|base"} > bool 0)
+                  (kube_statefulset_replicas{namespace=~"apps|apps-privileged|base|platform"} > bool 0)
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -543,12 +543,12 @@ groups:
               editorMode: code
               expr: |
                 (
-                  (kube_daemonset_status_number_ready{namespace=~"apps|base|kube-system"}
+                  (kube_daemonset_status_number_ready{namespace=~"apps|apps-privileged|base|kube-system|platform"}
                    /
-                   kube_daemonset_status_desired_number_scheduled{namespace=~"apps|base|kube-system"}) < bool 1
+                   kube_daemonset_status_desired_number_scheduled{namespace=~"apps|apps-privileged|base|kube-system|platform"}) < bool 1
                 )
                 and on(namespace, daemonset)
-                  (kube_daemonset_status_desired_number_scheduled{namespace=~"apps|base|kube-system"} > bool 0)
+                  (kube_daemonset_status_desired_number_scheduled{namespace=~"apps|apps-privileged|base|kube-system|platform"} > bool 0)
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -583,19 +583,19 @@ groups:
               editorMode: code
               expr: |
                 (
-                  kube_pod_container_status_waiting_reason{namespace=~"apps|base|kube-system|system-upgrade",reason=~"CrashLoopBackOff|ImagePullBackOff|ErrImagePull|InvalidImageName|CreateContainerConfigError|CreateContainerError"} == bool 1
+                  kube_pod_container_status_waiting_reason{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade",reason=~"CrashLoopBackOff|ImagePullBackOff|ErrImagePull|InvalidImageName|CreateContainerConfigError|CreateContainerError"} == bool 1
                   unless on(namespace, pod)
-                    kube_pod_owner{owner_kind="Job",namespace=~"apps|base|kube-system|system-upgrade"}
+                    kube_pod_owner{owner_kind="Job",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
                 )
                 or (
-                  increase(kube_pod_container_status_restarts_total{namespace=~"apps|base|kube-system|system-upgrade"}[15m]) > bool 3
+                  increase(kube_pod_container_status_restarts_total{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}[15m]) > bool 3
                   unless on(namespace, pod)
-                    kube_pod_owner{owner_kind="Job",namespace=~"apps|base|kube-system|system-upgrade"}
+                    kube_pod_owner{owner_kind="Job",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
                 )
                 or (
-                  kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace=~"apps|base|kube-system|system-upgrade"} == bool 1
+                  kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == bool 1
                   and on(namespace, pod, container)
-                    (time() - kube_pod_container_status_last_terminated_timestamp{namespace=~"apps|base|kube-system|system-upgrade"} < bool 3600)
+                    (time() - kube_pod_container_status_last_terminated_timestamp{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} < bool 3600)
                 )
               instant: true
               intervalMs: 1000
@@ -630,7 +630,7 @@ groups:
                 uid: prometheus
               editorMode: code
               expr: |
-                kube_pod_status_unschedulable{namespace=~"apps|base|kube-system|system-upgrade"} == bool 1
+                kube_pod_status_unschedulable{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == bool 1
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -664,13 +664,13 @@ groups:
                 uid: prometheus
               editorMode: code
               expr: |
-                kube_job_status_failed{namespace=~"apps|base|kube-system",job_name!~"renovate-daily-.*"} > bool 0
+                kube_job_status_failed{namespace=~"apps|apps-privileged|base|kube-system|platform",job_name!~"renovate-daily-.*"} > bool 0
                 unless on(namespace, job_name)
-                  kube_job_status_active{namespace=~"apps|base|kube-system"} > bool 0
+                  kube_job_status_active{namespace=~"apps|apps-privileged|base|kube-system|platform"} > bool 0
                 unless on(namespace, job_name)
-                  kube_job_status_succeeded{namespace=~"apps|base|kube-system"} > bool 0
+                  kube_job_status_succeeded{namespace=~"apps|apps-privileged|base|kube-system|platform"} > bool 0
                 and on(namespace, job_name)
-                  (time() - kube_job_created{namespace=~"apps|base|kube-system"} < bool 21600)
+                  (time() - kube_job_created{namespace=~"apps|apps-privileged|base|kube-system|platform"} < bool 21600)
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200

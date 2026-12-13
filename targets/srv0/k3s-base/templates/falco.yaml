@@ -93,6 +93,10 @@ spec:
 
     metrics:
       enabled: true
+      # Falco requires at least one metrics output channel even when the
+      # Prometheus endpoint is the only consumer. The emitted info-level
+      # "metrics snapshot" is filtered by the notice priority above.
+      outputRule: true
       rulesCountersEnabled: true
       kernelEventCountersEnabled: true
 

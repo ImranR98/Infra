@@ -31,6 +31,8 @@ spec:
 ---
 # D4TA Jobs' Contacts job discovers and exports address books/calendars over DAV,
 # so it is allowed to reach Nextcloud (the namespace default is Traefik only).
+# d4ta-flow lives in apps-privileged now, so the source is scoped by namespace
+# and pod label rather than the old same-namespace selector.
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -46,11 +48,32 @@ spec:
         - podSelector:
             matchLabels:
               app: d4ta-flow
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+          podSelector:
+            matchLabels:
+              app: d4ta-flow
       ports:
         - protocol: TCP
           port: 80
   policyTypes:
     - Ingress
+---
+# The Contacts task still uses the short name `nextcloud`. Keep that name
+# resolving from apps-privileged without teaching every D4TA task about the
+# namespace split.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nextcloud
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+spec:
+  type: ExternalName
+  externalName: nextcloud.apps.svc.cluster.local
+  ports:
+    - name: http
+      port: 80
 ---
 ---
 apiVersion: apps/v1
