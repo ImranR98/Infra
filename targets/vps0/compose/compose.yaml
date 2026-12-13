@@ -393,7 +393,7 @@ services:
 
     # Traefik - Reverse Proxy
     traefik:
-        image: traefik:v3.8.2@sha256:72627d0bb6cf903d5bf83bc5c7ed623172b1d1abc3dd750cc00fb8f6890fe531
+        image: traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267
         container_name: traefik
         <<: *hardening
         depends_on:
@@ -924,7 +924,7 @@ services:
 
     # Logtfy - Log Monitoring and ntfy Alerting
     logtfy:
-        image: ghcr.io/imranr98/logtfy:latest@sha256:98b8602a0c76206cd08438a1e1ec9d6834fb26d3d12026b7062f1cce67de99bb
+        image: ghcr.io/imranr98/logtfy:latest@sha256:64bf2de210313be5a8d3fcae769689b6494783cd23838c12cb2ff2829d268fd9
         container_name: logtfy
         <<: *hardening
         hostname: $TARGET
@@ -1109,7 +1109,7 @@ services:
     d4ta-agent:
         profiles:
             - d4ta-agent
-        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:f31229f9437713ab0f5bbdd6f8edd467ac4e6117431ed64d9c392783d354edd5
+        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:324eb91ba82897a4a21ebe27f1ebc581fa0fa6fb20728cda6888175ded75c123
         container_name: d4ta-agent
         restart: unless-stopped
         network_mode: host
