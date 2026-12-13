@@ -25,6 +25,42 @@ and the `home.*` tree. Both run Authelia, CrowdSec, and geoblock. The duplicatio
 deliberate: each host stays independently defensible. See
 [Public edge](public-edge.md).
 
+## Owncast stays retired
+
+Owncast was removed in `1466c988` and is not part of the app set. If it is ever
+needed again, use the pre-`febce497` token sidecar, not Authelia forward-auth.
+
+Owncast's admin UI and API use HTTP Basic Auth (`admin` plus the admin password)
+on `/admin` and `/api/admin`. Authelia's forward-auth also treats the
+`Authorization` header as an authentication strategy, so the two layers fight over
+the same header. Authelia can reject the browser's Owncast credentials with a 401,
+or answer an XHR/navigation with a 302/303 to the auth portal. The admin page can
+load while API writes fail, and fetch calls can follow the redirect and receive the
+portal HTML instead of JSON. This is the two-Basic-Auth failure described in
+[Owncast issue #2653](https://github.com/owncast/owncast/issues/2653) and
+[discussion #2645](https://github.com/owncast/owncast/discussions/2645); the
+[Jellyfin/Authelia discussion #8611](https://github.com/authelia/authelia/discussions/8611)
+shows the same header conflict. The token sidecar was the project's chosen
+workaround for months; the `febce497` attempt to put Authelia only on `/admin` and
+`/api/admin` regressed it and is known not to work. Do not repeat it.
+
+The last working pattern was the `owncast-auth` sidecar (deleted in `febce497`;
+recover it with
+`git show febce497^:targets/vps0/compose/files/owncast-auth/auth.py`). It is a
+small forward-auth service that checks its own `owncast_token` cookie or `?token=`
+parameter, compares the token in constant time, and returns 200/401 without
+touching `Authorization`, so Owncast's Basic Auth still works. Add it to the
+`traefik` network with `<<: *hardening`, a digest-pinned Python image, and
+`OWNCAST_ACCESS_TOKEN` from `config/vps0/compose.env`. Apply the `owncast-auth`
+middleware to the admin router, or to every route if the viewer must also be
+private; keep the viewer public only if that is intentional. Owncast's own admin
+password remains the app-level gate either way.
+
+RTMP is separate: Traefik's TCP router can terminate TLS and match the host, but
+Authelia and CrowdSec HTTP middlewares do not apply. Protect ingest with a strong
+stream key and, where possible, restrict port 1935 at the host firewall. Do not
+put `authelia@file` on an Owncast router.
+
 ## NFS retained
 
 NFS latency is accepted because several apps share bulk data and the observability

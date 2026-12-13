@@ -88,6 +88,12 @@ route comes from `EDGE_ROUTES.data`; `d4ta.ingress.enabled` stays false, and
 - Some routes deliberately have **no** Authelia forward-auth filter; they rely on
   their own auth. `EDGE_ROUTES.exposure` and the route rules decide which ones stay
   LAN/VPN-only.
+- Do not put Authelia forward-auth in front of an app that already authenticates
+  with HTTP Basic Auth over the same `Authorization` header. Authelia treats that
+  header as its own credential and can reject the request or redirect XHR calls to
+  the portal; the app loads but its API writes fail. Use an app-specific
+  forward-auth sidecar or app-native auth instead. The retired Owncast setup is the
+  documented example: [Owncast stays retired](decisions.md#owncast-stays-retired).
 - Apps that use OIDC can use Authelia as the provider instead of forward-auth. The
   app-specific username mapping lives with the app's notes.
 - **CrowdSec** runs on `vps0` and `srv0`; the srv0 chart includes the LAPI, agent,
