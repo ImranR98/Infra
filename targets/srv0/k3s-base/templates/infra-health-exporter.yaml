@@ -40,7 +40,7 @@ spec:
           # Small shell/curl image; this is only a probe, not a Jellyfin server.
           # The pod needs hostPID/root/spc_t to read host /proc; keep those and
           # keep the image surface small.
-          image: curlimages/curl:8.16.0@sha256:463eaf6072688fe96ac64fa623fe73e1dbe25d8ad6c34404a669ad3ce1f104b6
+          image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
           imagePullPolicy: IfNotPresent
           # A steady ~260m of CPU (it shells out on every check), but only a
           # few MiB of memory, so the tier CPU is overridden rather than
