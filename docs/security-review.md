@@ -59,6 +59,9 @@ new evidence appears.
   field was evaluated by Helm as the whole chart context, so
   `platform/crowdsec-lapi-configs` carried every value (including Secrets). The
   runtime template is now escaped; the Secret carries only the payload template.
+  The old `srv0-base` release Secrets were purged. etcd history and host/etcd
+  backups may retain the old values until compaction, so rotate the high-value
+  credentials after reviewing the audit log for unexpected Secret reads.
 - **AR-6 — Traefik cluster-wide Secret read:** resolved. The k3s Traefik addon is
   disabled; `srv0-base` owns the pinned `traefik` chart HelmChart CR in `edge`,
   and the upstream chart's `crds/` plus `scripts/apply-traefik-crds.sh` own the
