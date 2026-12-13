@@ -37,9 +37,9 @@ bash scripts/validate.sh srv0
 # Official SUC controller. Idempotent; re-run when the pinned release changes.
 # The base chart owns the Plans, so install the controller first.
 SUC_VERSION=v0.21.1
-kubectl apply --server-side -f \
+kubectl apply --server-side --force-conflicts -f \
   "https://github.com/rancher/system-upgrade-controller/releases/download/${SUC_VERSION}/crd.yaml"
-kubectl apply --server-side -f \
+kubectl apply --server-side --force-conflicts -f \
   "https://github.com/rancher/system-upgrade-controller/releases/download/${SUC_VERSION}/system-upgrade-controller.yaml"
 kubectl label namespace system-upgrade \
   pod-security.kubernetes.io/enforce=privileged \
