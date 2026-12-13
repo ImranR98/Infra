@@ -75,6 +75,41 @@ spec:
       storage: 5Gi
   storageClassName: local-apps
 ---
+# Dedicated no_root_squash export for FreshRSS's root chown/chmod entrypoint.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: freshrss-extensions-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: srv0-apps
+    meta.helm.sh/release-namespace: apps
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#freshrss#freshrss-extensions-pv#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /freshrss
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: freshrss-extensions-pvc
+    namespace: apps
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -89,6 +124,7 @@ spec:
     requests:
       storage: 5Gi
   storageClassName: nfs-apps
+  volumeName: freshrss-extensions-pv
 ---
 apiVersion: v1
 kind: Secret

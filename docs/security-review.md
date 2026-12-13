@@ -19,7 +19,6 @@ new evidence appears.
 | AR-4 | vps0 Authelia `users_database.yml` has password-like comments; `db.sqlite3` is mode `0644` | Owner decision. The file lives under `/root`; the comments do not match current hashes; the DB is covered by the host/root boundary. | vps0 state moves outside `/root` or the DB is exposed to another UID/container. |
 | AR-5 | Authelia password policy is disabled on both edges | Owner decision. Admin accounts use 2FA; login is rate-limited/regulated; users are trusted. | A non-admin account gets access to sensitive apps, or a weak-password incident occurs. |
 | AR-7 | Alloy instance roles and the Alloy operator still have some secret/configmap reach | The `Alloy` CR now carries discovery-only rules without `secrets`; the live instance ClusterRoles were patched. The operator is scoped to `base` with `createClusterRoles: false`, but its `alloy-objects` Role and the Alloy chart defaults may re-add rules on reconcile/upgrade. | An Alloy/operator upgrade, a new collector, or a changed `Alloy` CR. Verify the generated roles after each change. |
-| AR-8 | NFS `no_root_squash` on `/exports/apps`; exports use `*` | Intentional. `nfs-apps` sets `mountPermissions: "0777"` (CSI node root chmod) and root init/entrypoint chowns exist (linkwarden/nextcloud/authelia postgres, plik, syncthing, d4ta-flow, and several app entrypoints). Narrowing the export client to `LAN_CIDR` during this review broke new mounts with `mount.nfs: Operation not permitted`; `*` was restored. | A tested NFS migration removes root chowns/`mountPermissions`, or the NFS client model changes. Do not flip `root_squash` without the canary documented in `docs/platform.md#storage`. |
 | AR-9 | Home Assistant mounts the host `/run/dbus/system_bus_socket` (Bluetooth) | Intentional: HA uses BlueZ and direct HCI sockets; HA is LAN/VPN-only behind `private-access` and its own auth. Only `trusted_proxies` was narrowed in this review. | A filtered D-Bus proxy/private BlueZ sidecar is introduced, or HA becomes remotely reachable. |
 | AR-11 | `helm-hooks` SA can `pods/exec` any pod in `apps` | Deploy-only seed hooks need `kubectl exec` into the target app; RBAC cannot restrict `pods/exec` by pod label. `secrets create` is limited to `immich-seed-admin`; hook images are digest-pinned and hooks are short-lived. | A non-deploy workload gets this SA, or the hook scripts/images are changed. |
 | AR-12 | `filebrowser` and `d4ta-flow` have broad `Main`/`infra_state` mounts | Intentional: file manager and backup orchestrator. Filebrowser is OIDC admin-only and excludes `Infra/state_backups`/`Infra/config` from indexing; d4ta-flow is behind Authelia and is the backup tool. | Either app becomes unauthenticated, or a non-admin path can reach the mounts. |
@@ -30,6 +29,15 @@ new evidence appears.
 
 ## Resolved after the 2026-12-12 review
 
+- **AR-8 — NFS root squash:** resolved for the main app export. `/exports/apps`
+  uses `root_squash`; clients are narrowed to `LAN_CIDR` + pod CIDR; the NFS PVs
+  were rebuilt without `mountPermissions`, `fsGroup` was removed from the NFS
+  pods, Immich PostgreSQL runs as UID 999, and D4TA's HOME moved to local-apps.
+  Four dedicated top-level exports (`nextcloud`, `meili`, `freshrss`,
+  `remote-access`) remain `no_root_squash` because those entrypoints still run
+  as root; they are the documented exception list.
+  Re-review trigger: an exception is added/removed, or one of those apps changes
+  its entrypoint/UID.
 - **AR-10 — K3s audit/encryption and PSA:** resolved. API audit logging writes to
   `/var/lib/rancher/k3s/server/logs/audit.log` (7 days / 7 files / 100 MiB;
   metadata only for Secrets/ConfigMaps, request+response for exec/attach/
@@ -100,13 +108,6 @@ new findings without new evidence:
   unit are in `scripts/install-ha-dbus-proxy.sh` /
   `scripts/xdg-dbus-proxy-ha.service`; HA still mounts the host bus until the
   host service is installed and the chart is switched.
-- NFS `root_squash` migration canary (AR-8). Exports are narrowed (LAN + pod
-  CIDR), the avoidable root chowns are gone, the NFS PVs were rebuilt without
-  `mountPermissions`, `fsGroup` was removed from the NFS pods, Immich
-  PostgreSQL runs as UID 999, and D4TA's HOME moved to local-apps. Root squash
-  is still off because Nextcloud, Meilisearch, FreshRSS, and remote-access still
-  write/chown NFS data as root. Finish those app UID/ownership changes, then
-  flip `/exports/apps` with a canary.
 - Re-check generated Alloy instance/operator roles after upgrades (AR-7).
 - Keep the self-managed Traefik edge: no ClusterRole, providers scoped to `edge`,
   upstream CRDs applied via `scripts/apply-traefik-crds.sh`, and no application

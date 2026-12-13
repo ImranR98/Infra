@@ -179,6 +179,41 @@ type: Opaque
 stringData:
   password: "{{ .Values.NEXTCLOUD_DB_PASSWORD }}"
 ---
+# Dedicated no_root_squash export for the upstream Nextcloud entrypoint.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nextcloud-data-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: srv0-apps
+    meta.helm.sh/release-namespace: apps
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#nextcloud#nextcloud-data#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /nextcloud
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: nextcloud-data-pvc
+    namespace: apps
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -195,6 +230,7 @@ spec:
     requests:
       storage: 5Gi
   storageClassName: nfs-apps
+  volumeName: nextcloud-data-pv
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

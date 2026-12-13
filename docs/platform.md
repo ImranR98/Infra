@@ -197,7 +197,10 @@ The NFS server exports:
 - `/exports` — NFSv4 pseudo-root
 - `/exports/media` — read-only `Main/Media`, used as `/media/Music`, `/media/TV`,
   `/media/YouTube`
-- `/exports/apps` — dynamic `nfs-apps` volumes
+- `/exports/apps` — dynamic `nfs-apps` volumes, `root_squash`
+- `/exports/nextcloud`, `/exports/meili`, `/exports/freshrss`,
+  `/exports/remote-access` — dedicated `no_root_squash` exports for the app
+  entrypoints that still run as root over the same host directories
 
 The static `hostpath` claims cover the Main tree, media, and host-owned app data.
 Do not add other dynamic PVs; don't replace host-path app data with a raw
@@ -210,21 +213,19 @@ The exports are narrowed to `LAN_CIDR` plus the pod CIDR (`10.42.0.0/16`); there
 no wildcard client. The pod CIDR entry covers CNI-sourced mounts; the CSI node is
 hostNetwork and normally sources from the node LAN address.
 
-`/exports/apps` currently keeps `no_root_squash`. The NFS PVs were rebuilt
-without the immutable `mountPermissions` attribute; Immich PostgreSQL now runs
-as UID 999, D4TA's HOME is a local-apps claim, and `fsGroup` was removed from the
-NFS-backed pods. The remaining blockers are app entrypoints that still write or
-chown NFS data as root: Nextcloud, Meilisearch, FreshRSS, and the remote-access
-key material in `/wg`. Finishing root squash needs those apps to run as the
-data UID (or to pre-own the specific directories) before flipping the export.
+`/exports/apps` uses `root_squash`. The four dedicated exports above are narrow
+`no_root_squash` exceptions for app entrypoints that still chown/write their data
+as root (Nextcloud, Meilisearch, FreshRSS, and the remote-access VPN keys). The
+NFS PVs were rebuilt without `mountPermissions`, `fsGroup` was removed from the
+NFS-backed pods, Immich PostgreSQL runs as UID 999, and D4TA's HOME is a
+`local-apps` claim.
 
-The export client is intentionally `*`; the NetworkPolicy restricts NFS ingress to
-the LAN, and hostNetwork consumers are limited to trusted infrastructure. A 2026-12-12
-attempt to narrow the export client to `LAN_CIDR` made new CSI mounts fail with
-`mount.nfs: Operation not permitted`; it was reverted. Do not retry the client
-narrowing or `root_squash` without the canary described in
-[Security review notes](security-review.md#owner-accepted-risks-do-not-re-flag-without-a-trigger)
-(AR-8).
+New `nfs-apps` PVCs do not get a CSI chmod under root squash. Before creating one,
+pre-create `/exports/apps/<namespace>/<pvc>` with the app UID/GID and the mode it
+needs (for example `1000:1000 0777`); the provisioner reuses the existing
+directory. Existing app data is already owned by its runtime UID. Do not add
+another `no_root_squash` export without reviewing the entrypoint and documenting
+it in [Security review](security-review.md).
 
 PVCs labelled `auto-backup: "true"` are copied by the backup task. Use
 `backup.infra/exclude` for rebuildable caches. Media, recordings, and other

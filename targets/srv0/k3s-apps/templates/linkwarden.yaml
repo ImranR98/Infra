@@ -386,6 +386,41 @@ spec:
       storage: 5Gi
   storageClassName: nfs-apps
 ---
+# Dedicated no_root_squash export for Meilisearch's root-owned data tree.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: linkwarden-meili-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: srv0-apps
+    meta.helm.sh/release-namespace: apps
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#meili#linkwarden-meili-pv#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /meili
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: linkwarden-meili-pvc
+    namespace: apps
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -400,3 +435,4 @@ spec:
     requests:
       storage: 5Gi
   storageClassName: nfs-apps
+  volumeName: linkwarden-meili-pv

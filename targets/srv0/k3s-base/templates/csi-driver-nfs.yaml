@@ -39,7 +39,9 @@ parameters:
   share: /apps
   subDir: ${pvc.metadata.namespace}/${pvc.metadata.name}
   onDelete: retain
-  mountPermissions: "0777"
+  # No mountPermissions: the export is root_squash, so the node driver cannot
+  # chmod as root. New app directories must be pre-created with their app UID
+  # (or the app must run as the UID that creates them).
 mountOptions:
   - nfsvers=4.2
   - hard

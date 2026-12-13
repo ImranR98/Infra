@@ -5,7 +5,15 @@
 # CIDR (CNI-sourced pod traffic on this node). Never wildcard.
 /exports {{ $lanCidr }}(rw,fsid=0,crossmnt,no_subtree_check,insecure,root_squash) 10.42.0.0/16(rw,fsid=0,crossmnt,no_subtree_check,insecure,root_squash)
 /exports/media {{ $lanCidr }}(ro,fsid=9,no_subtree_check,insecure,root_squash) 10.42.0.0/16(ro,fsid=9,no_subtree_check,insecure,root_squash)
-/exports/apps {{ $lanCidr }}(rw,fsid=8,crossmnt,no_subtree_check,insecure,no_root_squash) 10.42.0.0/16(rw,fsid=8,crossmnt,no_subtree_check,insecure,no_root_squash)
+/exports/apps {{ $lanCidr }}(rw,fsid=8,crossmnt,no_subtree_check,insecure,root_squash) 10.42.0.0/16(rw,fsid=8,crossmnt,no_subtree_check,insecure,root_squash)
+# Dedicated Nextcloud data export: the upstream entrypoint still runs as root
+# and edits its data, so this one narrow exception keeps the parent export on
+# root_squash. It is the same host directory, not a copy.
+/exports/nextcloud {{ $lanCidr }}(rw,fsid=30,no_subtree_check,insecure,no_root_squash) 10.42.0.0/16(rw,fsid=30,no_subtree_check,insecure,no_root_squash)
+# Same narrow exception pattern for the remaining root-entrypoint apps.
+/exports/meili {{ $lanCidr }}(rw,fsid=31,no_subtree_check,insecure,no_root_squash) 10.42.0.0/16(rw,fsid=31,no_subtree_check,insecure,no_root_squash)
+/exports/freshrss {{ $lanCidr }}(rw,fsid=32,no_subtree_check,insecure,no_root_squash) 10.42.0.0/16(rw,fsid=32,no_subtree_check,insecure,no_root_squash)
+/exports/remote-access {{ $lanCidr }}(rw,fsid=33,no_subtree_check,insecure,no_root_squash) 10.42.0.0/16(rw,fsid=33,no_subtree_check,insecure,no_root_squash)
 {{- end -}}
 ---
 apiVersion: apps/v1
@@ -92,6 +100,14 @@ spec:
               name: media-storage
             - mountPath: /exports/apps
               name: apps-storage
+            - mountPath: /exports/nextcloud
+              name: nextcloud-storage
+            - mountPath: /exports/meili
+              name: meili-storage
+            - mountPath: /exports/freshrss
+              name: freshrss-storage
+            - mountPath: /exports/remote-access
+              name: remote-access-storage
 
             - mountPath: /var/lib/nfs/etab
               name: nfs-exports
@@ -115,6 +131,22 @@ spec:
         - name: apps-storage
           hostPath:
             path: {{ include "path.infraState" . }}/k3s_live_state/app-data
+            type: DirectoryOrCreate
+        - name: nextcloud-storage
+          hostPath:
+            path: {{ include "path.infraState" . }}/k3s_live_state/app-data/apps/nextcloud-data-pvc
+            type: DirectoryOrCreate
+        - name: meili-storage
+          hostPath:
+            path: {{ include "path.infraState" . }}/k3s_live_state/app-data/apps/linkwarden-meili-pvc
+            type: DirectoryOrCreate
+        - name: freshrss-storage
+          hostPath:
+            path: {{ include "path.infraState" . }}/k3s_live_state/app-data/apps/freshrss-extensions-pvc
+            type: DirectoryOrCreate
+        - name: remote-access-storage
+          hostPath:
+            path: {{ include "path.infraState" . }}/k3s_live_state/app-data/base/remote-access-amneziawg-pvc
             type: DirectoryOrCreate
 
 ---
