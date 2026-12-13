@@ -1,15 +1,26 @@
 {{- $lanCidr := required "LAN_CIDR must be set in config/srv0/values.yaml" .Values.LAN_CIDR -}}
 {{- define "nfs.etab" -}}
-/exports *(rw,fsid=0,crossmnt,no_subtree_check,insecure,root_squash)
-/exports/media *(ro,fsid=9,no_subtree_check,insecure,root_squash)
-/exports/apps *(rw,fsid=8,crossmnt,no_subtree_check,insecure,no_root_squash)
+{{- $lanCidr := required "LAN_CIDR must be set in config/srv0/values.yaml" .Values.LAN_CIDR -}}
+# Clients: the LAN (hostNetwork CSI node and administration) plus the pod
+# CIDR (CNI-sourced pod traffic on this node). Never wildcard.
+/exports {{ $lanCidr }}(rw,fsid=0,crossmnt,no_subtree_check,insecure,root_squash) 10.42.0.0/16(rw,fsid=0,crossmnt,no_subtree_check,insecure,root_squash)
+/exports/media {{ $lanCidr }}(ro,fsid=9,no_subtree_check,insecure,root_squash) 10.42.0.0/16(ro,fsid=9,no_subtree_check,insecure,root_squash)
+/exports/apps {{ $lanCidr }}(rw,fsid=8,crossmnt,no_subtree_check,insecure,root_squash) 10.42.0.0/16(rw,fsid=8,crossmnt,no_subtree_check,insecure,root_squash)
+# Dedicated Nextcloud data export: the upstream entrypoint still runs as root
+# and edits its data, so this one narrow exception keeps the parent export on
+# root_squash. It is the same host directory, not a copy.
+/exports/nextcloud {{ $lanCidr }}(rw,fsid=30,no_subtree_check,insecure,no_root_squash) 10.42.0.0/16(rw,fsid=30,no_subtree_check,insecure,no_root_squash)
+# Same narrow exception pattern for the remaining root-entrypoint apps.
+/exports/meili {{ $lanCidr }}(rw,fsid=31,no_subtree_check,insecure,no_root_squash) 10.42.0.0/16(rw,fsid=31,no_subtree_check,insecure,no_root_squash)
+/exports/freshrss {{ $lanCidr }}(rw,fsid=32,no_subtree_check,insecure,no_root_squash) 10.42.0.0/16(rw,fsid=32,no_subtree_check,insecure,no_root_squash)
+/exports/remote-access {{ $lanCidr }}(rw,fsid=33,no_subtree_check,insecure,no_root_squash) 10.42.0.0/16(rw,fsid=33,no_subtree_check,insecure,no_root_squash)
 {{- end -}}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: nfs-server
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   replicas: 1
   strategy:
@@ -89,6 +100,14 @@ spec:
               name: media-storage
             - mountPath: /exports/apps
               name: apps-storage
+            - mountPath: /exports/nextcloud
+              name: nextcloud-storage
+            - mountPath: /exports/meili
+              name: meili-storage
+            - mountPath: /exports/freshrss
+              name: freshrss-storage
+            - mountPath: /exports/remote-access
+              name: remote-access-storage
 
             - mountPath: /var/lib/nfs/etab
               name: nfs-exports
@@ -113,6 +132,22 @@ spec:
           hostPath:
             path: {{ include "path.infraState" . }}/k3s_live_state/app-data
             type: DirectoryOrCreate
+        - name: nextcloud-storage
+          hostPath:
+            path: {{ include "path.infraState" . }}/k3s_live_state/app-data/apps/nextcloud-data-pvc
+            type: DirectoryOrCreate
+        - name: meili-storage
+          hostPath:
+            path: {{ include "path.infraState" . }}/k3s_live_state/app-data/apps/linkwarden-meili-pvc
+            type: DirectoryOrCreate
+        - name: freshrss-storage
+          hostPath:
+            path: {{ include "path.infraState" . }}/k3s_live_state/app-data/apps/freshrss-extensions-pvc
+            type: DirectoryOrCreate
+        - name: remote-access-storage
+          hostPath:
+            path: {{ include "path.infraState" . }}/k3s_live_state/app-data/base/remote-access-amneziawg-pvc
+            type: DirectoryOrCreate
 
 ---
 ---
@@ -120,7 +155,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: nfs-etab
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 data:
   etab: |
 {{ include "nfs.etab" . | indent 4 }}
@@ -135,7 +170,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-nfs-ingress
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:
@@ -145,6 +180,9 @@ spec:
         # hostNetwork CSI node plugin — traffic arrives from node IPs.
         - ipBlock:
             cidr: {{ $lanCidr }}
+        # CNI-sourced pod traffic (kept in sync with the export clients).
+        - ipBlock:
+            cidr: 10.42.0.0/16
       ports:
         - protocol: TCP
           port: 2049
@@ -156,7 +194,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: nfs-server
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   type: ClusterIP
   ports:
@@ -164,3 +202,19 @@ spec:
       targetPort: 2049
   selector:
     app: nfs-server
+---
+# Stable client name. Existing PVs and the nfs-apps StorageClass point at
+# nfs-server.base.svc.cluster.local; this alias keeps them working after the
+# server moved to the platform namespace. Do not point PVs at the platform
+# Service directly: the namespace is an implementation detail.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nfs-server
+  namespace: base
+spec:
+  type: ExternalName
+  externalName: nfs-server.{{ .Values.PLATFORM_NAMESPACE }}.svc.cluster.local
+  ports:
+    - name: nfs
+      port: 2049

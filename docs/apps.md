@@ -10,8 +10,8 @@ are authoritative for the current set.
   and other services. Examples include Immich, Jellyfin, Frigate, Home Assistant
   and Nextcloud; the chart values are the real list.
 - **`vps0` (Compose)** — the public edge and the apps that terminate there.
-  Examples include Plausible, Obtainium Apps, Uptime Kuma and Owncast; “and other
-  public apps” is the intended level of detail.
+  Examples include Plausible, Obtainium Apps and Uptime Kuma; “and other public
+  apps” is the intended level of detail.
 - **`bigpc` (Compose)** — local model inference via llama.cpp.
 - **`pc` (Compose)** — Syncthing.
 - **`rpi` (Compose)** — a camera stream feeding the NVR.
@@ -76,6 +76,10 @@ D4TA is an example of a suite that ships as one chart, one host and one config
 checkout. The internal modules talk over the Service; the public hostname carries
 the dashboard and module routes. Do not split a suite like this into per-module
 hosts or deployment names.
+
+The edge route is `EDGE_ROUTES.data` in `targets/srv0/k3s-edge/values.yaml`.
+Keep `d4ta.ingress.enabled: false`; `d4ta.ingress.host` is still consumed for the
+suite's `PUBLIC_URL`, and validation checks it matches `data.<SERVICES_DOMAIN>`.
 
 ### D4TA proxy support
 

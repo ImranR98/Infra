@@ -2,7 +2,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: syncthing-config-pvc
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   labels:
     auto-backup: "true"
   annotations:
@@ -20,7 +20,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: syncthing
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   replicas: 1
   strategy:
@@ -34,7 +34,6 @@ spec:
         app: syncthing
     spec:
       automountServiceAccountToken: false
-      hostNetwork: true
       securityContext:
         runAsUser: {{ .Values.MY_UID }}
         runAsGroup: {{ .Values.MY_UID }}
@@ -49,7 +48,9 @@ spec:
       initContainers:
         - name: fix-perms
           image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
-          command: ["sh", "-c", "chown -R {{ .Values.MY_UID }}:{{ .Values.MY_UID }} /var/syncthing/config; chown {{ .Values.MY_UID }}:{{ .Values.MY_UID }} /var/syncthing/data"]
+          # The config claim is NFS (0777); only the hostPath data tree needs
+          # the root chown.
+          command: ["sh", "-c", "chown {{ .Values.MY_UID }}:{{ .Values.MY_UID }} /var/syncthing/data"]
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false
@@ -86,9 +87,6 @@ spec:
             capabilities:
               drop:
                 - ALL
-          # hostNetwork: the pod uses the node resolver, which cannot resolve
-          # the in-cluster egress-proxy Service. Keep Syncthing on direct
-          # egress and out of the observation set.
           env:
             - name: STGUIADDRESS
               value: "127.0.0.1:8384"
@@ -96,18 +94,27 @@ spec:
             # Clear it when using the explicit --config/--data split.
             - name: STHOMEDIR
               value: ""
+          # Not hostNetwork: the pod must not see the node IP as its source,
+          # otherwise it is implicitly trusted by the NFS server's node-IP
+          # export. Host ports keep LAN peers working.
+          ports:
+            - name: sync-tcp
+              containerPort: 22000
+              hostPort: 22000
+              protocol: TCP
+            - name: sync-udp
+              containerPort: 21027
+              hostPort: 21027
+              protocol: UDP
           # CPU is 500m because it runs a steady ~0.34 cores; the memory tier
           # alone would only reserve 250m.
           {{- include "infra.resources" (dict "tier" "3xlarge" "cpu" "500m") | nindent 10 }}
           readinessProbe:
-            # A TCP probe against the TLS listener made kubelet open and drop
-            # a connection every 30s, which Syncthing logged as "Failed TLS
-            # handshake: EOF". Use the unauthenticated API health endpoint;
-            # the GUI binds loopback (STGUIADDRESS), so probe 127.0.0.1.
-            httpGet:
-              path: /rest/noauth/health
-              port: 8384
-              host: 127.0.0.1
+            # The GUI binds pod loopback (127.0.0.1); a kubelet tcpSocket probe
+            # with host 127.0.0.1 runs on the node and can never reach it.
+            # Probe the pod's sync listener instead, which is what peers use.
+            tcpSocket:
+              port: 22000
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
@@ -137,3 +144,26 @@ spec:
           hostPath:
             path: {{ include "path.syncthingData" . }}
             type: DirectoryOrCreate
+---
+# LAN peers may reach Syncthing's sync ports; the pod itself uses the pod
+# network (10.42.x), so it is not a hostNetwork NFS client.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: syncthing-peer-ingress
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+spec:
+  podSelector:
+    matchLabels:
+      app: syncthing
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: {{ .Values.LAN_CIDR }}
+      ports:
+        - port: 22000
+          protocol: TCP
+        - port: 21027
+          protocol: UDP

@@ -5,7 +5,7 @@ linked pages.
 
 ## K3s on srv0, Compose elsewhere
 
-`srv0` runs Kubernetes because its app set uses Deployments, Gateway routes,
+`srv0` runs Kubernetes because its app set uses Deployments, edge routes,
 cert-manager, PVCs, and NetworkPolicies. The satellites are simple enough for Compose.
 The public-exposure client stays a Compose sidecar so it survives a K3s outage. See
 [Architecture](architecture.md).
@@ -25,18 +25,68 @@ and the `home.*` tree. Both run Authelia, CrowdSec, and geoblock. The duplicatio
 deliberate: each host stays independently defensible. See
 [Public edge](public-edge.md).
 
+## Owncast stays retired
+
+Owncast was removed in `1466c988` and is not part of the app set. If it is ever
+needed again, use the pre-`febce497` token sidecar, not Authelia forward-auth.
+
+Owncast's admin UI and API use HTTP Basic Auth (`admin` plus the admin password)
+on `/admin` and `/api/admin`. Authelia's forward-auth also treats the
+`Authorization` header as an authentication strategy, so the two layers fight over
+the same header. Authelia can reject the browser's Owncast credentials with a 401,
+or answer an XHR/navigation with a 302/303 to the auth portal. The admin page can
+load while API writes fail, and fetch calls can follow the redirect and receive the
+portal HTML instead of JSON. This is the two-Basic-Auth failure described in
+[Owncast issue #2653](https://github.com/owncast/owncast/issues/2653) and
+[discussion #2645](https://github.com/owncast/owncast/discussions/2645); the
+[Jellyfin/Authelia discussion #8611](https://github.com/authelia/authelia/discussions/8611)
+shows the same header conflict. The token sidecar was the project's chosen
+workaround after Authelia proved incompatible; `febce497` briefly reintroduced
+Authelia on the admin paths and regressed it. The admin-only variant is known not
+to work; do not repeat it.
+
+The last working pattern was the `owncast-auth` sidecar, introduced in
+`de71603c` and hardened in `384f3ce5` (deleted in `febce497`; recover it with
+`git show febce497^:targets/vps0/compose/files/owncast-auth/auth.py`). It is a
+small forward-auth service that checks its own `owncast_token` cookie or `?token=`
+parameter, compares the token in constant time, and returns 200/401 without
+touching `Authorization`, so Owncast's Basic Auth still works. Add it to the
+`traefik` network with `<<: *hardening`, a digest-pinned Python image, and
+`OWNCAST_ACCESS_TOKEN` from `config/vps0/compose.env`. Apply the `owncast-auth`
+middleware to the admin router, or to every route if the viewer must also be
+private; keep the viewer public only if that is intentional. Owncast's own admin
+password remains the app-level gate either way.
+
+RTMP is separate: Traefik's TCP router can terminate TLS and match the host, but
+Authelia and CrowdSec HTTP middlewares do not apply. Protect ingest with a strong
+stream key and, where possible, restrict port 1935 at the host firewall. Do not
+put `authelia@file` on an Owncast router.
+
 ## NFS retained
 
 NFS latency is accepted because several apps share bulk data and the observability
 stores. `local-apps` covers SQLite/POSIX workloads and the static `hostpath` PVs pin
 the Main tree. See [Platform: storage](platform.md#storage).
 
-## One exact-SAN edge certificate
+## One exact-SAN edge certificate from one route map
 
-`edge-tls` covers the union of `PUBLIC_HOSTS`/`PRIVATE_HOSTS` and is attached to both
-secure listeners. There are no wildcards or per-app certificates. Private whole-app
-routes are gated by `websecure`-only placement plus the `private-access` middleware.
-See [Public edge](public-edge.md).
+`EDGE_ROUTES` in `targets/srv0/k3s-edge/values.yaml` is the only hostname
+inventory. The `srv0-edge` release generates the `edge-tls` SANs, the
+`IngressRoute`s, and the `edge`-namespace ExternalName aliases in one pass. There are no wildcards,
+per-app certificates, or separate public/private host lists. Private whole-app
+routes are gated by `websecure`-only placement plus the `private-access`
+middleware. See [Public edge](public-edge.md).
+
+## Self-managed, namespaced Traefik edge
+
+The k3s Traefik addon is disabled. `srv0-base` owns the pinned `traefik` chart
+HelmChart CR and installs it into `edge`; `srv0-edge` owns the routing layer.
+The upstream chart's `crds/` installs the CRDs, and
+`scripts/apply-traefik-crds.sh` applies them on upgrades. Traefik watches only
+`edge`, has one namespaced Role/RoleBinding, and uses ExternalName aliases to
+reach `base`/`apps` Services. The chart ClusterRole, base/apps Secret reads, and
+the Gateway API provider is gone. Do not re-enable the addon or add a
+cluster-scoped Traefik Role.
 
 ## App egress is broad at L3; ingress is the boundary
 
@@ -118,15 +168,24 @@ Secrets in `base`, which would expose Authelia, Grafana, Renovate and ntfy secre
 ## Upstream charts before custom templates
 
 Official upstream project charts and maintained `bjw-s/app-template` are preferred
-over hand-written Deployments. Two replacements stay custom because the upstream
-alternative is worse:
+over hand-written Deployments. The NFS server keeps its tiny Alpine image because
+the popular containerized alternative has not been updated since 2020.
 
-- the system-upgrade controller keeps its least-privilege RBAC; Rancher's chart binds
-  it to `cluster-admin`;
-- the NFS server keeps its tiny Alpine image; the popular containerized alternative
-  has not been updated since 2020.
+The node-upgrade controller uses the official Rancher release manifests with the
+raw `kubectl apply` commands in [Operations](operations.md#deploy). The official
+chart ships no Plan CRD and binds the controller to `cluster-admin`; the release
+manifests include the CRD and upstream's least-privilege RBAC, so no vendored CRD
+or third-party chart is needed.
 
 See [Platform: Helm](platform.md#helm).
+
+## srv0-base is a normal Helm release
+
+`srv0-base` is deployed with `helm upgrade --install`. Its release Secret in
+`base` contains the rendered manifests, including Secret values. This is accepted
+so the deploy path stays raw Helm: the alternative, `helm template` +
+`kubectl apply`, needed a PVC-specific wrapper. See
+[Security review](security-review.md#owner-accepted-risks-do-not-re-flag-without-a-trigger).
 
 ## Backups are label-driven
 

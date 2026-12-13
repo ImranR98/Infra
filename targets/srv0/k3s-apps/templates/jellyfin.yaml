@@ -166,52 +166,6 @@ spec:
           persistentVolumeClaim:
             claimName: arrstack-media-pvc
 ---
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: jellyfin-ratelimit
-  namespace: base
-spec:
-  rateLimit:
-    average: 25
-    burst: 50
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: jellyfin-ingress
-  namespace: base
-spec:
-  parentRefs:
-    - name: srv0
-      sectionName: websecure
-    {{- if ne .Values.BOOTSTRAP_PRIVATE_APPS "true" }}
-    - name: srv0
-      sectionName: websecure-proxy
-    {{- end }}
-  hostnames:
-    - tv.{{ .Values.SERVICES_DOMAIN }}
-  rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: crowdsec-bouncer
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: jellyfin-ratelimit
-      backendRefs:
-        - name: jellyfin
-          namespace: apps
-          port: 8096
----
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -232,11 +186,11 @@ spec:
         - podSelector:
             matchLabels:
               app: sonarr
-        # Health exporter (base/infra-health-exporter) probes /health to make
-        # stalled request pipelines observable.
+        # Health exporter (platform/infra-health-exporter) probes /health to
+        # make stalled request pipelines observable.
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: base
+              kubernetes.io/metadata.name: {{ .Values.PLATFORM_NAMESPACE }}
           podSelector:
             matchLabels:
               app: infra-health-exporter

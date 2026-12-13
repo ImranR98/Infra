@@ -32,3 +32,33 @@ data:
   https_proxy: {{ include "infra.proxyBroadUrl" . | quote }}
   NO_PROXY: {{ include "infra.noProxy" . | quote }}
   no_proxy: {{ include "infra.noProxy" . | quote }}
+
+---
+# Home Assistant runs in apps-privileged and mounts the strict proxy env by
+# name, so the ConfigMap needs a copy in its own namespace. The values are the
+# same as the apps copy.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egress-proxy-env
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+data:
+  HTTP_PROXY: {{ include "infra.proxyUrl" . | quote }}
+  HTTPS_PROXY: {{ include "infra.proxyUrl" . | quote }}
+  http_proxy: {{ include "infra.proxyUrl" . | quote }}
+  https_proxy: {{ include "infra.proxyUrl" . | quote }}
+  NO_PROXY: {{ include "infra.noProxy" . | quote }}
+  no_proxy: {{ include "infra.noProxy" . | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egress-proxy-broad-env
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+data:
+  HTTP_PROXY: {{ include "infra.proxyBroadUrl" . | quote }}
+  HTTPS_PROXY: {{ include "infra.proxyBroadUrl" . | quote }}
+  http_proxy: {{ include "infra.proxyBroadUrl" . | quote }}
+  https_proxy: {{ include "infra.proxyBroadUrl" . | quote }}
+  NO_PROXY: {{ include "infra.noProxy" . | quote }}
+  no_proxy: {{ include "infra.noProxy" . | quote }}

@@ -34,6 +34,19 @@ In another terminal:
 ```bash
 bash scripts/validate.sh srv0
 
+# Official SUC controller. Idempotent; re-run when the pinned release changes.
+# The base chart owns the Plans, so install the controller first.
+SUC_VERSION=v0.21.1
+kubectl apply --server-side --force-conflicts -f \
+  "https://github.com/rancher/system-upgrade-controller/releases/download/${SUC_VERSION}/crd.yaml"
+kubectl apply --server-side --force-conflicts -f \
+  "https://github.com/rancher/system-upgrade-controller/releases/download/${SUC_VERSION}/system-upgrade-controller.yaml"
+kubectl label namespace system-upgrade \
+  pod-security.kubernetes.io/enforce=privileged \
+  pod-security.kubernetes.io/audit=restricted \
+  pod-security.kubernetes.io/warn=restricted --overwrite
+kubectl -n system-upgrade rollout status deployment/system-upgrade-controller --timeout=180s
+
 helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespace \
   -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml \
   --dependency-update --timeout 15m
@@ -41,11 +54,104 @@ helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespac
 helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespace \
   -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml \
   --dependency-update --timeout 15m
+
+# On a Traefik chart bump, before srv0-edge/base:
+bash scripts/apply-traefik-crds.sh
+
+helm upgrade --install srv0-edge targets/srv0/k3s-edge -n edge \
+  -f targets/srv0/k3s-edge/values.yaml -f config/srv0/values.yaml \
+  --timeout 10m
 ```
 
-Apply `base` before `apps`; delete in reverse order. Both releases build their chart
-dependencies into the gitignored `charts/` directory; `validate.sh` does this, and
-`--dependency-update` covers direct Helm runs.
+Apply the controller, then `base`, then `apps`, then `edge`. The controller
+commands are idempotent and only need to run when `SUC_VERSION` changes; the base
+chart owns the Plans. `srv0-base` is a normal Helm release; its release Secret in
+`base` contains the rendered Secret values (accepted; see
+[Security review](security-review.md#owner-accepted-risks-do-not-re-flag-without-a-trigger)).
+`srv0-base` and `srv0-apps` build their chart dependencies into the gitignored
+`charts/` directory; `validate.sh` does this, and `--dependency-update` covers
+direct runs. `k3s-edge` has no dependencies but needs the `edge` namespace from
+`srv0-base`.
+
+The first `helm upgrade --install srv0-base` after a kubectl-applied state needs
+`--take-ownership`; normal upgrades do not.
+
+After a HelmChart upgrade, drop the installer identity the k3s helm-controller
+leaves behind:
+
+```bash
+kubectl get helmcharts.helm.cattle.io -A -o json |
+  jq -r '.items[] | [.metadata.namespace,.metadata.name] | @tsv' |
+  while IFS=$'\t' read -r ns chart; do
+    kubectl -n "$ns" get job "helm-install-$chart" \
+      -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}' |
+      grep -qx True || continue
+    kubectl -n "$ns" delete sa "helm-$chart" --ignore-not-found
+    kubectl delete clusterrolebinding "helm-$ns-$chart" --ignore-not-found
+  done
+```
+
+The completed `helm-install-*` Jobs stay; deleting one makes the controller
+recreate the Job/SA/CRB trio.
+
+Traefik is self-managed by `srv0-base`; the k3s addon is disabled in
+`scripts/k3s-server-config-common.yaml`. The upstream chart's `crds/` installs
+the CRDs on first install; Helm does not upgrade them, so run
+`bash scripts/apply-traefik-crds.sh` before a Traefik chart bump (it renders the
+same pinned version and applies only its CRDs server-side). The edge routing
+objects live in the separate `srv0-edge` release.
+
+Existing-node cutover (maintenance window):
+
+```bash
+# Back up the old routes/releases; keep the old edge-tls Secret until stable.
+kubectl get ingressroute,middleware,tlsoption,tlsstore,traefikservice -A -o yaml \
+  > /tmp/traefik-crs-before-edge.yaml
+helm get values -n kube-system traefik > /tmp/traefik-values-before-edge.yaml
+kubectl get secret -n base edge-tls -o yaml > /tmp/edge-tls-before-edge.yaml
+
+# Disable the k3s addon and restart. Check the config first: if a disable: key
+# already exists, merge `traefik` into it instead of appending a duplicate key.
+sudo grep -n '^disable' /etc/rancher/k3s/config.yaml || true
+sudo sh -c 'grep -q "^disable:" /etc/rancher/k3s/config.yaml || printf "\ndisable: [traefik]\n" >> /etc/rancher/k3s/config.yaml'
+sudo systemctl restart k3s
+
+# Pre-create edge, apply the pinned upstream CRDs before the base chart applies
+# its HelmChart CR, and keep the existing certificate for the cutover.
+kubectl create namespace edge --dry-run=client -o yaml | kubectl apply -f -
+bash scripts/apply-traefik-crds.sh
+crd_wait=0
+until kubectl get crd ingressroutes.traefik.io >/dev/null 2>&1 && \
+      kubectl get crd middlewares.traefik.io >/dev/null 2>&1; do
+  crd_wait=$((crd_wait + 1))
+  [ "$crd_wait" -lt 60 ] || { echo "CRDs did not become ready" >&2; exit 1; }
+  sleep 2
+done
+kubectl get secret -n base edge-tls -o json |
+  jq 'del(.metadata.resourceVersion,.metadata.uid,.metadata.creationTimestamp,
+          .metadata.managedFields,.metadata.selfLink) |
+      .metadata.namespace = "edge"' |
+  kubectl apply -f -
+
+# Run the SUC controller block from the deploy section first, then adopt the
+# pre-created edge namespace into the base release.
+helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespace \
+  -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml \
+  --dependency-update --take-ownership --timeout 15m
+helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespace \
+  -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml \
+  --dependency-update --timeout 15m
+helm upgrade --install srv0-edge targets/srv0/k3s-edge -n edge \
+  -f targets/srv0/k3s-edge/values.yaml -f config/srv0/values.yaml \
+  --timeout 10m
+
+# Verify; then remove the old base Secret.
+kubectl get ds,role,rolebinding -n edge
+kubectl rollout status ds/traefik -n edge --timeout=300s
+kubectl rollout restart ds/crowdsec-agent -n base
+kubectl rollout status ds/crowdsec-agent -n base --timeout=120s
+kubectl delete secret -n base edge-tls
+```
 
 ### Compose targets
 
@@ -181,9 +287,11 @@ validate, merge, then deploy.
 - Tooling pins such as `HELM_VERSION` in `scripts/prereqs.sh` apply on the next
   `bash scripts/prereqs.sh` run on each machine; it upgrades an existing helm
   when the version differs. No cluster rollout applies them.
-- K3s upgrades are handled by the `system-upgrade-controller` Plans in
-  `targets/srv0/k3s-base/templates/system-upgrade.yaml`; treat a Plan bump as a
-  maintenance-window change and verify the HelmChartConfig customizations afterward.
+- K3s upgrades are handled by the `server-plan`/`agent-plan` in
+  `targets/srv0/k3s-base/templates/system-upgrade.yaml`; the controller itself is
+  installed from the pinned official Rancher release with the raw `kubectl apply`
+  commands in the deploy section. Treat either version bump as a maintenance-window
+  change and verify the HelmChartConfig customizations afterward.
 
 See the `renovate-pr-ops` skill for the full PR/deploy workflow.
 
@@ -228,13 +336,27 @@ password or notification).
   unlocked host.
 - **vps0 Authelia**: edit `config/vps0/authelia/` then run
   `bash scripts/render-vps0-authelia.sh` before deploying.
+- **API audit log**: `sudo tail -f /var/lib/rancher/k3s/server/logs/audit.log`
+  on srv0. It rotates locally (7 days / 7 files / 100 MiB) and is not shipped to
+  Loki. Use it for exec/attach/portforward and RBAC-change forensics; Secret
+  bodies are never recorded.
+- **Secrets encryption**: `sudo k3s secrets-encrypt status` must report
+  `Encryption Status: Enabled`. After enabling it on an existing cluster, run
+  `sudo k3s secrets-encrypt reencrypt -f` once to rewrite existing Secrets. Back
+  up `/var/lib/rancher/k3s/server/cred/encryption-config.json` with the server
+  data dir; do not delete the key or the etcd snapshots cannot be restored.
+- **Apply K3s hardening to an existing node**: `sudo bash
+  scripts/apply-k3s-hardening.sh --reencrypt`. It backs up
+  `/etc/rancher/k3s/config.yaml`, installs the audit policy, appends the missing
+  audit/encryption keys, restarts K3s, and prints the audit log and
+  `secrets-encrypt status`. Control-plane restart; run in a maintenance window.
 - **NFS changes**: static PVs are immutable. Changing a `share` requires stopping the
   consuming app, deleting/recreating the PV/PVC, and re-deploying; data lives on the
   host paths. Test subdirectory mounts from the CSI node pod before switching.
-- **Certificates**: `edge-tls` is re-issued on the next
-  `srv0-base` deploy after `PUBLIC_HOSTS`/`PRIVATE_HOSTS` changes. The CrowdSec
-  cert-roll CronJob handles its own leaf/CA rotation; its Role is intentionally
-  limited to the five cert Secrets and four CrowdSec workloads.
+- **Certificates**: `edge-tls` is re-issued on the next `srv0-edge` deploy after
+  `EDGE_ROUTES` changes. The CrowdSec cert-roll CronJob handles its own leaf/CA
+  rotation; its Role is intentionally limited to the five cert Secrets and four
+  CrowdSec workloads.
 - **Alerting**: edit `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml`
   (rules) or `grafana-policies.yaml` (notification policy), deploy `srv0-base`,
   then run the Grafana checks above. The contact point and ntfy token live in the
@@ -255,10 +377,11 @@ password or notification).
 |---|---|---|
 | `prereqs.sh` | any machine | Packages, Helm, Docker, machine-fact `.env`, state dirs |
 | `init-config.sh` | any machine | Copy config templates; `--detect` sets srv0 `MY_UID` |
-| `validate.sh` | any machine | Deploy preflight; host-gated checks on the target |
+| `validate.sh` | any machine | Deploy preflight: config, Helm render, image and security policy |
 | `kubeconfig-unlock.sh` | srv0 | Temporary dev kubeconfig; root-only admin config stays 0600 |
 | `k3s-server.sh` / `k3s-join.sh` | node | Provision/replace K3s nodes |
 | `k3s-node-prep.sh` | node | Sysctls/firewall; called by the K3s scripts |
+| `apply-k3s-hardening.sh` | srv0 (root) | Backfill audit/encryption config on an existing server |
 | `egress-report.sh` | any machine with kubectl | Squid client-IP → pod → domain report |
 | `update-node-ip.sh` | srv0 | Node-IP/etcd/flannel update |
 | `preboot.sh` | srv0 | Initramfs LUKS unlock |

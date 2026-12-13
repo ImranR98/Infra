@@ -1,49 +1,10 @@
 ---
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: qbittorrent-ingress
-  namespace: base
-spec:
-  parentRefs:
-    - name: srv0
-      sectionName: websecure
-    - name: srv0
-      sectionName: websecure-proxy
-  hostnames:
-    - qbittorrent.{{ .Values.SERVICES_DOMAIN }}
-  rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: geoblock
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: crowdsec-bouncer
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: forwardauth-authelia
-      backendRefs:
-        - name: qbittorrent
-          namespace: apps
-          port: 8080
----
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-qbittorrent-ingress
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:
@@ -51,14 +12,18 @@ spec:
   ingress:
     - from:
         - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [radarr, sonarr, prowlarr]
+        - namespaceSelector:
             matchLabels:
-              app: radarr
-        - podSelector:
-            matchLabels:
-              app: sonarr
-        - podSelector:
-            matchLabels:
-              app: prowlarr
+              kubernetes.io/metadata.name: apps
+          podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [radarr, sonarr, prowlarr]
       ports:
         - port: 8080
   policyTypes:
@@ -68,7 +33,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: qbittorrent-config-pvc
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   labels:
     auto-backup: "true"
 spec:
@@ -87,7 +52,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: qbittorrent-conf
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 data:
   qBittorrent.conf: |
     [LegalNotice]
@@ -108,7 +73,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: qbittorrent-wg
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 type: Opaque
 stringData:
   pubexp-qbt0.conf: |
@@ -130,7 +95,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: qbittorrent
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   replicas: 1
   strategy:
@@ -203,7 +168,7 @@ spec:
           lifecycle:
             postStart:
               exec:
-                command: ["sh", "-c", "mkdir -p /data/downloads/incomplete /data/Movies /data/TV && chown -R {{ .Values.MY_UID }}:{{ .Values.MY_UID }} /data/downloads /data/Movies /data/TV"]
+                command: ["sh", "-c", "mkdir -p /data/downloads/incomplete /data/Movies /data/TV"]
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -262,7 +227,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: qbittorrent
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   type: ClusterIP
   selector:
@@ -270,3 +235,47 @@ spec:
   ports:
     - port: 8080
       targetPort: 8080
+
+---
+# qBittorrent moves to apps-privileged but shares the arrstack media tree with
+# Jellyfin/Radarr/Sonarr (apps). NFS PVs bind to one PVC, so create a second
+# static PV over the same subdirectory and a same-named claim in the privileged
+# namespace. The subDir and server stay identical; data is shared, not copied.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: arrstack-media-privileged-pv
+spec:
+  capacity:
+    storage: 4Ti
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#apps#apps/arrstack-media-pvc#arrstack-media-privileged#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /apps
+      subDir: apps/arrstack-media-pvc
+      onDelete: retain
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: arrstack-media-pvc
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: nfs-apps
+  resources:
+    requests:
+      storage: 4Ti
+  volumeName: arrstack-media-privileged-pv

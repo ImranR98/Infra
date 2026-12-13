@@ -216,9 +216,11 @@ Push `master` first so remote checkouts can `git pull`. Present one consolidated
 ask, then deploy in risk order using
 [references/deploy-and-verify.md](references/deploy-and-verify.md):
 
-1. srv0: `bash scripts/validate.sh srv0` then the two `helm upgrade --install`
-   commands inside an unlock session (`srv0-base` → `srv0-apps` →
-   helm-controller, rollout, pod, restart, and `/readyz` checks).
+1. srv0: `bash scripts/validate.sh srv0`, then the raw deploy commands in
+   [docs/operations.md](../../../docs/operations.md#deploy): the SUC
+   `kubectl apply` block when the pin changes, `helm upgrade --install
+   srv0-base`, `srv0-apps`, and `srv0-edge`, followed by the helm-controller,
+   rollout, pod, restart, and `/readyz` checks.
 2. srv0 compose sidecars that changed (for example the public-exposure client).
 3. vps0: compose `up -d <changed services>` over SSH, using the user-supplied
    target and verified repo path.
@@ -253,6 +255,20 @@ The nfs-server image source still lives in this repo:
 This is a normal two-step Infra flow: merge the Dockerfile/base bump, let the
 image workflow publish on master, then the next scheduled Renovate run opens the
 nfs-server digest PR. Merge that PR, then deploy.
+
+### SUC, K3s and other updates
+
+- **SUC controller bump:** update `SUC_VERSION` in `docs/operations.md`
+  (Renovate may open it), run the raw SUC `kubectl apply` block in the deploy
+  section, wait for the controller rollout, and verify both Plans are
+  `Complete=True`.
+- **K3s bump:** update `version:` in both Plans in
+  `targets/srv0/k3s-base/templates/system-upgrade.yaml`, deploy `srv0-base`,
+  then follow the upgrade-watch playbook. Re-run `kubeconfig-unlock.sh` after
+  the node restart.
+- **Other chart/app updates:** deploy the owning release in the raw order.
+  After any HelmChart change, run the installer cleanup loop in
+  `docs/operations.md` to drop the standing installer SA/CRB.
 
 ## Phase 7 — Verify and report
 

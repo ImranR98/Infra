@@ -14,6 +14,13 @@ AUTHELIA_ACCESS_CONTROL_RULES: ""
 # LAN CIDR used by the egress/NFS/readiness NetworkPolicies. Set in config.
 LAN_CIDR: ""
 
+# PSA exception namespaces. `platform` holds privileged infrastructure
+# (NFS, Falco, device plugin, VPN, monitoring collectors, CrowdSec); the
+# remaining base workloads enforce baseline. Renaming these requires a
+# coordinated PVC/PV and NetworkPolicy migration.
+PLATFORM_NAMESPACE: platform
+APPS_PRIVILEGED_NAMESPACE: apps-privileged
+
 # Egress-proxy phase.
 #   log-only: allow every proxy destination and keep direct app egress as a
 #             fallback. Use this while observing which apps honor the proxy.
@@ -21,3 +28,91 @@ LAN_CIDR: ""
 #             80/443 egress is removed from those pods; Squid applies its
 #             allowlist.
 EGRESS_PROXY_MODE: "enforce"
+
+# Alloy collectors from the upstream chart. The k8s-monitoring chart still
+# renders the ConfigMaps; these releases consume them by name.
+alloy-metrics:
+  namespaceOverride: platform
+  fullnameOverride: srv0-alloy-metrics
+  image:
+    tag: v1.22.0
+  controller:
+    type: daemonset
+    tolerations:
+      - operator: Exists
+    volumes:
+      extra:
+        - name: release-info
+          configMap:
+            name: k8s-monitoring-release-info
+  alloy:
+    configMap:
+      create: false
+      name: k8s-monitoring-alloy-metrics
+      key: config.alloy
+    clustering:
+      enabled: true
+      name: alloy-metrics
+    listenAddr: 0.0.0.0
+    mounts:
+      extra:
+        - name: release-info
+          mountPath: /etc/release-info
+          readOnly: true
+    resources:
+      requests:
+        cpu: 100m
+        memory: 1Gi
+      limits:
+        memory: 4Gi
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+      seccompProfile:
+        type: RuntimeDefault
+  serviceAccount:
+    create: false
+    name: srv0-alloy
+  rbac:
+    create: false
+
+alloy-logs:
+  namespaceOverride: platform
+  fullnameOverride: srv0-alloy-logs
+  image:
+    tag: v1.22.0
+  controller:
+    type: daemonset
+    tolerations:
+      - operator: Exists
+  alloy:
+    configMap:
+      create: false
+      name: k8s-monitoring-alloy-logs
+      key: config.alloy
+    clustering:
+      enabled: true
+      name: alloy-logs
+    listenAddr: 0.0.0.0
+    mounts:
+      varlog: true
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+      limits:
+        memory: 1Gi
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+      seLinuxOptions:
+        type: spc_t
+      seccompProfile:
+        type: RuntimeDefault
+  serviceAccount:
+    create: false
+    name: srv0-alloy
+  rbac:
+    create: false

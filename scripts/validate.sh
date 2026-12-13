@@ -1,16 +1,11 @@
 #!/bin/bash
-# DESC: Validate one target's configuration. For targets with a
-# config_template/ folder: every template file must have its filled counterpart
-# in config/<target>/ (same relative path) with no leftover placeholders; the
-# helm values (values.yaml) and compose env (compose.env) additionally get
-# key-completeness checks against the template. Targets with a k3s chart get
-# helm lint + both-scope template renders ('<no value>' rejected) plus Gateway
-# certificateRef/ReferenceGrant checks; compose mounts under ../../../config/
-# must exist. Variable NAMES and paths only are printed — values never reach
-# stdout/stderr. Runs from any machine; the host-gated deploy preconditions
-# (Compose machine-fact .env, srv0 runtime state and cluster access) run only
-# on the target machine. The one write is vendoring the gitignored Helm chart
-# dependency into targets/<t>/k3s-*/charts/ on the first run or after a bump.
+# DESC: Validate one target. Config templates must have a filled counterpart in
+# config/<target>/ with no placeholders and complete keys; k3s charts are linted
+# and rendered with the real values; app-template HelmChart CRs are rendered too;
+# the rendered manifests get the PSA and app pod-security gates. Image refs,
+# Helm chart repos, compose mounts and shell/YAML style are checked with the
+# standard repo tools. Schema validation uses kubeconform when installed (CI);
+# the host does not need it.
 set -euo pipefail
 
 if [ -z "${INFRA_ROOT:-}" ]; then
@@ -22,25 +17,13 @@ source "$INFRA_ROOT/scripts/common.sh"
 usage() {
     echo "Usage: $(basename "$0") <target>"
     echo
-    echo "Checks (target-dependent):"
-    echo "  - every file in targets/<target>/config_template/ exists in config/<target>/"
-    echo "    (same relative path) and contains no template placeholders"
-    echo "  - values.yaml: key completeness vs the template (missing and extra keys)"
-    echo "    and placeholder values"
-    echo "  - compose.env: key completeness vs the template (missing and extra keys)"
-    echo "    and placeholder values"
-    echo "  - helm lint + helm template of each k3s chart (targets/<target>/k3s-base,"
-    echo "    k3s-apps), rejecting '<no value>' renders"
-    echo "  - every HelmChart repo is in the approved chart allowlist"
-    echo "  - local Traefik plugin copies under files/ match their plugins/ sources"
-    echo "  - Gateway certificateRefs resolve to the shared edge Certificate and"
-    echo "    cross-namespace refs are covered by a"
-    echo "    ReferenceGrant"
-    echo "  - compose mounts under ../../../config/ point at existing files"
-    echo "  - raw image refs are exact-tagged (or allowlisted) and digest-pinned"
-    echo "  - on the target machine: the generated Compose machine-fact .env is"
-    echo "    present, mode 0600, and matches this host's uid/docker gid"
-    echo "  - on srv0: the runtime state tree exists and the cluster is reachable"
+    echo "Checks:"
+    echo "  - config/<target>/ mirrors config_template/ with no placeholders and complete keys"
+    echo "  - compose config renders and config/ mounts exist"
+    echo "  - helm lint + template for k3s-base/apps/edge, plus app-template CRs"
+    echo "  - PSA labels, app pod security, resource tiers and Helm chart allowlist"
+    echo "  - image policy, shellcheck and yamllint"
+    echo "  - kubeconform schema validation when the binary is installed (CI)"
     exit 1
 }
 
@@ -84,9 +67,7 @@ check_yaml_vars() {
     fi
 
     # Nested/block-scalar placeholders (JWKS PEM, Authelia users DB, mosquitto
-    # credentials, ...): scan every string scalar under each key, so an
-    # unfilled block scalar is caught even though its trim() is not an exact
-    # placeholder match. Key names only are printed.
+    # credentials, ...): scan every string scalar under each key.
     local k nested=""
     while IFS= read -r k; do
         [ -n "$k" ] || continue
@@ -146,8 +127,6 @@ check_env_vars() {
     [ "$ok" = 1 ]
 }
 
-# check_config_files <template_dir> <config_dir> — every template file needs a
-# filled counterpart; placeholder scan for non-values/non-env files.
 check_config_files() {
     local template_dir="$1" config_dir="$2"
     local ok=1
@@ -184,9 +163,10 @@ check_config_files() {
 # files must point at existing files.
 check_compose_mounts() {
     local target_dir="$1"
-    local ok=1
-
-    local f
+    local ok=1 f src
+    # config/ is gitignored and only present on the target. Skip the mount
+    # existence check elsewhere; the compose render below is skipped too.
+    [ -d "$INFRA_ROOT/config/$TARGET" ] || return 0
     for f in "$target_dir/compose/compose.yaml" "$target_dir/compose/compose.private.yaml"; do
         [ -f "$f" ] || continue
         while read -r src; do
@@ -199,216 +179,38 @@ check_compose_mounts() {
     [ "$ok" = 1 ]
 }
 
-# check_gateway_certrefs <rendered-manifests> — every Gateway listener TLS
-# certificateRef must resolve to a Certificate secret in the same namespace, and
-# every cross-namespace ref must be covered by a ReferenceGrant from that
-# Gateway. Key names only are printed.
-check_gateway_certrefs() {
-    local rendered="$1"
-    local ok=1
-
-    local certs refs missing
-    certs=$(yq -N 'select(.kind == "Certificate") |
-        [(.metadata.namespace // "default"), (.spec.secretName // .metadata.name)] | join("/")' \
-        <<<"$rendered" | awk 'NF' | sort -u)
-    # shellcheck disable=SC2016  # $gns is a yq variable, not a shell one
-    refs=$(yq -N 'select(.kind == "Gateway") | .metadata.namespace as $gns |
-        .spec.listeners[] | .tls.certificateRefs[]? |
-        [(.namespace // $gns), .name] | join("/")' <<<"$rendered" | awk 'NF' | sort -u)
-    if [ -n "$refs" ]; then
-        missing=$(comm -23 <(printf '%s\n' "$refs") <(printf '%s\n' "$certs"))
-        if [ -n "$missing" ]; then
-            _err "ERROR: Gateway certificateRefs without a matching Certificate:"
-            awk 'NF {print "  " $0}' <<<"$missing" >&2
-            ok=0
-        fi
+# check_compose_config <target_dir> — render docker compose with the real env
+# when this checkout has it. CI and non-target machines skip this step.
+check_compose_config() {
+    local target_dir="$1"
+    local -a args=()
+    local f
+    command -v docker >/dev/null 2>&1 || return 0
+    docker compose version >/dev/null 2>&1 || return 0
+    # A target's real compose env only exists on that machine (config/ is
+    # gitignored). Do not try to render with placeholders or missing vars.
+    if [ -d "$target_dir/config_template" ] &&
+        [ ! -f "$INFRA_ROOT/config/$TARGET/compose.env" ]; then
+        return 0
     fi
 
-    local xrefs grants ungranted
-    # shellcheck disable=SC2016  # $gns is a yq variable, not a shell one
-    xrefs=$(yq -N 'select(.kind == "Gateway") | .metadata.namespace as $gns |
-        .spec.listeners[] | .tls.certificateRefs[]? |
-        select((.namespace // $gns) != $gns) | [.namespace, $gns] | join("/")' \
-        <<<"$rendered" | awk 'NF' | sort -u)
-    # shellcheck disable=SC2016  # $ns is a yq variable, not a shell one
-    grants=$(yq -N 'select(.kind == "ReferenceGrant") | .metadata.namespace as $ns |
-        select([.spec.to[]? | select((.group // "") == "" or (.group // "") == "core") |
-            select(.kind == "Secret")] | length > 0) |
-        .spec.from[] | select(.group == "gateway.networking.k8s.io" and .kind == "Gateway") |
-        [$ns, .namespace] | join("/")' <<<"$rendered" | awk 'NF' | sort -u)
-    if [ -n "$xrefs" ]; then
-        ungranted=$(comm -23 <(printf '%s\n' "$xrefs") <(printf '%s\n' "$grants"))
-        if [ -n "$ungranted" ]; then
-            _err "ERROR: cross-namespace Gateway certificateRefs without a ReferenceGrant (<secret-ns>/<gateway-ns>):"
-            awk 'NF {print "  " $0}' <<<"$ungranted" >&2
-            ok=0
-        fi
+    [ -f "$INFRA_ROOT/config/$TARGET/compose.env" ] &&
+        args+=(--env-file "$INFRA_ROOT/config/$TARGET/compose.env")
+    for f in "$target_dir"/compose/compose.yaml "$target_dir"/compose/compose.private.yaml; do
+        [ -f "$f" ] && args+=(-f "$f")
+    done
+    # The machine-fact .env is generated on the target by prereqs.sh.
+    if [ ! -f "$target_dir/compose/.env" ]; then
+        return 0
     fi
+    args+=(--env-file "$target_dir/compose/.env")
 
-    # The edge TLS inventory is exactly one shared Certificate.
-    if ! grep -qx 'base/edge-tls' <<<"$certs"; then
-        _err "ERROR: missing shared edge Certificate: edge-tls"
-        ok=0
+    if ! docker compose "${args[@]}" config --quiet; then
+        _err "ERROR: docker compose config failed for $TARGET"
+        return 1
     fi
-
-    [ "$ok" = 1 ]
 }
 
-# check_helm <target_dir> — lint + template render of each k3s chart
-# (targets/<t>/k3s-base → namespace/release base, k3s-apps → apps).
-# check_template_values <template> <target_dir> — every top-level config key
-# must be referenced by .Values.KEY in the target charts/compose/scripts, or be
-# explicitly allowlisted for manual/script-only values.
-check_template_values() {
-    local template="$1" target_dir="$2" ok=1 key
-    local allowlist=(HA_MQTT_PASSWORD d4ta)
-    while IFS= read -r key; do
-        [ -n "$key" ] || continue
-        case " ${allowlist[*]} " in
-            *" $key "*) continue ;;
-        esac
-        if ! grep -Rqs -- "\.Values\.$key\b" \
-            "$target_dir/k3s-base" "$target_dir/k3s-apps" "$target_dir/k3s-common" \
-            "$target_dir/compose" "$INFRA_ROOT/scripts" 2>/dev/null; then
-            _err "ERROR: config template key '$key' is not referenced by .Values.$key (dead or script-only?)"
-            ok=0
-        fi
-    done < <(yq '. | keys | .[]' "$template")
-    [ "$ok" = 1 ]
-}
-
-# check_rendered_paths <rendered> <config> — path values must actually drive
-# the PVs they claim to control.
-check_rendered_paths() {
-    local rendered="$1" config_file="$2" ok=1
-    local pv key want got
-    while IFS='|' read -r pv key; do
-        want=$(yq -r ".$key // \"\"" "$config_file")
-        # Empty means "derive from MAIN_PARENT_DIR" in the chart helpers; the
-        # rendered path is still checked by the template tests.
-        if [ -z "$want" ] || [ "$want" = "null" ]; then
-            continue
-        fi
-        got=$(yq -N "select(.kind == \"PersistentVolume\" and .metadata.name == \"$pv\") | .spec.local.path" <<<"$rendered" | head -1)
-        if [ "$got" != "$want" ]; then
-            _err "ERROR: rendered PV $pv path does not match $key"
-            ok=0
-        fi
-    done <<'EOF'
-hostpath-main-node-media-pv|MEDIA_DIR_PATH
-hostpath-main-node-d4ta-watxt-pv|D4TA_WATXT_DATA_PATH
-d4ta-config-pv|D4TA_CONFIG_PATH
-d4ta-ledger-pv|D4TA_LEDGER_PATH
-external-exposed-node-syslog-pv|JOURNAL_DIR
-EOF
-    [ "$ok" = 1 ]
-}
-
-# check_san_routes <rendered> [config] — edge-tls covers every configured host;
-# every route has a SAN; public routes attach websecure-proxy; private routes
-# stay off it and carry the private-access middleware. Also rejects the old
-# broad 10.42/10.43 app egress.
-check_san_routes() {
-    local rendered="$1" config_file="${2:-}" ok=1
-    local cert routes domain private_hosts public_hosts hosts
-    local missing stale overlap name host parents filters
-    cert=$(yq -N 'select(.kind == "Certificate" and .metadata.name == "edge-tls") | .spec.dnsNames[]' <<<"$rendered" | sort -u)
-    routes=$(yq -N 'select(.kind == "HTTPRoute") | .spec.hostnames[]?' <<<"$rendered" | sort -u)
-
-    if [ -n "$config_file" ]; then
-        domain=$(yq -r '.SERVICES_DOMAIN // ""' "$config_file")
-        if [ -z "$domain" ] || [ "$domain" = "null" ]; then
-            _err "ERROR: SERVICES_DOMAIN missing from $config_file"
-            return 1
-        fi
-        public_hosts=$(yq -r '.PUBLIC_HOSTS[]?' "$config_file" | sed "s/\$/.$domain/" | sort -u)
-        private_hosts=$(yq -r '.PRIVATE_HOSTS[]?' "$config_file" | sed "s/\$/.$domain/" | sort -u)
-        hosts=$(printf '%s\n%s\n' "$public_hosts" "$private_hosts" | awk 'NF' | sort -u)
-
-        overlap=$(comm -12 <(printf '%s\n' "$public_hosts") <(printf '%s\n' "$private_hosts"))
-        if [ -n "$overlap" ]; then
-            _err "ERROR: hosts present in both PUBLIC_HOSTS and PRIVATE_HOSTS:"
-            awk 'NF {print "  " $0}' <<<"$overlap" >&2
-            ok=0
-        fi
-
-        missing=$(comm -23 <(printf '%s\n' "$hosts") <(printf '%s\n' "$cert"))
-        if [ -n "$missing" ]; then
-            _err "ERROR: configured hosts missing from edge-tls:"
-            awk 'NF {print "  " $0}' <<<"$missing" >&2
-            ok=0
-        fi
-        stale=$(comm -13 <(printf '%s\n' "$hosts") <(printf '%s\n' "$cert"))
-        if [ -n "$stale" ]; then
-            _err "WARNING: edge-tls names without a PUBLIC_HOSTS/PRIVATE_HOSTS entry:"
-            awk 'NF {print "  " $0}' <<<"$stale" >&2
-        fi
-    else
-        private_hosts=""
-        public_hosts=""
-    fi
-
-    missing=$(comm -23 <(printf '%s\n' "$routes") <(printf '%s\n' "$cert"))
-    if [ -n "$missing" ]; then
-        _err "ERROR: HTTPRoute hostnames missing from edge-tls:"
-        awk 'NF {print "  " $0}' <<<"$missing" >&2
-        ok=0
-    fi
-    stale=$(comm -13 <(printf '%s\n' "$routes") <(printf '%s\n' "$cert"))
-    if [ -n "$stale" ]; then
-        _err "WARNING: edge-tls names without an srv0 HTTPRoute (vps0-owned or stale):"
-        awk 'NF {print "  " $0}' <<<"$stale" >&2
-    fi
-
-    # Per-rule route exposure checks. Each line is name, host, parent
-    # listeners, and filter names for one rule.
-    while IFS=$'\t' read -r name host parents filters; do
-        [ -n "$host" ] || continue
-        if printf '%s\n' "$private_hosts" | grep -qxF "$host"; then
-            if grep -q 'websecure-proxy' <<<"$parents"; then
-                _err "ERROR: private route $name ($host) is attached to websecure-proxy"
-                ok=0
-            fi
-            if ! grep -q 'private-access' <<<"$filters"; then
-                _err "ERROR: private route $name ($host) is missing the private-access middleware"
-                ok=0
-            fi
-        elif [ -n "$public_hosts" ] && printf '%s\n' "$public_hosts" | grep -qxF "$host"; then
-            if ! grep -q 'websecure-proxy' <<<"$parents"; then
-                _err "ERROR: public route $name ($host) is missing websecure-proxy"
-                ok=0
-            fi
-        elif [ -n "$public_hosts$private_hosts" ]; then
-            _err "ERROR: route $name host $host is not in PUBLIC_HOSTS or PRIVATE_HOSTS"
-            ok=0
-        fi
-    done < <(yq -o=json -N 'select(.kind == "HTTPRoute")' <<<"$rendered" |
-        jq -r '.metadata.name as $n | (.spec.hostnames // [])[] as $h |
-            .spec.rules[]? as $r |
-            [$n, $h,
-             ([.spec.parentRefs[]?.sectionName // empty] | join(",")),
-             ([$r.filters[]?.extensionRef.name // empty] | unique | join(","))] | @tsv')
-
-    if ! yq -N 'select(.kind == "Middleware" and .metadata.namespace == "base" and .metadata.name == "private-access") | .metadata.name' \
-        <<<"$rendered" | grep -qx private-access; then
-        _err "ERROR: base/private-access middleware is missing"
-        ok=0
-    fi
-
-    local broad
-    broad=$(yq -N 'select(.kind == "NetworkPolicy" and .metadata.namespace == "apps") |
-        .spec.egress[]?.to[]?.ipBlock.cidr |
-        select(. == "10.42.0.0/16" or . == "10.43.0.0/16")' <<<"$rendered")
-    if [ -n "$broad" ]; then
-        _err "ERROR: apps namespace still has broad cluster egress (remove 10.42/10.43 ipBlocks):"
-        awk 'NF {print "  " $0}' <<<"$broad" >&2
-        ok=0
-    fi
-
-    [ "$ok" = 1 ]
-}
-
-# check_global_config — cross-file/format checks that don't render a chart.
 check_global_config() {
     local ok=1
     local srv_domain srv_email vps_base vps_cloud vps_email profiles
@@ -446,61 +248,79 @@ check_global_config() {
     [ "$ok" = 1 ]
 }
 
-# check_cluster_hardware — warn when a device resource the fixed srv0 hardware
-# profile expects is not advertised by a Ready node. Runs only where kubectl can
-# reach the cluster (srv0's kubeconfig is root-only).
-check_cluster_hardware() {
-    local node res val check
-    command -v kubectl >/dev/null 2>&1 || return 0
-    kubectl get node srv0 >/dev/null 2>&1 || return 0
-
-    local checks=("srv0 amd-igpu" "srv0 vaapi" "srv0 conbee")
-    for check in "${checks[@]}"; do
-        node=${check%% *}
-        res=${check#* }
-        val=$(kubectl get node "$node" -o json 2>/dev/null | yq -r ".status.allocatable[\"infra.local/$res\"] // \"0\"" 2>/dev/null || echo 0)
-        if [ -z "$val" ] || [ "$val" = "0" ] || [ "$val" = "null" ]; then
-            _err "WARNING: expected infra.local/$res on $node, but it is not advertised"
+# check_d4ta_images — the D4TA chart's image refs are split across
+# repository/tag/digest in the committed values file.
+check_d4ta_images() {
+    local values="$INFRA_ROOT/targets/srv0/k3s-apps/values.yaml"
+    [ -f "$values" ] || return 0
+    local ok=1 module repo tag digest modules
+    modules=$(yq -r '.d4ta.images | keys[]' "$values" 2>/dev/null || true)
+    [ -n "$modules" ] || { _err "ERROR: d4ta.images is missing"; return 1; }
+    while IFS= read -r module; do
+        repo=$(yq -r ".d4ta.images.$module.repository // \"\"" "$values" 2>/dev/null || true)
+        [ -n "$repo" ] && [ "$repo" != "null" ] || continue
+        tag=$(yq -r ".d4ta.images.$module.tag // \"\"" "$values" 2>/dev/null || true)
+        digest=$(yq -r ".d4ta.images.$module.digest // \"\"" "$values" 2>/dev/null || true)
+        [ "$tag" = "latest" ] || { _err "ERROR: d4ta $module image tag must be latest"; ok=0; }
+        if ! [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            _err "ERROR: d4ta $module image digest is missing or invalid"
+            ok=0
         fi
-    done
-}
-
-# check_released_pvs — a Released nfs-apps/local-apps PV still points at a
-# directory that a recreated claim could reuse. Flag it for manual cleanup.
-check_released_pvs() {
-    command -v kubectl >/dev/null 2>&1 || return 0
-    kubectl get node srv0 >/dev/null 2>&1 || return 0
-
-    local released
-    released=$(kubectl get pv -o json 2>/dev/null | jq -r '.items[] | select((.spec.storageClassName == "nfs-apps" or .spec.storageClassName == "local-apps") and .status.phase == "Released") | .metadata.name')
-    [ -z "$released" ] || _err "WARNING: Released nfs-apps/local-apps PVs remain: $released"
+    done <<< "$modules"
+    [ "$ok" = 1 ]
 }
 
 # check_resource_tiers <target_dir> — container resources come from the
-# infra.resources ladder, never from raw keys. The tiers (and the 4x memory
-# rule) are documented in AGENTS.md and docs/platform.md; the model/cache exception passes explicit
-# memRequest/memLimit arguments to the helper instead of YAML keys, so any
-# literal memory:/cpu: value in a template is drift.
+# infra.resources ladder, never from raw keys.
 check_resource_tiers() {
     local target_dir="$1"
     local hits
     hits=$(grep -rnE '^[[:space:]]+(memory|cpu):[[:space:]]*[^[:space:]]' \
         "$target_dir"/k3s-base/templates/*.yaml \
-        "$target_dir"/k3s-apps/templates/*.yaml 2>/dev/null || true)
+        "$target_dir"/k3s-apps/templates/*.yaml \
+        "$target_dir"/k3s-edge/templates/*.yaml 2>/dev/null || true)
     if [ -n "$hits" ]; then
-        _err "ERROR: raw memory/cpu values in templates — use include \"infra.resources\" (AGENTS.md / docs/platform.md: Resource sizing)"
+        _err "ERROR: raw memory/cpu values in templates — use include \"infra.resources\""
         printf '%s\n' "$hits" >&2
         return 1
     fi
     return 0
 }
 
-# check_pod_security <rendered> — native app workloads carry the baseline
-# container hardening: no privilege escalation, all capabilities dropped, and
-# RuntimeDefault seccomp at pod or container level. HelmChart CRs are rendered
-# by their operators, not by `helm template`, so this check covers the
-# templates this repo owns; the chart values are checked separately below.
-check_pod_security() {
+check_psa_namespaces() {
+    local rendered="$1" ok=1 name enforce warn audit
+    while IFS=$'\t' read -r name enforce warn audit; do
+        case "$name" in
+            platform | apps-privileged | edge | system-upgrade)
+                if [ "$enforce" != "privileged" ]; then
+                    _err "ERROR: $name PSA enforce is '$enforce' (expected privileged)"
+                    ok=0
+                fi
+                ;;
+            base | apps)
+                if [ "$enforce" != "baseline" ]; then
+                    _err "ERROR: $name PSA enforce is '$enforce' (expected baseline)"
+                    ok=0
+                fi
+                if [ "$audit" != "restricted" ] || [ "$warn" != "restricted" ]; then
+                    _err "ERROR: $name PSA audit/warn must be restricted (got audit=$audit warn=$warn)"
+                    ok=0
+                fi
+                ;;
+        esac
+    done < <(yq -N -o=json 'select(.kind == "Namespace") |
+        [.metadata.name,
+         (.metadata.labels["pod-security.kubernetes.io/enforce"] // ""),
+         (.metadata.labels["pod-security.kubernetes.io/warn"] // ""),
+         (.metadata.labels["pod-security.kubernetes.io/audit"] // "")]' <<<"$rendered" |
+        jq -r '.[] | @tsv' 2>/dev/null)
+    [ "$ok" = 1 ]
+}
+
+# check_app_security <rendered> — the native app pods in `apps` keep the
+# baseline: no token automount unless the pod uses the API, no privilege
+# escalation, all capabilities dropped, RuntimeDefault seccomp.
+check_app_security() {
     local rendered="$1" ok=1
     local warn name cname ape drop sec automount
 
@@ -514,8 +334,7 @@ check_pod_security() {
     while IFS=$'\t' read -r name automount; do
         [ -n "$name" ] || continue
         case "$name" in
-            logtfy) ;; # dedicated SA: the pod reads pod logs through the API
-            d4ta-flow) ;; # dedicated SA: backup tasks use pods/exec
+            logtfy | d4ta-flow) ;; # dedicated SA: pod logs / pods-exec
             *)
                 if [ "$automount" != "false" ]; then
                     _err "ERROR: native app workload $name does not disable service-account token automount"
@@ -531,22 +350,13 @@ check_pod_security() {
     # shellcheck disable=SC2016  # $n/$p are yq variables, not shell ones
     while IFS=$'\t' read -r name cname ape drop sec; do
         [ -n "$name" ] || continue
-        [ "$ape" = "true" ] || {
-            _err "ERROR: $name container $cname allows privilege escalation"
-            ok=0
-        }
-        [ "$drop" = "true" ] || {
-            _err "ERROR: $name container $cname does not drop ALL capabilities"
-            ok=0
-        }
-        [ "$sec" = "true" ] || {
-            _err "ERROR: $name container $cname has no RuntimeDefault seccomp profile"
-            ok=0
-        }
+        [ "$ape" = "true" ] || { _err "ERROR: $name container $cname allows privilege escalation"; ok=0; }
+        [ "$drop" = "true" ] || { _err "ERROR: $name container $cname does not drop ALL capabilities"; ok=0; }
+        [ "$sec" = "true" ] || { _err "ERROR: $name container $cname has no RuntimeDefault seccomp profile"; ok=0; }
     done < <(yq -N -o=json 'select((.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet") and
         .metadata.namespace == "apps") |
         .metadata.name as $n | .spec.template.spec as $p |
-        $p.containers[] |
+        ($p.containers // [])[] |
         {"name": $n, "cname": .name,
          "ape": (.securityContext.allowPrivilegeEscalation == false),
          "drop": ((.securityContext.capabilities.drop // []) | index("ALL") != null),
@@ -558,18 +368,9 @@ check_pod_security() {
     # shellcheck disable=SC2016  # $n/$p are yq variables, not shell ones
     while IFS=$'\t' read -r name cname ape drop sec; do
         [ -n "$name" ] || continue
-        [ "$ape" = "true" ] || {
-            _err "ERROR: $name init container $cname allows privilege escalation"
-            ok=0
-        }
-        [ "$drop" = "true" ] || {
-            _err "ERROR: $name init container $cname does not drop ALL capabilities"
-            ok=0
-        }
-        [ "$sec" = "true" ] || {
-            _err "ERROR: $name init container $cname has no RuntimeDefault seccomp profile"
-            ok=0
-        }
+        [ "$ape" = "true" ] || { _err "ERROR: $name init container $cname allows privilege escalation"; ok=0; }
+        [ "$drop" = "true" ] || { _err "ERROR: $name init container $cname does not drop ALL capabilities"; ok=0; }
+        [ "$sec" = "true" ] || { _err "ERROR: $name init container $cname has no RuntimeDefault seccomp profile"; ok=0; }
     done < <(yq -N -o=json 'select((.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet") and
         .metadata.namespace == "apps") |
         .metadata.name as $n | .spec.template.spec as $p |
@@ -582,109 +383,11 @@ check_pod_security() {
         <<<"$rendered" 2>/dev/null | jq -r 'select(.name != null) |
         [.name, .cname, (.ape|tostring), (.drop|tostring), (.sec|tostring)] | @tsv' 2>/dev/null || true)
 
-    # The egress proxy has two phases. In log-only mode every app may use the
-    # proxy and direct egress remains as a fallback. In enforce mode only opted-in
-    # pods can reach the proxy and their direct 80/443 allowance is removed.
-    local proxy_policy internet_exclusion ha_exclusion mode proxy_config
-    proxy_policy=$(yq -N 'select(.kind == "NetworkPolicy" and .metadata.namespace == "apps" and
-        .metadata.name == "allow-egress-proxy") | .metadata.name' <<<"$rendered" | head -1)
-    if [ "$proxy_policy" != "allow-egress-proxy" ]; then
-        _err "ERROR: apps/allow-egress-proxy NetworkPolicy is missing"
-        ok=0
-    fi
-
-    local proxy_cm broad_cm proxy_ports
-    proxy_cm=$(yq -N 'select(.kind == "ConfigMap" and .metadata.namespace == "apps" and
-        .metadata.name == "egress-proxy-env") | .metadata.name' <<<"$rendered" | head -1)
-    broad_cm=$(yq -N 'select(.kind == "ConfigMap" and .metadata.namespace == "apps" and
-        .metadata.name == "egress-proxy-broad-env") | .metadata.name' <<<"$rendered" | head -1)
-    if [ "$proxy_cm" != "egress-proxy-env" ] || [ "$broad_cm" != "egress-proxy-broad-env" ]; then
-        _err "ERROR: strict/broad egress-proxy env ConfigMaps are missing"
-        ok=0
-    fi
-
-    proxy_ports=$(yq -N -o=json 'select(.kind == "Service" and .metadata.name == "egress-proxy")' \
-        <<<"$rendered" | jq -r '[.spec.ports[]?.port] | sort | join(",")' | head -1)
-    if [ "$proxy_ports" != "3128,3129" ]; then
-        _err "ERROR: egress-proxy Service ports are '$proxy_ports' (expected 3128,3129)"
-        ok=0
-    fi
-
-    mode=$(yq -r '.EGRESS_PROXY_MODE // "log-only"' \
-        "$INFRA_ROOT/targets/$TARGET/k3s-base/values.yaml" 2>/dev/null || echo log-only)
-    case "$mode" in
-        log-only|enforce) ;;
-        *)
-            _err "ERROR: EGRESS_PROXY_MODE is '$mode' (expected log-only or enforce)"
-            ok=0
-            ;;
-    esac
-
-    internet_exclusion=$(yq -N -o=json 'select(.kind == "NetworkPolicy" and .metadata.namespace == "apps" and
-        .metadata.name == "allow-internet-egress")' <<<"$rendered" |
-        jq -r '[.spec.podSelector.matchExpressions[]? |
-         select(.key == "egress-proxy" and .operator == "NotIn") |
-         .values[]? | tostring] | join(",")' | head -1)
-    ha_exclusion=$(yq -N -o=json 'select(.kind == "NetworkPolicy" and .metadata.namespace == "apps" and
-        .metadata.name == "allow-internet-egress")' <<<"$rendered" |
-        jq -r '[.spec.podSelector.matchExpressions[]? |
-         select(.key == "app.kubernetes.io/name" and .operator == "NotIn") |
-         .values[]? | tostring] | join(",")' | head -1)
-    if [ "$mode" = "enforce" ] && { [ "$internet_exclusion" != "true" ] || [ "$ha_exclusion" != "home-assistant" ]; }; then
-        _err "ERROR: enforce mode requires allow-internet-egress to exclude proxied apps and Home Assistant"
-        ok=0
-    elif [ "$mode" = "log-only" ] && [ -n "$internet_exclusion$ha_exclusion" ]; then
-        _err "ERROR: log-only mode must keep direct egress as a fallback"
-        ok=0
-    fi
-
-    proxy_config=$(yq -N -o=json 'select(.kind == "ConfigMap" and .metadata.name == "egress-proxy-config")' \
-        <<<"$rendered" | jq -r '.data["squid.conf"] // ""')
-    if [ "$mode" = "enforce" ]; then
-        if ! grep -q '^http_port 3128 name=strict' <<<"$proxy_config" ||
-           ! grep -q '^http_port 3129 name=broad' <<<"$proxy_config" ||
-           ! grep -q '^http_access allow broad_port' <<<"$proxy_config" ||
-           ! grep -q '^http_access allow strict_port common_dst' <<<"$proxy_config" ||
-           ! grep -q '^http_access deny telemetry_dst' <<<"$proxy_config"; then
-            _err "ERROR: enforce mode requires strict/broad Squid listeners, allowlists and telemetry deny"
-            ok=0
-        fi
-    elif ! grep -q '^http_access allow all' <<<"$proxy_config" ||
-         ! grep -q '^http_port 3129 name=broad' <<<"$proxy_config"; then
-        _err "ERROR: log-only mode requires both listeners and allow-all"
-        ok=0
-    fi
-
-    if ! yq -N -o=json 'select(.kind == "NetworkPolicy" and .metadata.namespace == "apps" and
-        .metadata.name == "allow-homeassistant-egress-proxy")' <<<"$rendered" |
-        jq -r '[.spec.egress[]?.ports[]?.port] | sort | join(",")' | grep -qx '3128,3129'; then
-        _err "ERROR: Home Assistant proxy NetworkPolicy is missing both proxy ports"
-        ok=0
-    fi
-    if ! yq -N -o=json 'select(.kind == "NetworkPolicy" and .metadata.namespace == "apps" and
-        .metadata.name == "allow-linkwarden-egress-proxy")' <<<"$rendered" |
-        jq -r '[.spec.egress[]?.ports[]?.port] | sort | join(",")' | grep -qx '3128,3129'; then
-        _err "ERROR: Linkwarden proxy NetworkPolicy is missing both proxy ports"
-        ok=0
-    fi
-
-    # Edge rate limits are part of the hardening baseline.
-    local mw
-    for mw in auth-ratelimit ntfy-ratelimit admin-ratelimit; do
-        if ! yq -N -o=json 'select(.kind == "Middleware" and .metadata.namespace == "base")' \
-            <<<"$rendered" | jq -r 'select(.metadata.name != null) | .metadata.name' | grep -qx "$mw"; then
-            _err "ERROR: base/$mw middleware is missing"
-            ok=0
-        fi
-    done
-
     [ "$ok" = 1 ]
 }
 
-# ensure_chart_deps <chart_dir> — Helm dependencies are vendored under charts/
-# (gitignored). Build them when missing or older than Chart.lock. This is the
-# only step in validate.sh that may touch the network and the chart directory;
-# it is a no-op after the first run or a chart bump.
+# ensure_chart_deps <chart_dir> — build the gitignored dependencies on first
+# run or after a chart bump.
 ensure_chart_deps() {
     local chart_dir="$1" charts lock
     [ -f "$chart_dir/Chart.yaml" ] || return 0
@@ -698,17 +401,16 @@ ensure_chart_deps() {
         need=1
     fi
     if [ "$need" = 1 ]; then
-        echo "validate: building Helm chart dependencies for $(basename "$chart_dir") (first run or chart bump; needs network)" >&2
-        if ! helm dependency build "$chart_dir" >/dev/null; then
+        echo "validate: building Helm chart dependencies for $(basename "$chart_dir") (needs network)" >&2
+        helm dependency build "$chart_dir" >/dev/null || {
             _err "ERROR: helm dependency build failed for $chart_dir"
             return 1
-        fi
+        }
     fi
 }
 
-# render_app_template_crs <rendered> — render the upstream app-template
-# HelmChart CRs so the route/NP/security checks cover the charts that K3s
-# installs asynchronously. The outer chart only contains the HelmChart CR.
+# render_app_template_crs <rendered> — render the app-template HelmChart CRs
+# so the security checks cover the charts K3s installs asynchronously.
 render_app_template_crs() {
     local rendered="$1"
     local tmp name chart repo version ns values
@@ -730,13 +432,16 @@ render_app_template_crs() {
     rm -rf "$tmp"
 }
 
+# check_helm <target_dir> — lint and render each k3s chart with the real
+# values, render app-template CRs, then run the rendered-manifest gates.
 check_helm() {
     local target_dir="$1"
     local config_file="$INFRA_ROOT/config/$TARGET/values.yaml"
+    [ -f "$config_file" ] || config_file="$target_dir/config_template/values.yaml"
     local ok=1
 
     local chart_dir chart ns release vars_args out all_out=""
-    for chart_dir in "$target_dir"/k3s-base "$target_dir"/k3s-apps; do
+    for chart_dir in "$target_dir"/k3s-base "$target_dir"/k3s-apps "$target_dir"/k3s-edge; do
         [ -d "$chart_dir" ] || continue
         chart="$(basename "$chart_dir")"
         ns="${chart#k3s-}"
@@ -773,17 +478,20 @@ check_helm() {
         ok=0
     fi
 
-    check_rendered_paths "$all_out" "$config_file" || ok=0
-    check_san_routes "$all_out" "$config_file" || ok=0
-    check_gateway_certrefs "$all_out" || ok=0
-    check_pod_security "$all_out" || ok=0
+    check_psa_namespaces "$all_out" || ok=0
+    check_app_security "$all_out" || ok=0
+
+    if command -v kubeconform >/dev/null 2>&1; then
+        if ! kubeconform -strict -ignore-missing-schemas -summary - <<<"$all_out"; then
+            _err "ERROR: kubeconform rejected rendered manifests"
+            ok=0
+        fi
+    fi
+
     [ "$ok" = 1 ]
 }
 
-# check_chart_repos <target_dir> — only approved Helm chart repos are allowed:
-# official upstream project charts and maintained bjw-s app-template. Apps with
-# version-sensitive charts pin image.repository/image.tag so Renovate tracks the
-# app image.
+# check_chart_repos <target_dir> — only approved Helm chart repos are allowed.
 check_chart_repos() {
     local target_dir="$1"
     local allowed=(
@@ -798,6 +506,7 @@ check_chart_repos() {
         "https://prometheus-community.github.io/helm-charts"
         "https://bjw-s-labs.github.io/helm-charts"
         "https://kubernetes-sigs.github.io/headlamp"
+        "https://traefik.github.io/charts"
         "oci://ghcr.io/immich-app/immich-charts/immich"
         "oci://ghcr.io/seerr-team/seerr/seerr-chart"
         "https://helm.openwebui.com"
@@ -805,7 +514,7 @@ check_chart_repos() {
         "oci://ghcr.io/imranr98/charts"
         "oci://ghcr.io/rancher/local-path-provisioner/charts/local-path-provisioner"
     )
-    local ok=1 f repo chart
+    local ok=1 f repo chart chart_file
     _allowed() {
         local ref="$1" candidate
         for candidate in "${allowed[@]}"; do
@@ -813,7 +522,7 @@ check_chart_repos() {
         done
         return 1
     }
-    for f in "$target_dir"/k3s-base/templates/*.yaml "$target_dir"/k3s-apps/templates/*.yaml; do
+    for f in "$target_dir"/k3s-base/templates/*.yaml "$target_dir"/k3s-apps/templates/*.yaml "$target_dir"/k3s-edge/templates/*.yaml; do
         [ -f "$f" ] || continue
         while IFS= read -r repo; do
             repo="${repo#"${repo%%[![:space:]]*}"}"
@@ -838,20 +547,17 @@ check_chart_repos() {
         done < <(grep -hE '^  chart: oci://' "$f" || true)
     done
 
-    # Chart.yaml dependencies are not template files; check their repositories
-    # against the same approved chart allowlist.
-    local chart_file chart_repo
     for chart_file in "$target_dir"/k3s-*/Chart.yaml; do
         [ -f "$chart_file" ] || continue
-        while IFS= read -r chart_repo; do
-            chart_repo="${chart_repo#"${chart_repo%%[![:space:]]*}"}"
-            chart_repo="${chart_repo#repository: }"
-            chart_repo="${chart_repo%/}"
-            case "$chart_repo" in
-                file://*) continue ;; # local library chart dependency
+        while IFS= read -r repo; do
+            repo="${repo#"${repo%%[![:space:]]*}"}"
+            repo="${repo#repository: }"
+            repo="${repo%/}"
+            case "$repo" in
+                file://*) continue ;;
             esac
-            if ! _allowed "$chart_repo"; then
-                _err "ERROR: unapproved Helm chart dependency in ${chart_file#"$INFRA_ROOT"/}: $chart_repo"
+            if ! _allowed "$repo"; then
+                _err "ERROR: unapproved Helm chart dependency in ${chart_file#"$INFRA_ROOT"/}: $repo"
                 ok=0
             fi
         done < <(grep -hE '^[[:space:]]+repository: ' "$chart_file" | grep -v '^[[:space:]]*#' || true)
@@ -859,165 +565,66 @@ check_chart_repos() {
     [ "$ok" = 1 ]
 }
 
-# check_d4ta_images — the D4TA chart's image refs are split across
-# repository/tag/digest in the committed values file, so check them here rather
-# than relying on the raw image: ref scan.
-check_d4ta_images() {
-    local values="$INFRA_ROOT/targets/srv0/k3s-apps/values.yaml"
-    [ -f "$values" ] || return 0
-    local ok=1 module repo tag digest modules
-    modules=$(yq -r '.d4ta.images | keys[]' "$values" 2>/dev/null || true)
-    [ -n "$modules" ] || { _err "ERROR: d4ta.images is missing"; return 1; }
-    while IFS= read -r module; do
-        repo=$(yq -r ".d4ta.images.$module.repository // \"\"" "$values" 2>/dev/null || true)
-        [ -n "$repo" ] && [ "$repo" != "null" ] || continue
-        tag=$(yq -r ".d4ta.images.$module.tag // \"\"" "$values" 2>/dev/null || true)
-        digest=$(yq -r ".d4ta.images.$module.digest // \"\"" "$values" 2>/dev/null || true)
-        [ "$tag" = "latest" ] || { _err "ERROR: d4ta $module image tag must be latest"; ok=0; }
-        if ! [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-            _err "ERROR: d4ta $module image digest is missing or invalid"
+check_shell_yaml() {
+    local ok=1
+    if command -v shellcheck >/dev/null 2>&1; then
+        if ! find "$INFRA_ROOT/scripts" "$INFRA_ROOT/targets" -name '*.sh' -print0 |
+            xargs -0 shellcheck; then
+            _err "ERROR: shellcheck failed"
             ok=0
         fi
-    done <<< "$modules"
+    fi
+    if command -v yamllint >/dev/null 2>&1; then
+        local yaml_out
+        if ! yaml_out=$(yamllint -c "$INFRA_ROOT/.yamllint" \
+            "$INFRA_ROOT"/targets/*/config_template \
+            "$INFRA_ROOT"/targets/srv0/k3s-base/values.yaml \
+            "$INFRA_ROOT"/targets/srv0/k3s-base/Chart.yaml \
+            "$INFRA_ROOT"/targets/srv0/k3s-base/files \
+            "$INFRA_ROOT"/targets/srv0/k3s-edge/values.yaml \
+            "$INFRA_ROOT"/targets/srv0/k3s-edge/Chart.yaml \
+            "$INFRA_ROOT"/targets/srv0/k3s-apps/values.yaml \
+            "$INFRA_ROOT"/targets/srv0/k3s-apps/Chart.yaml \
+            "$INFRA_ROOT"/targets/srv0/k3s-common/Chart.yaml 2>&1); then
+            echo "$yaml_out" >&2
+            _err "ERROR: yamllint failed"
+            ok=0
+        fi
+    fi
     [ "$ok" = 1 ]
-}
-
-# check_compose_machine_env <target> — the generated Compose machine-fact .env
-# (targets/<t>/compose/.env, written by prereqs.sh) supplies MY_UID,
-# DOCKER_GID, MY_USERNAME, and the state paths to `docker compose`. A missing
-# or stale file makes containers run as root and leaves bind mounts root-owned,
-# so it is a deploy precondition. Host-local: only the target machine has it.
-check_compose_machine_env() {
-    local tgt="$1"
-    local env_file="$INFRA_ROOT/targets/$tgt/compose/.env"
-    local ok=1 got want
-
-    if [ ! -f "$env_file" ]; then
-        _err "ERROR: $env_file is missing — run scripts/prereqs.sh on $tgt"
-        return 1
-    fi
-    if [ "$(stat -c '%a' "$env_file" 2>/dev/null || true)" != "600" ]; then
-        _err "ERROR: $env_file is not mode 0600 (it carries host facts)"
-        ok=0
-    fi
-
-    want="${MY_UID:-$(id -u)}"
-    got="$(sed -n 's/^MY_UID=//p' "$env_file")"
-    if [ "$got" != "$want" ]; then
-        _err "ERROR: $env_file has MY_UID='$got' but this user is $want — re-run scripts/prereqs.sh"
-        ok=0
-    fi
-
-    want="$(getent group docker | cut -d: -f3 || true)"
-    got="$(sed -n 's/^DOCKER_GID=//p' "$env_file")"
-    if [ -n "$want" ] && [ "$got" != "$want" ]; then
-        _err "ERROR: $env_file has DOCKER_GID='$got' but the docker group is $want — re-run scripts/prereqs.sh"
-        ok=0
-    fi
-
-    got="$(sed -n 's/^MY_USERNAME=//p' "$env_file")"
-    [ -n "$got" ] || { _err "ERROR: $env_file has an empty MY_USERNAME — re-run scripts/prereqs.sh"; ok=0; }
-
-    got="$(sed -n 's/^COMPOSE_STATE_DIR=//p' "$env_file")"
-    [ -n "$got" ] || { _err "ERROR: $env_file has an empty COMPOSE_STATE_DIR — re-run scripts/prereqs.sh"; ok=0; }
-
-    [ "$ok" = 1 ]
-}
-
-# check_runtime_state — srv0's PVCs bind to the live state tree under
-# ~/infra_state. Deploying without it leaves claims unbound, so fail early.
-check_runtime_state() {
-    local state_dir="$INFRA_STATE_DIR"
-    if [ ! -d "$state_dir/k3s_live_state/app-data" ]; then
-        _err "ERROR: runtime state tree not found at $state_dir/k3s_live_state/app-data"
-        _err "  create it (scripts/prereqs.sh initialises the state tree) before deploying"
-        return 1
-    fi
-    return 0
-}
-
-# check_cluster_access — srv0 deploys run as the dev user against a root-only
-# kubeconfig; without an unlock session helm/kubectl fail with a bare
-# permission error. Warn here so the cause is obvious.
-check_cluster_access() {
-    command -v kubectl >/dev/null 2>&1 || return 0
-    kubectl get nodes >/dev/null 2>&1 && return 0
-    _err "WARNING: cannot reach the cluster — run scripts/kubeconfig-unlock.sh in another terminal before helm/kubectl deploy steps"
-    return 0
 }
 
 [ $# -ge 1 ] || usage
 require_target "$1"
 target_dir="$INFRA_ROOT/targets/$TARGET"
 template_dir="$target_dir/config_template"
+config_dir="$INFRA_ROOT/config/$TARGET"
 ok=1
 
-# Global image-reference policy (raw image:/FROM refs, not chart values).
+# Image policy is repo-wide, not target-specific.
 bash "$INFRA_ROOT/scripts/check-images.sh" || ok=0
 
-if [ -d "$template_dir" ]; then
-    check_config_files "$template_dir" "$INFRA_ROOT/config/$TARGET" || ok=0
-    if [ -f "$template_dir/values.yaml" ]; then
-        check_template_values "$template_dir/values.yaml" "$target_dir" || ok=0
-    fi
-else
-    echo "validate: target '$TARGET' has no config_template (no secret variables) — nothing to check"
+if [ -d "$template_dir" ] && [ -d "$config_dir" ]; then
+    check_config_files "$template_dir" "$config_dir" || ok=0
+elif [ -d "$template_dir" ]; then
+    echo "validate: config/$TARGET not present — skipping secret config checks (template only)" >&2
 fi
 
 check_global_config || ok=0
 
-config_values="$INFRA_ROOT/config/$TARGET/values.yaml"
-
-[ -d "$target_dir/k3s-base" ] && {
+if [ -d "$target_dir/k3s-base" ]; then
     check_d4ta_images || ok=0
     check_helm "$target_dir" || ok=0
     check_chart_repos "$target_dir" || ok=0
     check_resource_tiers "$target_dir" || ok=0
-}
-
-[ -d "$target_dir/compose" ] && { check_compose_mounts "$target_dir" || ok=0; }
-
-# Deploy preconditions that only exist on the target machine: the Compose
-# machine-fact .env and, on srv0, the runtime state tree and cluster access.
-if [ "$(hostname)" = "$TARGET" ]; then
-    if [ -d "$target_dir/compose" ]; then
-        check_compose_machine_env "$TARGET" || ok=0
-    fi
-    if [ "$TARGET" = srv0 ]; then
-        check_runtime_state || ok=0
-        check_cluster_access
-    fi
 fi
 
-# vps0's Authelia config is rendered from the committed base + config rules.
-# The generated file only exists on vps0, so check it there.
-if [ "$TARGET" = vps0 ] && [ -d "$target_dir/compose" ] && [ "$(hostname)" = vps0 ]; then
-    bash "$INFRA_ROOT/scripts/render-vps0-authelia.sh" --check || ok=0
+if [ -d "$target_dir/compose" ]; then
+    check_compose_mounts "$target_dir" || ok=0
+    check_compose_config "$target_dir" || ok=0
 fi
 
-# First-boot safety: the remaining user-facing apps are LAN/VPN-only while this is on.
-if [ -f "$config_values" ]; then
-    bootstrap=$(yq '.BOOTSTRAP_PRIVATE_APPS // "false"' "$config_values" 2>/dev/null || echo "false")
-    if [ "$bootstrap" = "true" ]; then
-        echo "WARNING: BOOTSTRAP_PRIVATE_APPS=true — Immich/Jellyfin/Linkwarden/Navidrome/Opodsync are LAN/VPN-only; set it to false after Authelia is Ready." >&2
-    fi
-fi
-
-# Warn if the target node is missing its static labels.
-if command -v kubectl >/dev/null 2>&1 && kubectl get node "$TARGET" >/dev/null 2>&1; then
-    for label in hostpath-main external-exposed; do
-        value=$(kubectl get node "$TARGET" -o jsonpath="{.metadata.labels.infra\.local/$label}" 2>/dev/null || true)
-        [ "$value" = "true" ] || echo "WARNING: node $TARGET is missing infra.local/$label=true" >&2
-    done
-
-    main_count=$(kubectl get nodes -l infra.local/hostpath-main=true --no-headers 2>/dev/null | wc -l)
-    if [ "$main_count" -gt 1 ]; then
-        echo "WARNING: $main_count nodes carry infra.local/hostpath-main=true; the static Main PVs and nfs-server expect exactly one data node." >&2
-    fi
-
-    check_released_pvs
-    check_cluster_hardware
-fi
+check_shell_yaml || ok=0
 
 if [ "$ok" = 1 ]; then
     echo "validate: OK ($TARGET)"

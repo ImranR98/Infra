@@ -192,6 +192,19 @@
       ],
       "datasourceTemplate": "custom.grafana-dashboards",
       "versioningTemplate": "regex:^(?<major>\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "system-upgrade-controller official release version in docs/operations.md",
+      "managerFilePatterns": [
+        "/docs\\/operations\\.md$/"
+      ],
+      "matchStrings": [
+        "SUC_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "rancher/system-upgrade-controller",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver"
     }
   ],
   "customDatasources": {

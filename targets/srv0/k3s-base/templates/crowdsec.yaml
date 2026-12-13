@@ -3,12 +3,12 @@ apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
   name: crowdsec
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   chart: crowdsec
   repo: https://crowdsecurity.github.io/helm-charts
   failurePolicy: abort
-  targetNamespace: base
+  targetNamespace: {{ .Values.PLATFORM_NAMESPACE }}
   version: 0.24.3
   valuesContent: |-
     image:
@@ -56,6 +56,17 @@ spec:
         notifications:
             - http_default
         on_success: break
+      # Restrict chart auto-registration to the pod network; the default also
+      # trusts 192.168/16 and 172.16/12, which is unnecessary here.
+      config.yaml.local: |
+        api:
+          server:
+            auto_registration:
+              enabled: true
+              token: "${REGISTRATION_TOKEN}"
+              allowed_ranges:
+                - "127.0.0.1/32"
+                - "10.42.0.0/16"
 
     agent:
       # Node sensor: run on every Linux node.
@@ -73,7 +84,7 @@ spec:
       containerSecurityContext:
         allowPrivilegeEscalation: false
       acquisition:
-        - namespace: kube-system
+        - namespace: edge
           podName: traefik-*
           program: traefik
           poll_without_inotify: true
@@ -182,7 +193,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-crowdsec-internal
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:
@@ -220,7 +231,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-crowdsec-component-metrics
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchExpressions:
@@ -247,7 +258,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: crowdsec-pvc
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   accessModes:
     - ReadWriteOnce
@@ -260,7 +271,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: crowdsec-lapi-configs
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 type: Opaque
 stringData:
   http.yaml: |
@@ -268,7 +279,7 @@ stringData:
     name: http_default
     log_level: debug
     format: |
-      {{.|toJson}}
+      {{ "{{.|toJson}}" }}
     url: http://ntfy.base.svc.cluster.local:3000/{{ .Values.TARGET }}_services_crowdsec
     method: POST
     headers:
@@ -355,7 +366,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: crowdsec-secrets
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 type: Opaque
 stringData:
   bouncer-key: "{{ .Values.CROWDSEC_BOUNCER_KEY }}"

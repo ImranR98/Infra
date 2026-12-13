@@ -18,12 +18,12 @@ apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
   name: falco
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   chart: falco
   repo: https://falcosecurity.github.io/charts
   failurePolicy: abort
-  targetNamespace: base
+  targetNamespace: {{ .Values.PLATFORM_NAMESPACE }}
   createNamespace: false
   version: 9.2.2
   valuesContent: |-
@@ -106,7 +106,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-falco-metrics-ingress
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:

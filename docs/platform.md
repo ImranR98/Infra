@@ -16,9 +16,20 @@ the target table.
 - `scripts/k3s-join.sh` adds a server or agent. `--hostpath-main` moves the Main-data
   label to a replacement node; that label is a singleton.
 - `descheduler` stays deployed for multi-node taint cleanup; with a single node it is
-  effectively a no-op. `system-upgrade-controller` owns K3s upgrades through the Plans
-  in `system-upgrade.yaml`.
+  effectively a no-op. `system-upgrade-controller` owns K3s upgrades through the
+  `server-plan`/`agent-plan` in `templates/system-upgrade.yaml`; the controller is
+  installed with the raw `kubectl apply` commands for the pinned official Rancher
+  release in [Operations](operations.md#deploy).
 - The admin kubeconfig is root-only; use `scripts/kubeconfig-unlock.sh`.
+- API audit logging is enabled through `scripts/k3s-audit-policy.yaml`:
+  exec/attach/portforward are `RequestResponse`, Secrets and ConfigMaps are
+  `Metadata` only (bodies are never logged), and the rest is metadata. The log
+  is host-local at `/var/lib/rancher/k3s/server/logs/audit.log`, rotated by
+  kube-apiserver (7 days, 7 backups, 100 MiB each). It is not shipped to Loki.
+- etcd secrets encryption is enabled (`secrets-encryption: true`). The generated
+  key lives in `/var/lib/rancher/k3s/server/cred/encryption-config.json`, so it
+  is covered by etcd snapshots and must travel with the server data dir when a
+  second control-plane node is added.
 
 ### Multi-node
 
@@ -32,16 +43,39 @@ specifically so additional nodes can be added. Before adding one, check:
 
 ## Releases and namespaces
 
-| Release | Namespace | Contents |
+| Release | Namespaces | Contents |
 |---|---|---|
-| `srv0-base` | `base` | namespaces, storage, security, Traefik/Gateway, cert-manager, monitoring, NFS, Renovate, VPN |
-| `srv0-apps` | `apps` | app workloads |
+| `srv0-base` | `base`, `platform`, `edge`, `kube-system` | namespaces, storage, security, self-managed Traefik HelmChart, cert-manager, monitoring, NFS, Renovate, VPN |
+| `srv0-apps` | `apps`, `apps-privileged` | app workloads and the D4TA dependency |
+| `srv0-edge` | `edge` | `edge-tls`, edge Middlewares/rate limits, IngressRoutes, ExternalName aliases |
 
-Apply `base` first, then `apps`; delete in reverse order. Both use
-`targets/srv0/k3s-*/values.yaml` plus `config/srv0/values.yaml` and depend on the local
-`k3s-common` library chart for shared helpers. Upstream charts are installed as
-`helm.cattle.io/HelmChart` CRs, so the Helm release completing is not the end of the
-rollout.
+### Namespace and PSA model
+
+| Namespace | PSA enforce | Contents |
+|---|---|---|
+| `base` | `baseline` | cert-manager, Authelia, Grafana, Prometheus, Loki, ntfy, egress-proxy, Renovate |
+| `apps` | `baseline` | baseline-compliant app workloads (Jellyfin, Immich, Nextcloud, Linkwarden, arr stack, ...) |
+| `platform` | `privileged` | nfs-server, Falco, generic device plugin, remote-access, infra-health-exporter, CrowdSec, k8s-monitoring collectors, local-path provisioner |
+| `apps-privileged` | `privileged` | D4TA, Home Assistant, FileBrowser, Frigate, Mosquitto, OpenCanary, qBittorrent, Syncthing |
+| `edge` | `privileged` | Traefik DaemonSet (hostPorts) |
+| `kube-system`, `system-upgrade` | `privileged` | K3s system workloads |
+
+`platform` and `apps-privileged` are deliberate, finite workload exception
+namespaces; `edge` is privileged only because Traefik needs hostPorts, and
+`system-upgrade`/`kube-system` are system exceptions. New workloads that need
+host namespaces, hostPath, hostPorts, added capabilities, `spc_t`, or a root
+init path go in the workload exceptions; `base` and `apps` must stay baseline.
+`validate.sh` checks the namespace labels. The app egress rules themselves are
+reviewed with the NetworkPolicies in `k3s-base`/`k3s-apps`.
+
+`srv0-base` creates the `edge` namespace and the Traefik workload; `srv0-edge`
+owns the routing layer and must not create the namespace.
+
+Apply `base`, then `apps`, then `edge`; delete in reverse order. `base`/`apps`
+depend on the local `k3s-common` library chart; `k3s-edge` has no dependencies.
+All three use `targets/srv0/k3s-*/values.yaml` plus `config/srv0/values.yaml`.
+Upstream charts are installed as `helm.cattle.io/HelmChart` CRs, so the Helm
+release completing is not the end of the rollout.
 
 ## NetworkPolicy model
 
@@ -82,21 +116,37 @@ and collapse destinations to domains.
 
 Native app workloads set `automountServiceAccountToken: false` (except Logtfy, which
 reads pod logs through the API), `allowPrivilegeEscalation: false`, drop `ALL`
-capabilities with explicit adds, and use `RuntimeDefault` seccomp. The `apps`
-namespace has PSA `audit: restricted` and `warn: restricted`; `enforce` stays
-`privileged` for the legitimate hostNetwork/hostPort/root holdouts. `validate.sh`
+capabilities with explicit adds, and use `RuntimeDefault` seccomp. `base` and
+`apps` enforce PSA `baseline` with `audit`/`warn: restricted`; the privileged
+holdouts are isolated in `platform`/`apps-privileged`/`edge`/`system-upgrade`
+(see above). `validate.sh`
 checks the baseline on the rendered native app workloads. Helm chart apps carry the
 same fields through their chart values.
 
 ## Edge and routing
 
-- Traefik runs as a DaemonSet with hostPorts and no Service; the Gateway API is the
-  routing layer. See [Public edge](public-edge.md).
-- cert-manager issues the shared `edge-tls` certificate from `edge-certs.yaml`.
-- The `srv0` Gateway has `web`, `websecure`, and `websecure-proxy` listeners; all
-  `HTTPRoute`s live in `base` so they can reference the shared Middlewares.
+- The k3s Traefik addon is disabled (`disable: [traefik]`). `srv0-base` installs
+  the pinned `traefik` HelmChart CR into `edge`; the upstream chart's `crds/`
+  installs the CRDs on first install, and `scripts/apply-traefik-crds.sh`
+  applies the pinned chart's CRDs on upgrades. The repo keeps no CRD copy.
+- Traefik runs in `edge` as a DaemonSet with hostPorts and no Service. It has one
+  namespaced `Role`/`RoleBinding`; no `ClusterRole`. The CRD and Ingress providers
+  watch only `edge`, with `disableClusterScopeResources` and
+  `allowExternalNameServices`.
+- The routing layer is the `srv0-edge` release: Traefik `IngressRoute`s plus one
+  shared `EDGE_ROUTES` map in `k3s-edge/values.yaml`. The map generates the `edge-tls`
+  SANs, routes, and `edge` ExternalName aliases for the real `base`/`apps`
+  Services. Gateway API is not used on srv0. See [Public edge](public-edge.md).
+- cert-manager issues the shared `edge-tls` certificate from `edge-certs.yaml`;
+  the HTTP-01 solver Ingress is in `edge`, served by the namespaced Ingress
+  provider.
 
 ## Hardware
+
+Home Assistant's Bluetooth D-Bus access goes through the `ha-dbus-proxy`
+DaemonSet in `platform`: it reads the host system bus read-only and exposes only
+`org.bluez` at `/run/ha-dbus-proxy/bus`. HA mounts that filtered directory, not
+the host `/run/dbus` socket.
 
 The generic device plugin uses a static config rendered by the base chart:
 
@@ -157,12 +207,36 @@ The NFS server exports:
 - `/exports` — NFSv4 pseudo-root
 - `/exports/media` — read-only `Main/Media`, used as `/media/Music`, `/media/TV`,
   `/media/YouTube`
-- `/exports/apps` — dynamic `nfs-apps` volumes
+- `/exports/apps` — dynamic `nfs-apps` volumes, `root_squash`
+- `/exports/nextcloud`, `/exports/meili`, `/exports/freshrss`,
+  `/exports/remote-access` — dedicated `no_root_squash` exports for the app
+  entrypoints that still run as root over the same host directories
 
 The static `hostpath` claims cover the Main tree, media, and host-owned app data.
 Do not add other dynamic PVs; don't replace host-path app data with a raw
 `hostPath` mount. The exact claims are in
 `targets/srv0/k3s-base/templates/host-volumes.yaml`.
+
+### NFS exports and ownership
+
+The exports are narrowed to `LAN_CIDR` plus the pod CIDR (`10.42.0.0/16`); there is
+no wildcard client. The pod CIDR entry covers CNI-sourced mounts; the CSI node is
+hostNetwork and normally sources from the node LAN address.
+
+`/exports/apps` uses `root_squash`. The four dedicated exports above are narrow
+`no_root_squash` exceptions for app entrypoints that still chown/write their data
+as root (Nextcloud, Meilisearch, FreshRSS, and the remote-access VPN keys). The
+NFS PVs were rebuilt without `mountPermissions`, `fsGroup` was removed from the
+NFS-backed pods, Immich PostgreSQL runs as UID 999, and D4TA's HOME is a
+`local-apps` claim.
+
+New `nfs-apps` PVs carry `mountPermissions: "0777"`. The provisioner-created claim
+root is owned by the squashed root (`nobody`), so the node driver's chmod is done
+by the owner and succeeds; a fresh claim is writable without a manual pre-create
+step. Existing PVs were rebuilt without `mountPermissions` and keep their current
+ownership/modes, so the StorageClass change only affects new claims. Do not add
+another `no_root_squash` export without reviewing the entrypoint and documenting
+it in [Security review](security-review.md).
 
 PVCs labelled `auto-backup: "true"` are copied by the backup task. Use
 `backup.infra/exclude` for rebuildable caches. Media, recordings, and other
@@ -173,9 +247,10 @@ See `targets/srv0/k3s-base/templates/nfs-server.yaml`, `local-apps.yaml`, and
 
 ## Helm
 
-Official upstream project charts and the maintained `bjw-s/app-template` are allowed;
-unmaintained or abandoned charts are not. `validate.sh` enforces the allowlist and
-renders app-template HelmChart CRs so the route and pod-security checks still apply.
+Official upstream project charts and the maintained `bjw-s/app-template` are
+allowed; unmaintained or abandoned charts are not. `validate.sh` enforces the
+allowlist and renders app-template HelmChart CRs so the pod-security checks still
+apply.
 Pin `image.repository`/`image.tag` on app-version-sensitive charts so Renovate tracks
 the app, not just the chart.
 

@@ -23,6 +23,11 @@ x-socket-proxy: &socket-proxy
         retries: 2
     logging: *logging
 
+# Baseline for every service that does not need to gain privileges via exec.
+x-hardening: &hardening
+    security_opt:
+        - no-new-privileges:true
+
 # Config files inlined so docker compose interpolates ${VARS} natively from
 # config/vps0/compose.env (--env-file). Verbatim files live under ./files/,
 # the public-exposure tunnel conf as a real 0600 file under
@@ -32,6 +37,11 @@ configs:
         content: |
             http:
               middlewares:
+                hsts:
+                  headers:
+                    stsSeconds: 15552000
+                    stsIncludeSubdomains: false
+                    stsPreload: false
                 authelia:
                   forwardAuth:
                     address: http://authelia:9091/api/verify?rd=https://auth.${CLOUD_SERVICES_DOMAIN}/
@@ -225,10 +235,15 @@ services:
     public-exposure-server-wg:
         image: lscr.io/linuxserver/wireguard:latest@sha256:cec2e8d6ea0502079f8f175e5bfe07f4d89511cd036a3536fe2a5e3d117df4cb
         container_name: public-exposure-server-wg
+        <<: *hardening
         restart: always
         network_mode: host
         cap_add:
             - NET_ADMIN
+        environment:
+            # Pinned traefik network address; only this container may use the
+            # home websecure-proxy SNAT path to srv0.
+            - TRAEFIK_IP=172.19.0.7
         volumes:
           - ../../../config/vps0/public-exposure/pubexp-server0.conf:/etc/wireguard/pubexp-server0.conf:ro
           - ./files/public-exposure/server-entrypoint.sh:/usr/local/bin/server-entrypoint.sh:ro
@@ -248,6 +263,7 @@ services:
     public-exposure-watch:
         image: lscr.io/linuxserver/wireguard:latest@sha256:cec2e8d6ea0502079f8f175e5bfe07f4d89511cd036a3536fe2a5e3d117df4cb
         container_name: public-exposure-watch
+        <<: *hardening
         restart: unless-stopped
         network_mode: host
         cap_add:
@@ -259,13 +275,17 @@ services:
         cpus: 0.25
         logging: *logging
 
-    # https://github.com/wollomatic/socket-proxy for Traefik and other read-only needs
-    dockerproxy:
+    # https://github.com/wollomatic/socket-proxy for Traefik and other read-only needs.
+    # Two sockets, so a Dozzle/logtfy compromise cannot inspect container env:
+    # - dockerproxy-traefik: Traefik's Docker provider (needs containers/{id}/json)
+    # - dockerproxy-ui: Dozzle (logs/stats only; no json/export)
+    # - dockerproxy-logtfy: logtfy (metadata + logs; separate from Dozzle)
+    dockerproxy-traefik:
         <<: *socket-proxy
-        container_name: dockerproxy
+        container_name: dockerproxy-traefik
         command:
             - "-loglevel=info"
-            - '-allowGET=(/v1\..{1,2})?/(version|info|containers/.*|events.*)'
+            - '-allowGET=(/v1\..{1,2})?/(version|info|containers/json.*|events.*|containers/[A-Za-z0-9][A-Za-z0-9_.-]*/json.*)'
             - "-allowHEAD=/_ping"
             - "-shutdowngracetime=5"
             - "-watchdoginterval=600"
@@ -275,12 +295,50 @@ services:
             - "-allowhealthcheck"
         volumes:
             - /var/run/docker.sock:/var/run/docker.sock:ro
-            - dockerproxy:/socket/
+            - dockerproxy-traefik:/socket/
+
+    dockerproxy-ui:
+        <<: *socket-proxy
+        container_name: dockerproxy-ui
+        command:
+            - "-loglevel=info"
+            # Dozzle only: logs and stats, never env or rootfs.
+            - '-allowGET=(/v1\..{1,2})?/(version|info|containers/json.*|events.*|containers/[A-Za-z0-9][A-Za-z0-9_.-]*/(logs|stats).*)'
+            - "-allowHEAD=/_ping"
+            - "-shutdowngracetime=5"
+            - "-watchdoginterval=600"
+            - "-stoponwatchdog"
+            - "-proxysocketendpoint=/socket/docker.sock"
+            - "-proxysocketendpointfilemode=0600"
+            - "-allowhealthcheck"
+        volumes:
+            - /var/run/docker.sock:/var/run/docker.sock:ro
+            - dockerproxy-ui:/socket/
+
+    dockerproxy-logtfy:
+        <<: *socket-proxy
+        container_name: dockerproxy-logtfy
+        command:
+            - "-loglevel=info"
+            # logtfy maps container metadata (names/labels) and tails logs;
+            # keep its env-inspect capability away from Dozzle and Traefik.
+            - '-allowGET=(/v1\..{1,2})?/(version|info|containers/json.*|events.*|containers/[A-Za-z0-9][A-Za-z0-9_.-]*/(json|logs).*)'
+            - "-allowHEAD=/_ping"
+            - "-shutdowngracetime=5"
+            - "-watchdoginterval=600"
+            - "-stoponwatchdog"
+            - "-proxysocketendpoint=/socket/docker.sock"
+            - "-proxysocketendpointfilemode=0600"
+            - "-allowhealthcheck"
+        volumes:
+            - /var/run/docker.sock:/var/run/docker.sock:ro
+            - dockerproxy-logtfy:/socket/
 
     # Authelia - 2FA Authentication
     authelia:
         image: authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54
         container_name: authelia
+        <<: *hardening
         user: "$MY_UID:$MY_UID"
         depends_on:
             authelia-db:
@@ -289,8 +347,10 @@ services:
             - ${COMPOSE_STATE_DIR}/authelia/config:/config
             - ../../../config/vps0/authelia/users_database.yml:/config/users_database.yml:ro
         networks:
-            - traefik
+            - admin
+            - auth-db
         labels:
+            - "traefik.docker.network=vps0_admin"
             - "traefik.enable=true"
             - "traefik.http.routers.authelia.rule=Host(`auth.$CLOUD_SERVICES_DOMAIN`)"
             - "traefik.http.routers.authelia.entryPoints=websecure"
@@ -320,7 +380,7 @@ services:
         volumes:
             - ${COMPOSE_STATE_DIR}/authelia/db:/data
         networks:
-            - traefik
+            - auth-db
         expose:
             - 6379
         restart: unless-stopped
@@ -335,8 +395,9 @@ services:
     traefik:
         image: traefik:v3.8.2@sha256:72627d0bb6cf903d5bf83bc5c7ed623172b1d1abc3dd750cc00fb8f6890fe531
         container_name: traefik
+        <<: *hardening
         depends_on:
-            dockerproxy:
+            dockerproxy-traefik:
                 condition: service_started
             crowdsec:
                 condition: service_started
@@ -356,13 +417,10 @@ services:
             - "--entryPoints.web.address=:80"
             - "--entryPoints.websecure=true"
             - "--entryPoints.websecure.address=:443"
-            - "--entryPoints.rtmp=true"
-            - "--entryPoints.rtmp.address=:1935"
-            # Cloudflare proxy support: if a hostname is proxied, restore the real
-            # client IP from X-Forwarded-For so CrowdSec/logs see the client, not the
-            # CF edge. No vps0 host is proxied today (all DNS-only).
-            - "--entryPoints.web.forwardedHeaders.trustedIPs=173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32"
-            - "--entryPoints.websecure.forwardedHeaders.trustedIPs=173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32"
+            - "--entryPoints.websecure.http.middlewares=hsts@file"
+            # No vps0 host is Cloudflare-proxied (all DNS-only), so do not trust
+            # X-Forwarded-For from Cloudflare ranges. If a host is ever proxied,
+            # add the ranges AND firewall the origin to Cloudflare only.
             - "--certificatesresolvers.le.acme.email=$DOMAIN_OWNER_EMAIL"
             - "--certificatesresolvers.le.acme.storage=/acme/acme.json"
             # TLS-ALPN-01 avoids intercepting /.well-known/acme-challenge/ on :80,
@@ -377,11 +435,10 @@ services:
         ports:
             - "80:80"
             - "443:443"
-            - "1935:1935"
         volumes:
             - ${COMPOSE_STATE_DIR}/traefik/acme:/acme
             - ${COMPOSE_STATE_DIR}/traefik/logs:/var/log/traefik/
-            - dockerproxy:/socket/:ro
+            - dockerproxy-traefik:/socket/:ro
         configs:
           - source: traefik_dynamic
             target: /etc/traefik/dynamic-configuration.yaml
@@ -404,13 +461,18 @@ services:
         mem_limit: 384M
         cpus: 2.0
         networks:
-            - traefik
+            traefik:
+                # Pinned so the public-exposure host SNAT/FORWARD rules can
+                # allow only this container to reach srv0's websecure-proxy.
+                ipv4_address: 172.19.0.7
+            admin:
         logging: *logging
 
     # Traefik logrotate - caps the host-mounted access log (CrowdSec's acquisition source)
     traefik-logrotate:
         image: vitess/logrotate:v24.0.6@sha256:b484b5292f04b48d543b5bdbafeea100529533dd8729535cc60b5df66c2b0e9d
         container_name: traefik-logrotate
+        <<: *hardening
         restart: unless-stopped
         mem_limit: 64M
         cpus: 0.25
@@ -423,11 +485,12 @@ services:
     crowdsec:
         image: crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42
         container_name: crowdsec
+        <<: *hardening
         restart: unless-stopped
         mem_limit: 512M
         cpus: 1.0
         networks:
-            - traefik
+            - admin
         expose:
             - 8080
             - 7422
@@ -459,6 +522,7 @@ services:
     crowdsec_web_ui:
         image: ghcr.io/theduffman85/crowdsec-web-ui:2026.12.5@sha256:1a851e1601d153ae8cb0f3e5c1d4c0fc91769c50fe284db5bbd8bc8ab1ecdb43
         container_name: crowdsec_web_ui
+        <<: *hardening
         restart: unless-stopped
         mem_limit: 512M
         cpus: 0.5
@@ -473,6 +537,7 @@ services:
         volumes:
             - ${COMPOSE_STATE_DIR}/crowdsec-web-ui/data:/app/data
         labels:
+            - "traefik.docker.network=vps0_admin"
             - "traefik.enable=true"
             - "traefik.http.routers.crowdsec_web_ui.rule=Host(`crowdsec.$CLOUD_SERVICES_DOMAIN`)"
             - "traefik.http.routers.crowdsec_web_ui.entrypoints=websecure"
@@ -483,7 +548,7 @@ services:
         expose:
             - 3000
         networks:
-            - traefik
+            - admin
         logging: *logging
 
     # Plausible - Web Analytics
@@ -502,10 +567,10 @@ services:
             test: ["CMD-SHELL", "pg_isready -U postgres"]
             start_period: 1m
         networks:
-            - traefik
+            - plausible
         logging: *logging
     plausible_events_db:
-        image: clickhouse/clickhouse-server:24.12.6.70-alpine@sha256:cd450891db46cc6ffe313ca2b0fb7dbfb897a6873ca74a724cbe050a2cf62621
+        image: clickhouse/clickhouse-server:26.8.63.7-alpine@sha256:320b3cec3b15257bddfdab72d5e8e75ba2c1008e130c7e4eb6c15c99bc8a37d5
         restart: unless-stopped
         mem_limit: 4G
         cpus: 2.0
@@ -514,7 +579,7 @@ services:
             state-fixperms:
                 condition: service_completed_successfully
         networks:
-            - traefik
+            - plausible
         volumes:
             - ${COMPOSE_STATE_DIR}/plausible/event_data:/var/lib/clickhouse
             - ${COMPOSE_STATE_DIR}/plausible/event_logs:/var/log/clickhouse-server
@@ -560,6 +625,7 @@ services:
         mem_limit: 768M
         cpus: 1.0
         container_name: plausible
+        <<: *hardening
         command: sh -c "for i in \$(seq 1 30); do /entrypoint.sh db createdb 2>/dev/null && break; sleep 2; done && /entrypoint.sh db migrate && /entrypoint.sh run"
         depends_on:
             state-fixperms:
@@ -572,6 +638,7 @@ services:
                 condition: service_healthy
         networks:
             - traefik
+            - plausible
         volumes:
             - ${COMPOSE_STATE_DIR}/plausible/data:/var/lib/plausible
         ulimits:
@@ -594,6 +661,7 @@ services:
     # PixelNtfy - Tracking Pixels
     pixelntfy:
         container_name: pixelntfy
+        <<: *hardening
         image: ghcr.io/imranr98/pixel-ntfy:latest@sha256:77810bb1c88c6c06a36f2677e11513a9d102ad37dab2408908b42ca5072bf5b2
         restart: unless-stopped
         mem_limit: 128M
@@ -620,6 +688,7 @@ services:
     # ISBN Lookup
     isbn-lookup:
         container_name: isbn-lookup
+        <<: *hardening
         image: ghcr.io/imranr98/isbn-lookup:latest@sha256:50729a1f10a7e8adee93680fce9486cc986f8ad5edf25d0c476a93d4dcd36111
         restart: unless-stopped
         mem_limit: 128M
@@ -645,6 +714,7 @@ services:
     metube:
         image: ghcr.io/alexta69/metube:2026.12.11@sha256:e8a00e0db8304c255a6f4b8e27a203658ea8fa68fd1e94cb0a5d974d8cfa9f03
         container_name: metube
+        <<: *hardening
         volumes:
             - ${COMPOSE_STATE_DIR}/metube:/downloads
         networks:
@@ -670,6 +740,7 @@ services:
     # Obtainium Apps
     obtainium_apps:
         container_name: obtainium_apps
+        <<: *hardening
         image: ghcr.io/imranr98/apps.obtainium.imranr.dev:latest@sha256:e0f52eff1f56ec97010a5f97b037de3763cf40b619ad3ec8f8a909ca5a65382c
         depends_on:
             - traefik
@@ -695,6 +766,7 @@ services:
     # IKOM - Kitchen order manager
     ikom:
         container_name: ikom
+        <<: *hardening
         image: ghcr.io/imranr98/order-manager:latest@sha256:50dd52142ef9fde20cedac0a5bbde4e8c375dd4e329c6d989fd93c520c90ad5a
         depends_on:
             - traefik
@@ -726,6 +798,7 @@ services:
     # Attention Game
     attentiongame:
         container_name: attentiongame
+        <<: *hardening
         image: imranrdev/attentiongame:latest@sha256:452f7e070aefdcf93339765ad40f04a3c755dd35365d399714519b82a2b2bd59
         user: "$MY_UID:$MY_UID"
         depends_on:
@@ -750,6 +823,7 @@ services:
     # Our Times - long-term countdown timers (Authelia headers carry the identity)
     our-times:
         container_name: our-times
+        <<: *hardening
         image: ghcr.io/imranr98/our-times:latest@sha256:b29cd84ec9c94c6f99b884cfbb860caf1a6232741f2dba5d99e5b3729d32ba95
         user: "$MY_UID:$MY_UID"
         depends_on:
@@ -802,6 +876,7 @@ services:
     # remain valid; all three routers share the single sale-site service.
     sale-site:
         container_name: sale-site
+        <<: *hardening
         image: ghcr.io/imranr98/moving-sale-2027:latest@sha256:a2ea08202ab613a3414207d76e96ed4748013b6327359f8e00921473baa2647a
         depends_on:
             - traefik
@@ -847,65 +922,20 @@ services:
         cpus: 0.5
         logging: *logging
 
-    # Owncast Auth - Token-based access control for Owncast viewer
-    owncast-auth:
-        image: python:3.15.3-alpine3.24@sha256:6947c3eacf26112c4cfe9197abade4e09c985bf27213f8be46a86e0c7a51a71e
-        container_name: owncast-auth
-        restart: unless-stopped
-        mem_limit: 64M
-        cpus: 0.25
-        command: python3 /app/auth.py
-        environment:
-            - OWNCAST_ACCESS_TOKEN=$OWNCAST_ACCESS_TOKEN
-        volumes:
-            - ./files/owncast-auth/auth.py:/app/auth.py:ro
-        networks:
-            - traefik
-        logging: *logging
-
-    # Owncast - Live streaming server
-    owncast:
-        image: owncast/owncast:0.3.0@sha256:0f35b568b1098d2badbde2dbf3c73a902009c95eb687c647edea04d6da079a78
-        container_name: owncast
-        restart: unless-stopped
-        mem_limit: 512M
-        cpus: 1.0
-        depends_on:
-            - traefik
-        volumes:
-            - ${COMPOSE_STATE_DIR}/owncast:/app/data
-        labels:
-            - "traefik.enable=true"
-            - "traefik.http.routers.owncast.rule=Host(`owncast.$CLOUD_SERVICES_DOMAIN`)"
-            - "traefik.http.routers.owncast.entrypoints=websecure"
-            - "traefik.http.routers.owncast.tls.certresolver=le"
-            - "traefik.http.routers.owncast.tls=true"
-            - "traefik.http.routers.owncast.middlewares=crowdsec-bouncer@file,owncast-auth,geoblock@file"
-            - "traefik.http.middlewares.owncast-auth.forwardauth.address=http://owncast-auth:3000/"
-            - "traefik.http.services.owncast.loadbalancer.server.port=8080"
-            - "traefik.tcp.routers.owncast-rtmp.rule=HostSNI(`owncast.$CLOUD_SERVICES_DOMAIN`)"
-            - "traefik.tcp.routers.owncast-rtmp.entrypoints=rtmp"
-            - "traefik.tcp.routers.owncast-rtmp.service=owncast-rtmp"
-            - "traefik.tcp.routers.owncast-rtmp.tls=true"
-            - "traefik.tcp.routers.owncast-rtmp.tls.certresolver=le"
-            - "traefik.tcp.services.owncast-rtmp.loadbalancer.server.port=1935"
-        networks:
-            - traefik
-        logging: *logging
-
     # Logtfy - Log Monitoring and ntfy Alerting
     logtfy:
         image: ghcr.io/imranr98/logtfy:latest@sha256:98b8602a0c76206cd08438a1e1ec9d6834fb26d3d12026b7062f1cce67de99bb
         container_name: logtfy
+        <<: *hardening
         hostname: $TARGET
         restart: unless-stopped
         mem_limit: 256M
         cpus: 0.5
         depends_on:
-            - dockerproxy
+            - dockerproxy-logtfy
         volumes:
             - /var/log/journal:/var/log/journal:ro
-            - dockerproxy:/socket/:ro
+            - dockerproxy-logtfy:/socket/:ro
         configs:
           - source: logtfy_config
             target: /logtfy/config.json
@@ -918,6 +948,7 @@ services:
     strelaysrv:
         image: syncthing/relaysrv:2.2.0@sha256:66943d0949338f0cfe061281403d16174c8dc7a6460026616baa3729cdef858e
         container_name: strelaysrv
+        <<: *hardening
         restart: unless-stopped
         mem_limit: 128M
         cpus: 0.5
@@ -935,6 +966,7 @@ services:
     shlink:
         image: shlinkio/shlink:5.1.9@sha256:248d38c8d7fdba90d9e0c3c7ea9e73ef73ec9f54f7f46faf8f369153cc889aab
         container_name: shlink
+        <<: *hardening
         environment:
             - SHORT_DOMAIN_HOST=ln.$BASE_SERVICES_DOMAIN
             - SHORT_DOMAIN_SCHEMA=https
@@ -946,6 +978,7 @@ services:
             - GEOLITE_LICENSE_KEY=$GEOLITE_LICENSE_KEY
         networks:
             - traefik
+            - shlink
         depends_on:
             - traefik
             - shlink_db
@@ -976,11 +1009,12 @@ services:
             test: ["CMD-SHELL", "pg_isready -U postgres"]
             start_period: 1m
         networks:
-            - traefik
+            - shlink
         logging: *logging
     shlink_web_client:
         image: shlinkio/shlink-web-client:4.9.1@sha256:732c291bcc099d6ff51038bcfba374be87494fa2916683a44d3135ea57cbe935
         container_name: shlink_web_client
+        <<: *hardening
         environment:
             - SHLINK_SERVER_URL=https://ln.$BASE_SERVICES_DOMAIN
             - SHLINK_SERVER_NAME=ln.$BASE_SERVICES_DOMAIN
@@ -1004,23 +1038,25 @@ services:
         logging: *logging
 
     # Dozzle - Docker container health/log viewer (headlamp equivalent for the
-    # compose stack). Read-only: talks to the existing dockerproxy socket proxy
+    # compose stack). Read-only: talks to the dockerproxy-ui socket proxy
     # (GET rules only), so no write access to the docker socket is exposed.
     dozzle:
         image: amir20/dozzle:v11.6.2@sha256:eb26b30adc2284e7b1a0ba2aeda78b1665c5271942c4b00c9d68e5a313ea4ac9
         container_name: dozzle
+        <<: *hardening
         restart: unless-stopped
         mem_limit: 128M
         cpus: 0.25
         depends_on:
-            - dockerproxy
+            - dockerproxy-ui
         environment:
             - DOCKER_HOST=unix:///socket/docker.sock
             - DOZZLE_LEVEL=info
             - DOZZLE_ENABLE_ACTIONS=false
         volumes:
-            - dockerproxy:/socket/:ro
+            - dockerproxy-ui:/socket/:ro
         labels:
+            - "traefik.docker.network=vps0_admin"
             - "traefik.enable=true"
             - "traefik.http.routers.dozzle.rule=Host(`docker.$CLOUD_SERVICES_DOMAIN`)"
             - "traefik.http.routers.dozzle.entrypoints=websecure"
@@ -1029,13 +1065,14 @@ services:
             - "traefik.http.routers.dozzle.middlewares=crowdsec-bouncer@file,authelia@file,geoblock@file"
             - "traefik.http.services.dozzle.loadbalancer.server.port=8080"
         networks:
-            - traefik
+            - admin
         logging: *logging
 
     # Uptime Kuma - Service Uptime Monitoring
     uptime:
         image: louislam/uptime-kuma:2.5.13@sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e
         container_name: uptime
+        <<: *hardening
         restart: unless-stopped
         mem_limit: 512M
         cpus: 0.5
@@ -1053,6 +1090,7 @@ services:
         volumes:
             - ${COMPOSE_STATE_DIR}/uptime:/app/data/
         labels:
+            - "traefik.docker.network=vps0_admin"
             - "traefik.enable=true"
             - "traefik.http.routers.uptime.rule=Host(`uptime.$CLOUD_SERVICES_DOMAIN`)"
             - "traefik.http.routers.uptime.entrypoints=websecure"
@@ -1061,7 +1099,7 @@ services:
             - "traefik.http.routers.uptime.middlewares=crowdsec-bouncer@file,authelia@file,geoblock@file"
             - "traefik.http.services.uptime.loadbalancer.server.port=3001"
         networks:
-            - traefik
+            - admin
         logging: *logging
         # If services are unreachable: ufw allow from 172.19.0.0/24 to any port 443 proto tcp
 
@@ -1081,11 +1119,16 @@ services:
         read_only: true
         cap_drop:
             - ALL
-        cap_add:
-            - DAC_READ_SEARCH
+        # No DAC_READ_SEARCH: the archive job runs as root and can read its
+        # own config plus app data. 0600 Authelia/Traefik files are skipped by
+        # ignoreReadErrors instead of being captured into the archive.
         security_opt:
             - no-new-privileges:true
         volumes:
+            # agent.json must be world-readable (0644) or root-owned: the agent
+            # runs root with cap_drop ALL and no DAC_READ_SEARCH, so it cannot
+            # traverse a 0600 file owned by another UID. 0600 state files are
+            # skipped by the archive job's ignoreReadErrors.
             - ../../../config/vps0/d4ta-agent/agent.json:/config/agent.json:ro
             - ${COMPOSE_STATE_DIR}:/data/state:ro
             - ${COMPOSE_STATE_DIR}/d4ta-agent:/state
@@ -1105,8 +1148,32 @@ networks:
             config:
                 - subnet: 172.19.0.0/24
 
+    admin:
+        name: vps0_admin
+    auth-db:
+        name: vps0_auth_db
+        internal: true
+    plausible:
+        name: vps0_plausible
+        internal: true
+    shlink:
+        name: vps0_shlink
+        internal: true
+
 volumes:
-    dockerproxy:
+    dockerproxy-traefik:
+        driver: local
+        driver_opts:
+            type: tmpfs
+            device: tmpfs
+            o: size=1k,uid=65534,gid=0,mode=0700,noexec
+    dockerproxy-ui:
+        driver: local
+        driver_opts:
+            type: tmpfs
+            device: tmpfs
+            o: size=1k,uid=65534,gid=0,mode=0700,noexec
+    dockerproxy-logtfy:
         driver: local
         driver_opts:
             type: tmpfs

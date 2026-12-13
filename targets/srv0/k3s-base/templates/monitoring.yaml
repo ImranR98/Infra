@@ -3,12 +3,12 @@ apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
   name: k8s-monitoring
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   chart: k8s-monitoring
   repo: https://grafana.github.io/helm-charts
   failurePolicy: abort
-  targetNamespace: base
+  targetNamespace: {{ .Values.PLATFORM_NAMESPACE }}
   createNamespace: false
   version: 4.6.3
   valuesContent: |-
@@ -36,6 +36,33 @@ spec:
             - operator: Exists
         alloy:
           {{- include "infra.resources" (dict "tier" "2xlarge") | nindent 10 }}
+          rbac:
+            # Static Alloy (templates/alloy.yaml) owns collector RBAC.
+            create: false
+            rules:
+              - apiGroups: ["", "discovery.k8s.io", "networking.k8s.io"]
+                resources: ["endpoints", "endpointslices", "ingresses", "pods", "services"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: [""]
+                resources: ["pods", "pods/log", "namespaces"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: ["monitoring.grafana.com"]
+                resources: ["podlogs"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: ["monitoring.coreos.com"]
+                resources: ["prometheusrules", "alertmanagerconfigs", "podmonitors", "servicemonitors", "probes", "scrapeconfigs"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: [""]
+                resources: ["events"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: ["apps", "extensions"]
+                resources: ["replicasets"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: [""]
+                resources: ["nodes", "nodes/pods", "nodes/metrics"]
+                verbs: ["get", "list", "watch"]
+              - nonResourceURLs: ["/metrics"]
+                verbs: ["get"]
       alloy-logs:
         enabled: true
         presets: [clustered]
@@ -53,7 +80,42 @@ spec:
             seLinuxOptions:
               type: spc_t
           {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
+          rbac:
+            # Static Alloy (templates/alloy.yaml) owns collector RBAC.
+            create: false
+            rules:
+              - apiGroups: ["", "discovery.k8s.io", "networking.k8s.io"]
+                resources: ["endpoints", "endpointslices", "ingresses", "pods", "services"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: [""]
+                resources: ["pods", "pods/log", "namespaces"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: ["monitoring.grafana.com"]
+                resources: ["podlogs"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: ["monitoring.coreos.com"]
+                resources: ["prometheusrules", "alertmanagerconfigs", "podmonitors", "servicemonitors", "probes", "scrapeconfigs"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: [""]
+                resources: ["events"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: ["apps", "extensions"]
+                resources: ["replicasets"]
+                verbs: ["get", "list", "watch"]
+              - apiGroups: [""]
+                resources: ["nodes", "nodes/pods", "nodes/metrics"]
+                verbs: ["get", "list", "watch"]
+              - nonResourceURLs: ["/metrics"]
+                verbs: ["get"]
     alloy-operator:
+      # The collectors are static DaemonSets in templates/alloy.yaml. The
+      # operator is only needed to render the Alloy child releases; keeping it
+      # deployed re-adds a cluster-wide Secret-reading ClusterRole on upgrades.
+      deploy: false
+      namespaces: [{{ .Values.PLATFORM_NAMESPACE }}]
+      rbac:
+        create: false
+        createClusterRoles: false
       {{- include "infra.resources" (dict "tier" "medium") | nindent 6 }}
     clusterMetrics:
       enabled: true
@@ -431,49 +493,6 @@ stringData:
               authorization_credentials: {{ .Values.NTFY_WRITE_ONLY_ACCOUNT_TOKEN }}
             disableResolveMessage: false
 ---
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: grafana-ingress
-  namespace: base
-spec:
-  parentRefs:
-    - name: srv0
-      sectionName: websecure
-    - name: srv0
-      sectionName: websecure-proxy
-  hostnames:
-    - grafana.{{ .Values.SERVICES_DOMAIN }}
-  rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: geoblock
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: crowdsec-bouncer
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: forwardauth-authelia
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: admin-ratelimit
-      backendRefs:
-        - name: grafana
-          port: 80
----
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
@@ -488,7 +507,15 @@ spec:
   version: 22.0.1
   valuesContent: |-
     deploymentMode: SingleBinary
+    # Loki only needs configmap/secret access for the optional rules sidecar.
+    # No Loki rules are used here, so disable that sidecar and all API access.
+    rbac:
+      namespaced: true
+    serviceAccount:
+      automountServiceAccountToken: false
     sidecar:
+      rules:
+        enabled: false
       resources:
         {{- $sidecarResources := include "infra.resources" (dict "tier" "small") | fromYaml }}
         {{- toYaml $sidecarResources.resources | nindent 8 }}
@@ -683,7 +710,6 @@ spec:
         runAsUser: 65534
         runAsNonRoot: true
         runAsGroup: 65534
-        fsGroup: 65534
         seccompProfile:
           type: RuntimeDefault
         seLinuxOptions:
@@ -708,6 +734,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: base
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.PLATFORM_NAMESPACE }}
       ports:
         - port: 9090
   policyTypes:
@@ -719,7 +748,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-node-exporter-metrics-ingress
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:
@@ -738,7 +767,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-ksm-metrics-ingress
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:
@@ -747,7 +776,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: base
+              kubernetes.io/metadata.name: {{ .Values.PLATFORM_NAMESPACE }}
       ports:
         - port: 8080
   policyTypes:
@@ -767,6 +796,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: base
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.PLATFORM_NAMESPACE }}
       ports:
         - port: 3100
   policyTypes:
@@ -780,7 +812,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-alloy-cluster
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   podSelector:
     matchExpressions:

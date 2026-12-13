@@ -22,7 +22,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: mosquitto
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   replicas: 1
   strategy:
@@ -44,7 +44,6 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext:
-        fsGroup: 1883
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -103,7 +102,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: mosquitto
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   type: ClusterIP
   selector:
@@ -124,7 +123,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-homeassistant-services-ingress
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   podSelector:
     matchLabels:
@@ -151,7 +150,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: mosquitto-data-pvc
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   accessModes:
     - ReadWriteMany
@@ -164,7 +163,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: mosquitto-config
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 data:
   mosquitto.conf: |
 {{ include "mosquitto.config" . | indent 4 }}
@@ -173,7 +172,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: mosquitto-password
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 type: Opaque
 stringData:
   # Block scalar: multi-line MOSQUITTO_CREDENTIALS value (one "user:hash" line per
@@ -187,7 +186,7 @@ apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
   name: mosquitto-tls
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 spec:
   secretName: mosquitto-tls
   duration: 2160h
@@ -196,4 +195,4 @@ spec:
     name: ca-issuer
     kind: ClusterIssuer
   dnsNames:
-    - mosquitto.apps.svc.cluster.local
+    - mosquitto.{{ .Values.APPS_PRIVILEGED_NAMESPACE }}.svc.cluster.local

@@ -9,72 +9,6 @@
 {{- end }}
 {{- end }}
 ---
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: nextcloud-ingress
-  namespace: base
-spec:
-  parentRefs:
-    - name: srv0
-      sectionName: websecure
-    - name: srv0
-      sectionName: websecure-proxy
-  hostnames:
-    - nextcloud.{{ .Values.SERVICES_DOMAIN }}
-  rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /heartbeat
-      filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: nextcloud-hsts
-      backendRefs:
-        - name: nextcloud
-          namespace: apps
-          port: 80
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: nextcloud-hsts
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: geoblock
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: crowdsec-bouncer
-        # No forwardauth-authelia: Nextcloud has its own Authelia OIDC login
-        # (user_oidc). Forward auth would double-prompt and apps like Floccus
-        # send Authorization headers that Authelia's regulation counts as
-        # failed 1FA attempts.
-      backendRefs:
-        - name: nextcloud
-          namespace: apps
-          port: 80
----
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: nextcloud-hsts
-  namespace: base
-spec:
-  headers:
-    stsSeconds: 15552000
----
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -142,7 +76,6 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext:
-        fsGroup: 33
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -246,6 +179,41 @@ type: Opaque
 stringData:
   password: "{{ .Values.NEXTCLOUD_DB_PASSWORD }}"
 ---
+# Dedicated no_root_squash export for the upstream Nextcloud entrypoint.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nextcloud-data-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: srv0-apps
+    meta.helm.sh/release-namespace: apps
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#nextcloud#nextcloud-data#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /nextcloud
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: nextcloud-data-pvc
+    namespace: apps
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -262,6 +230,7 @@ spec:
     requests:
       storage: 5Gi
   storageClassName: nfs-apps
+  volumeName: nextcloud-data-pv
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -301,32 +270,10 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext:
-        fsGroup: 999
         seccompProfile:
           type: RuntimeDefault
-      initContainers:
-        - name: volume-permissions
-          image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
-          command:
-            - sh
-            - -c
-            - |
-              rm -rf /var/lib/postgresql/data/lost+found
-              chown -R 999:999 /var/lib/postgresql/data
-          securityContext:
-            runAsUser: 0  # root required: chown on NFS-backed PVC for postgresql (uid 999)
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-              add:
-                - CHOWN
-                - DAC_OVERRIDE
-                - FOWNER
-          {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
-          volumeMounts:
-            - name: data
-              mountPath: /var/lib/postgresql/data
+      # No root chown: the NFS PVC root is 0777 and PostgreSQL runs as 999.
+      # A first boot on a fresh claim can create its data directory directly.
       containers:
         - name: postgresql
           image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67

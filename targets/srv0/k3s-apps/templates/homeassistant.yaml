@@ -42,7 +42,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: ha-dashboards
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
 data:
   # YAML-mode Lovelace dashboard, mounted at /config/dashboards (see the
   # Home Assistant HelmChart CR in this file for additionalMounts) and
@@ -69,7 +69,7 @@ metadata:
 spec:
   chart: home-assistant
   repo: https://blog.pavelsklenar.com/home-assistant-helm-chart/
-  targetNamespace: apps
+  targetNamespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   createNamespace: false
   version: 0.3.95
   valuesContent: |-
@@ -87,9 +87,13 @@ spec:
       tag: 2026.12.2
     env:
 {{ include "infra.proxyEnvBroad" . | indent 6 }}
+      # Talk to the filtered BlueZ-only proxy socket, not the host system bus.
+      - name: DBUS_SYSTEM_BUS_ADDRESS
+        value: unix:path=/run/ha-dbus-proxy/bus
     podSecurityContext:
-      # spc_t (not privileged): SELinux blocks container_t from the host dbus
-      # socket (Bluetooth integration -> host bluez) and the ConBee II device.
+      # spc_t (not privileged): SELinux blocks container_t from the ConBee II
+      # device and the HCI sockets used by habluetooth. The D-Bus socket is the
+      # filtered proxy socket, not the host system bus.
       # The device itself is granted via the generic-device-plugin.
       # level s0: keeps PVC files category-free so the backup temp pods
       # (also s0) can read the config volume (see syncthing for precedent).
@@ -125,9 +129,8 @@ spec:
       enabled: true
       forceInit: true
       trusted_proxies:
-        - 10.0.0.0/8
-        - 172.16.0.0/12
-        - 192.168.0.0/16
+        - 10.42.0.0/16
+        - 10.43.0.0/16
       templateConfig: |-
         # Loads default set of integrations. Do not remove.
         default_config:
@@ -150,8 +153,7 @@ spec:
           # Advanced Camera Card (dashboard live view + timeline scrub);
           # installed by the integration-update init container (zip layout:
           # dist/). Served via /local, which is exempt from the session-
-          # dependent ingress middlewares (see the homeassistant HTTPRoute in
-          # this file). The versioned
+          # dependent ingress middlewares (see EDGE_ROUTES.ha). The versioned
           # path forces a cache miss on clients whose service worker holds
           # stale/poisoned copies of the old path.
           extra_module_url:
@@ -263,10 +265,10 @@ spec:
         hostPath:
           path: /dev/serial/by-id
           type: DirectoryOrCreate
-      - name: dbus
+      - name: dbus-proxy
         hostPath:
-          path: /run/dbus/system_bus_socket
-          type: Socket
+          path: /run/ha-dbus-proxy
+          type: DirectoryOrCreate
       - name: ha-dashboards
         configMap:
           name: ha-dashboards
@@ -274,89 +276,19 @@ spec:
       - name: usb-serial
         mountPath: /dev/serial/by-id
         readOnly: true
-      - name: dbus
-        mountPath: /run/dbus/system_bus_socket
+      - name: dbus-proxy
+        mountPath: /run/ha-dbus-proxy
+        readOnly: true
       - name: ha-dashboards
         mountPath: /config/dashboards
         readOnly: true
     {{- include "infra.resources" (dict "tier" "xlarge" "device" "conbee") | nindent 4 }}
 ---
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: homeassistant-ingress
-  namespace: base
-spec:
-  parentRefs:
-    # LAN/VPN-only. Home Assistant has host devices and all-LAN egress; the
-    # private-access filter is the gate if this route is ever misattached.
-    - name: srv0
-      sectionName: websecure
-  hostnames:
-    - ha.{{ .Values.SERVICES_DOMAIN }}
-  rules:
-    # Static custom-card assets under /local/community skip the state-
-    # dependent middlewares (crowdsec appsec + Authelia forward-auth). The
-    # browser fetches dozens of hashed JS chunks on every page load (the
-    # service worker only precaches HA's own frontend), so a transient
-    # appsec/auth failure breaks custom card loading intermittently while
-    # HA itself keeps working. The files are immutable GitHub release
-    # assets (no auth needed); geoblock still applies.
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /local/community
-      filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: private-access
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: geoblock
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: local-no-store
-      backendRefs:
-        - name: homeassistant-home-assistant
-          namespace: apps
-          port: 8080
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: private-access
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: geoblock
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: crowdsec-bouncer
-      backendRefs:
-        - name: homeassistant-home-assistant
-          namespace: apps
-          port: 8080
----
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: homeassistant-config-pvc
-  namespace: apps
+  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   labels:
     auto-backup: "true"
   annotations:

@@ -5,6 +5,9 @@
 # a minute, so the renew deadline is 2x the worst. Dead-leader detection is
 # slower, which costs nothing on a small cluster. The cloud-controller-manager
 # needs its own key: the controller-manager args do not reach it.
+# Traefik is self-managed by srv0-base in the edge namespace.
+# Do not let k3s install the bundled Traefik/CRD addon.
+disable: [traefik]
 selinux: true
 write-kubeconfig-mode: "0600"
 flannel-backend: wireguard-native
@@ -20,3 +23,18 @@ kube-cloud-controller-manager-arg:
   - leader-elect-lease-duration=3m
   - leader-elect-renew-deadline=2m
   - leader-elect-retry-period=10s
+
+# API audit logging and etcd secret encryption (srv0 standardization).
+# The policy file is installed by k3s-server.sh / k3s-join.sh before the
+# service starts. Logs stay host-local; rotate with the apiserver defaults
+# below. Enable secrets encryption on a new cluster from first boot.
+#
+# Current K3s does not accept the audit-* flags at the top level; they are
+# kube-apiserver flags, so pass them through kube-apiserver-arg.
+secrets-encryption: true
+kube-apiserver-arg:
+  - audit-policy-file=/etc/rancher/k3s/audit-policy.yaml
+  - audit-log-path=/var/lib/rancher/k3s/server/logs/audit.log
+  - audit-log-maxage=7
+  - audit-log-maxbackup=7
+  - audit-log-maxsize=100

@@ -26,23 +26,60 @@ ns  IN  A   10.100.0.1
 # keygen init container into remote-access-amneziawg-pvc (auto-backup); profiles
 # are fetched with scripts/remote-access-client.sh. conn-notify alerts ntfy when
 # a peer comes online.
+# Dedicated no_root_squash export for the VPN key material written by root.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: remote-access-amneziawg-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: srv0-base
+    meta.helm.sh/release-namespace: base
+spec:
+  capacity:
+    storage: 16Mi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#remote-access#remote-access-amneziawg-pv#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /remote-access
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: remote-access-amneziawg-pvc
+    namespace: {{ .Values.PLATFORM_NAMESPACE }}
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: remote-access-amneziawg-pvc
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   accessModes:
     - ReadWriteMany
   resources:
     requests:
       storage: 16Mi
+  storageClassName: nfs-apps
+  volumeName: remote-access-amneziawg-pv
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: remote-access-amneziawg-scripts
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 data:
   start.sh: |
     {{- .Files.Get "files/ra-amneziawg-start.sh" | nindent 4 }}
@@ -55,7 +92,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: remote-access-amneziawg-ntfy-token
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 type: Opaque
 stringData:
   token: "{{ .Values.NTFY_WRITE_ONLY_ACCOUNT_TOKEN }}"
@@ -64,7 +101,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: remote-access-amneziawg
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   replicas: 1
   # Two hostNetwork pods on one node cannot own the VPN address at the same
@@ -196,7 +233,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: remote-access-dns
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 data:
   Corefile: |
     {{- include "remote-access-dns.corefile" . | nindent 4 }}
@@ -207,7 +244,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: remote-access-dns
-  namespace: base
+  namespace: {{ .Values.PLATFORM_NAMESPACE }}
 spec:
   replicas: 1
   strategy:

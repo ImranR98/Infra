@@ -23,39 +23,9 @@
 SERVICES_DOMAIN: "home.example.org"
 DOMAIN_OWNER_EMAIL: "contact@example.org"
 TZ: "America/Toronto"
-# Exact hostname labels appended to SERVICES_DOMAIN. Both lists feed the single
-# edge-tls certificate; PRIVATE_HOSTS additionally drives private-route
-# validation (websecure-only + private-access middleware). Keep both in sync
-# with the HTTPRoutes; validate.sh checks route/SAN drift.
-PUBLIC_HOSTS:
-  - data
-  - fmd
-  - fmdstats
-  - rss
-  - frigate
-  - immich
-  - tv
-  - links
-  - music
-  - nextcloud
-  - gpt
-  - models
-  - opodsync
-  - send
-  - prowlarr
-  - qbittorrent
-  - radarr
-  - seerr
-  - sonarr
-  - auth
-  - crowdsec
-  - grafana
-  - ntfy
-  - traefik
-PRIVATE_HOSTS:
-  - files
-  - k8s
-  - ha
+# The hostname inventory lives in EDGE_ROUTES in
+# targets/srv0/k3s-edge/values.yaml. The edge-tls SANs and IngressRoutes are
+# generated from that map; there is no separate public/private host list.
 
 # ====== Ntfy ======
 NTFY_WRITE_ONLY_ACCOUNT_TOKEN: "change_me" # "tk_$(openssl rand -hex 16)"
@@ -156,9 +126,9 @@ BIGPC_HOST: "<bigpc-ip>"
 
 # ====== Bootstrap-private apps (optional) ======
 # Set BOOTSTRAP_PRIVATE_APPS: "true" in config/srv0/values.yaml during a
-# first bootstrap to keep Immich, Jellyfin, Linkwarden, Navidrome and
-# Opodsync on the LAN/VPN listener only until Authelia is Ready. Home
-# Assistant is always LAN/VPN-only. Leave this unset (default false) afterwards.
+# first bootstrap to keep the EDGE_ROUTES entries marked bootstrapPrivate on
+# the LAN/VPN listener only until Authelia is Ready. Home Assistant is always
+# LAN/VPN-only. Leave this unset (default false) afterwards.
 
 # ====== Crowdsec ======
 CROWDSEC_BOUNCER_KEY: "change_me" # openssl rand -hex 32
@@ -411,12 +381,10 @@ d4ta:
   config:
     existingClaim: d4ta-config-pvc
   ingress:
+    # The route is generated from EDGE_ROUTES.data; the chart ingress is off.
+    # ingress.host is still consumed for the suite's PUBLIC_URL.
+    enabled: false
     host: data.<services-domain>
-    namespace: base
-    gateway:
-      name: srv0
-      sectionName: websecure
-      proxySectionName: websecure-proxy
   mounts:
     ledger:
       claim: d4ta-ledger-pvc

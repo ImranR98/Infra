@@ -1,40 +1,4 @@
 ---
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: linkwarden-ingress
-  namespace: base
-spec:
-  parentRefs:
-    - name: srv0
-      sectionName: websecure
-    {{- if ne .Values.BOOTSTRAP_PRIVATE_APPS "true" }}
-    - name: srv0
-      sectionName: websecure-proxy
-    {{- end }}
-  hostnames:
-    - links.{{ .Values.SERVICES_DOMAIN }}
-  rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      filters:
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: geoblock
-        - type: ExtensionRef
-          extensionRef:
-            group: traefik.io
-            kind: Middleware
-            name: crowdsec-bouncer
-      backendRefs:
-        - name: linkwarden
-          namespace: apps
-          port: 3000
----
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -207,32 +171,10 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext:
-        fsGroup: 999
         seccompProfile:
           type: RuntimeDefault
-      initContainers:
-        - name: volume-permissions
-          image: postgres:16.16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
-          command:
-            - sh
-            - -c
-            - |
-              rm -rf /var/lib/postgresql/data/lost+found
-              chown -R 999:999 /var/lib/postgresql/data
-          securityContext:
-            runAsUser: 0  # root required: chown on PVC for postgresql (uid 999)
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-              add:
-                - CHOWN
-                - DAC_OVERRIDE
-                - FOWNER
-          {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
-          volumeMounts:
-            - name: data
-              mountPath: /var/lib/postgresql/data
+      # No root chown: the NFS PVC root is 0777 and PostgreSQL runs as 999.
+      # A first boot on a fresh claim can create its data directory directly.
       containers:
         - name: postgresql
           image: postgres:16.16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
@@ -444,6 +386,41 @@ spec:
       storage: 5Gi
   storageClassName: nfs-apps
 ---
+# Dedicated no_root_squash export for Meilisearch's root-owned data tree.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: linkwarden-meili-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: srv0-apps
+    meta.helm.sh/release-namespace: apps
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#meili#linkwarden-meili-pv#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /meili
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: linkwarden-meili-pvc
+    namespace: apps
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -458,3 +435,4 @@ spec:
     requests:
       storage: 5Gi
   storageClassName: nfs-apps
+  volumeName: linkwarden-meili-pv

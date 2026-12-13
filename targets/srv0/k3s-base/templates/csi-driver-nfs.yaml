@@ -39,6 +39,10 @@ parameters:
   share: /apps
   subDir: ${pvc.metadata.namespace}/${pvc.metadata.name}
   onDelete: retain
+  # New PVs get 0777. Under root_squash the freshly provisioned claim root is
+  # owned by nobody (the squashed root), so the node driver's chmod is done by
+  # the owner and succeeds. Existing PVs have no mountPermissions and are
+  # unaffected by this StorageClass change.
   mountPermissions: "0777"
 mountOptions:
   - nfsvers=4.2
