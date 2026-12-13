@@ -68,6 +68,12 @@ init path go in the workload exceptions; `base` and `apps` must stay baseline.
 `validate.sh` checks the namespace labels. The app egress rules themselves are
 reviewed with the NetworkPolicies in `k3s-base`/`k3s-apps`.
 
+Syncthing is the intentional `hostNetwork` app: LAN local discovery uses
+broadcast/multicast, which does not cross a pod netns, and the app egress
+baseline excludes the LAN. Without the node netns, peers fall back to a public
+relay. It keeps the rest of the pod baseline; the accepted CNI-policy bypass is
+AR-18 in [Security review](security-review.md#owner-accepted-risks-do-not-re-flag-without-a-trigger).
+
 `srv0-base` creates the `edge` namespace and the Traefik workload; `srv0-edge`
 owns the routing layer and must not create the namespace.
 

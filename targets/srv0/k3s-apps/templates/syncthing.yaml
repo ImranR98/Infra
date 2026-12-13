@@ -34,6 +34,16 @@ spec:
         app: syncthing
     spec:
       automountServiceAccountToken: false
+      # hostNetwork is required for LAN sync. Syncthing finds LAN peers with
+      # broadcast/multicast local discovery, which never crosses a pod network
+      # namespace, and the apps-privileged egress baseline excludes RFC1918, so
+      # a pod-networked Syncthing cannot dial LAN peers either. With only
+      # hostPorts, every LAN peer connection fell back to a public relay (pc
+      # synced over relay-server/WAN). Accepted risk and rationale: see
+      # docs/security-review.md AR-18. NetworkPolicies do not apply here, so the
+      # pod keeps the rest of the baseline (non-root, caps dropped, no SA token,
+      # RuntimeDefault) and stays in the apps-privileged exception namespace.
+      hostNetwork: true
       securityContext:
         runAsUser: {{ .Values.MY_UID }}
         runAsGroup: {{ .Values.MY_UID }}
@@ -94,25 +104,14 @@ spec:
             # Clear it when using the explicit --config/--data split.
             - name: STHOMEDIR
               value: ""
-          # Not hostNetwork: the pod must not see the node IP as its source,
-          # otherwise it is implicitly trusted by the NFS server's node-IP
-          # export. Host ports keep LAN peers working.
-          ports:
-            - name: sync-tcp
-              containerPort: 22000
-              hostPort: 22000
-              protocol: TCP
-            - name: sync-udp
-              containerPort: 21027
-              hostPort: 21027
-              protocol: UDP
+          # No hostPorts: hostNetwork binds 22000/tcp and 21027/udp on the node
+          # directly, and the GUI stays loopback-only via STGUIADDRESS.
           # CPU is 500m because it runs a steady ~0.34 cores; the memory tier
           # alone would only reserve 250m.
           {{- include "infra.resources" (dict "tier" "3xlarge" "cpu" "500m") | nindent 10 }}
           readinessProbe:
-            # The GUI binds pod loopback (127.0.0.1); a kubelet tcpSocket probe
-            # with host 127.0.0.1 runs on the node and can never reach it.
-            # Probe the pod's sync listener instead, which is what peers use.
+            # Probe the sync listener; it is what peers use and avoids relying
+            # on the GUI's loopback/TLS behavior.
             tcpSocket:
               port: 22000
             periodSeconds: 30
@@ -144,26 +143,3 @@ spec:
           hostPath:
             path: {{ include "path.syncthingData" . }}
             type: DirectoryOrCreate
----
-# LAN peers may reach Syncthing's sync ports; the pod itself uses the pod
-# network (10.42.x), so it is not a hostNetwork NFS client.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: syncthing-peer-ingress
-  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
-spec:
-  podSelector:
-    matchLabels:
-      app: syncthing
-  policyTypes:
-    - Ingress
-  ingress:
-    - from:
-        - ipBlock:
-            cidr: {{ .Values.LAN_CIDR }}
-      ports:
-        - port: 22000
-          protocol: TCP
-        - port: 21027
-          protocol: UDP

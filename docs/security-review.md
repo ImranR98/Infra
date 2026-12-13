@@ -1,6 +1,7 @@
 # Security review notes
 
-Review date: 2026-12-12. Scope: live `srv0` K3s, live `vps0` Compose edge, the
+Review date: 2026-12-12 (Syncthing `hostNetwork` decision reverted
+2026-12-13, AR-18). Scope: live `srv0` K3s, live `vps0` Compose edge, the
 public/private HTTP edge, Authelia, CrowdSec, RBAC, NetworkPolicies, storage,
 host hardening, and the repository's security-relevant code.
 
@@ -26,6 +27,7 @@ new evidence appears.
 | AR-15 | `vps0` SSH permits root key-only login; `ubuntu` has no NOPASSWD grant now | Key-only root is the deploy path; password auth and X11 are off, allow-agent-forwarding is on, TCP forwarding is off, fail2ban is active. | The key set changes or an alternate auth method is enabled. |
 | AR-16 | Traefik can read Secrets in `edge` | The CRD and Ingress providers always start Secret informers for watched namespaces. Traefik now watches only `edge`; the Secrets there are `edge-tls`, cert-manager temporary certificate material, and the Traefik Helm release metadata (chart values only, no app secrets). Adding an application Secret or a non-cert workload to `edge` is a review trigger; app/base/kube-system Secrets are out of scope of the namespaced Role. | Any application Secret or non-cert workload is added to `edge`, the Role is widened, or a provider namespace is changed. |
 | AR-17 | `srv0-base` Helm release Secret contains every rendered Secret value | Normal Helm storage in `base`. Accepted to keep the deploy path raw `helm upgrade`; the alternative needed a PVC-specific wrapper. The Secret is readable by any subject with Secret read in `base` (currently cert-manager/cainjector and cluster admins); app SAs consume mounted Secrets without API read. The leaked CrowdSec context and old release revisions were purged. | A `base` subject with Secret read is compromised or widened, or the chart moves off Helm. |
+| AR-18 | `syncthing` runs with `hostNetwork: true` in `apps-privileged` | Required for LAN sync. Local discovery is broadcast/multicast and does not cross a pod netns, and the `apps-privileged` egress baseline excludes RFC1918, so a pod-networked Syncthing can neither discover nor dial LAN peers; with only hostPorts, every LAN connection stayed on a public relay (observed: `pc` connected as `relay-server`). hostNetwork restores direct LAN TCP and the node-loopback GUI (`ssh -L 8385:localhost:8384`). Residual: CNI NetworkPolicies do not apply, so the pod shares the node netns and can reach LAN hosts and node-loopback services. It keeps non-root, `ALL` caps dropped, `RuntimeDefault`, no SA token, and a pinned image. | Another container joins this pod, a listener is added beyond 22000/21027 and the loopback GUI, the Syncthing image/entrypoint trust changes, or a second workload needs the node netns. |
 
 ## Resolved after the 2026-12-12 review
 
@@ -120,15 +122,20 @@ new findings without new evidence:
   fail with `mount.nfs: Operation not permitted`; the wildcard was restored. A manual
   NFSv4.2 mount from the CSI node succeeded once the server was ready. `showmount`
   times out because `rpc.mountd` uses an unexposed high port; NFSv4.2 does not need it.
-- **Syncthing readiness:** the GUI binds pod loopback with TLS; a kubelet probe with
-  `host: 127.0.0.1` runs on the node and cannot reach it. The readiness probe now
-  checks the pod's sync listener on 22000.
+- **Syncthing readiness:** the probe checks the sync listener on 22000 instead of
+  the GUI, which is loopback- and TLS-only and is not a meaningful readiness gate.
+- **Syncthing hostNetwork (reverted 2026-12-13):** restored. A pod-networked
+  Syncthing never receives LAN local-discovery broadcasts (broadcast/multicast does
+  not cross the pod netns), and the `apps-privileged` egress baseline excludes
+  RFC1918, so its only peer path was a public relay (observed: `pc` connected as
+  `relay-server`). hostNetwork restores direct LAN TCP and makes the loopback GUI
+  reachable through the existing SSH tunnel. The earlier NFS rationale did not hold:
+  the kubelet mounts the NFS PVCs, not the pod, so the NFS client source is the node
+  IP either way, and `/exports/apps` is `root_squash`. The real cost is the CNI
+  policy bypass — recorded as AR-18.
 - **Jellyfin 500 (historical):** the Gateway namespace-scope failure was fixed
   before the edge migration; the current Jellyfin route is generated from
   `EDGE_ROUTES.tv` and `/web/` is the smoke check.
-- **Syncthing hostNetwork:** removed so its source is the pod network and it is not
-  implicitly trusted by the NFS node-IP export. It keeps LAN sync with hostPorts
-  22000/21027 and a LAN-only NetworkPolicy.
 
 ## Open hardening (accepted scope, not regressions)
 

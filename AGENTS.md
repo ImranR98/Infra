@@ -96,8 +96,9 @@ Targets, request paths, and design goals: `docs/architecture.md`.
   egress. Destination ingress policies
   are the app-to-app boundary. The proxy has a strict `:3128` allowlist and a
   broad `:3129` listener for arbitrary user-supplied content; add strict-app
-  domains to `egress-proxy.yaml` instead of bypassing it. HostNetwork apps,
-  OpenCanary, and Linkwarden's monolith fallback stay direct.
+  domains to `egress-proxy.yaml` instead of bypassing it. HostNetwork apps
+  (currently Syncthing, for LAN local discovery — see `docs/security-review.md`
+  AR-18), OpenCanary, and Linkwarden's monolith fallback stay direct.
 - **Base egress** — `base` allows DNS, same-namespace, internet, apiserver, kubelet
   metrics, Alloy app metrics and the Jellyfin health probe; do not add base→LAN or
   general base→app egress.
