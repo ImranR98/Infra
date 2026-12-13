@@ -25,6 +25,7 @@ new evidence appears.
 | AR-14 | Public apps without Authelia (`immich`, `nextcloud`, `jellyfin`, `navidrome`, `linkwarden`, `seerr`, `plik`, `ntfy`, `open-webui`, `fmd`, `opodsync`) use their own auth | Intentional so native clients and OIDC flows work. Registration is disabled/gated where applicable (`opodsync /register.php` is now behind Authelia; `plik` is forced auth; `ntfy` denies anonymous). | An app enables open signup, loses its own auth, or gets a public admin/default account. |
 | AR-15 | `vps0` SSH permits root key-only login; `ubuntu` has no NOPASSWD grant now | Key-only root is the deploy path; password auth and X11 are off, allow-agent-forwarding is on, TCP forwarding is off, fail2ban is active. | The key set changes or an alternate auth method is enabled. |
 | AR-16 | Traefik can read Secrets in `edge` | The CRD and Ingress providers always start Secret informers for watched namespaces. Traefik now watches only `edge`; the Secrets there are `edge-tls`, cert-manager temporary certificate material, and the Traefik Helm release metadata (chart values only, no app secrets). Adding an application Secret or a non-cert workload to `edge` is a review trigger; app/base/kube-system Secrets are out of scope of the namespaced Role. | Any application Secret or non-cert workload is added to `edge`, the Role is widened, or a provider namespace is changed. |
+| AR-17 | `srv0-base` Helm release Secret contains every rendered Secret value | Normal Helm storage in `base`. Accepted to keep the deploy path raw `helm upgrade`; the alternative needed a PVC-specific wrapper. The Secret is readable by any subject with Secret read in `base` (currently cert-manager/cainjector and cluster admins); app SAs consume mounted Secrets without API read. The leaked CrowdSec context and old release revisions were purged. | A `base` subject with Secret read is compromised or widened, or the chart moves off Helm. |
 
 ## Resolved after the 2026-12-12 review
 
@@ -59,16 +60,18 @@ new evidence appears.
   field was evaluated by Helm as the whole chart context, so
   `platform/crowdsec-lapi-configs` carried every value (including Secrets). The
   runtime template is now escaped; the Secret carries only the payload template.
-  The `srv0-base` release Secret is gone (the chart is rendered by Helm and
-  applied by kubectl), and old k3s HelmChart release metadata in `base` was
-  pruned. etcd history and host/etcd backups may retain the old values until
-  compaction, so rotate the high-value credentials after reviewing the audit log
-  for unexpected Secret reads.
+  The old `srv0-base` release revisions were purged, and stale k3s HelmChart
+  release metadata in `base` was pruned. `srv0-base` is a normal Helm release
+  again; its release Secret now contains the clean rendered manifests (including
+  Secret values), accepted under AR-17. etcd history and host/etcd backups may
+  retain the old values until compaction, so rotate the high-value credentials
+  after reviewing the audit log for unexpected Secret reads.
 - **Helm installer RBAC:** the k3s helm-controller still creates a
   cluster-admin ServiceAccount and ClusterRoleBinding for each HelmChart install
-  Job. `scripts/cleanup-helm-installers.sh` removes the pair after the Job
-  completes; the Job itself is left in place because deleting it makes the
-  controller recreate the whole set. Re-run the script after HelmChart upgrades.
+  Job. The documented `kubectl` loop in `docs/operations.md` removes the pair
+  after the Job completes; the Job itself is left in place because deleting it
+  makes the controller recreate the whole set. Re-run the loop after HelmChart
+  upgrades.
   The node-upgrade controller is applied from the official release manifests, so
   it no longer creates an installer Job.
 - **AR-6 — Traefik cluster-wide Secret read:** resolved. The k3s Traefik addon is

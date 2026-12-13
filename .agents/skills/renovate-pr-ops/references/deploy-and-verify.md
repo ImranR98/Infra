@@ -145,8 +145,9 @@ command.
 
 ## Upgrade-watch playbook (k3s Plan bumps)
 
-1. Apply `srv0-base`; both Plans flip to the new version and the controller creates
-   `apply-server-plan-*` / `apply-agent-plan-*` jobs (concurrency 1, cordon on).
+1. Apply `srv0-base` with the raw Helm command; both Plans flip to the new version
+   and the controller creates `apply-server-plan-*` / `apply-agent-plan-*` jobs
+   (concurrency 1, cordon on).
 2. Agent-plan waits for server-plan (its `prepare` references it).
 3. Watch with `kubectl -n system-upgrade get plans,jobs,pods`. During a node restart
    the original job pod goes `Unknown` and the job controller spawns a replacement —

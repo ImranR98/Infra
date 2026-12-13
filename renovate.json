@@ -195,16 +195,16 @@
     },
     {
       "customType": "regex",
-      "description": "system-upgrade-controller official release version and controller image digest in the apply script. A version bump also changes the two manifest SHA256 pins, which are intentionally manual.",
+      "description": "system-upgrade-controller official release version in docs/operations.md",
       "managerFilePatterns": [
-        "/scripts\\/apply-system-upgrade-controller\\.sh$/"
+        "/docs\\/operations\\.md$/"
       ],
       "matchStrings": [
-        "SUC_VERSION=\"(?<currentValue>v\\d+\\.\\d+\\.\\d+)\"\\n(?:[^\\n]*\\n){0,5}?SUC_IMAGE_DIGEST=\"(?<currentDigest>sha256:[a-f0-9]{64})\""
+        "SUC_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
       "depNameTemplate": "rancher/system-upgrade-controller",
-      "datasourceTemplate": "docker",
-      "versioningTemplate": "docker"
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver"
     }
   ],
   "customDatasources": {

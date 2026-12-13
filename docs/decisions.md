@@ -171,23 +171,21 @@ Official upstream project charts and maintained `bjw-s/app-template` are preferr
 over hand-written Deployments. The NFS server keeps its tiny Alpine image because
 the popular containerized alternative has not been updated since 2020.
 
-The node-upgrade controller uses the official Rancher release manifests through
-`scripts/apply-system-upgrade-controller.sh`. The official chart ships no Plan CRD
-and binds the controller to `cluster-admin`; the release manifests include the CRD
-and upstream's least-privilege RBAC, so the script applies those without vendoring
-the 72 KB CRD.
+The node-upgrade controller uses the official Rancher release manifests with the
+raw `kubectl apply` commands in [Operations](operations.md#deploy). The official
+chart ships no Plan CRD and binds the controller to `cluster-admin`; the release
+manifests include the CRD and upstream's least-privilege RBAC, so no vendored CRD
+or third-party chart is needed.
 
 See [Platform: Helm](platform.md#helm).
 
-## srv0-base is rendered by Helm, applied by kubectl
+## srv0-base is a normal Helm release
 
-`srv0-base` deliberately has no Helm release Secret in `base`. Use
-`scripts/apply-srv0-base.sh`; it runs `helm template` and
-`kubectl apply --server-side --force-conflicts`. A plain
-`helm upgrade --install srv0-base` would recreate a release Secret containing
-every rendered Secret value. The chart still uses Helm templating and
-dependencies; only the release storage is gone. `srv0-apps` and `srv0-edge`
-remain Helm releases.
+`srv0-base` is deployed with `helm upgrade --install`. Its release Secret in
+`base` contains the rendered manifests, including Secret values. This is accepted
+so the deploy path stays raw Helm: the alternative, `helm template` +
+`kubectl apply`, needed a PVC-specific wrapper. See
+[Security review](security-review.md#owner-accepted-risks-do-not-re-flag-without-a-trigger).
 
 ## Backups are label-driven
 

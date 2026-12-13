@@ -18,8 +18,8 @@ the target table.
 - `descheduler` stays deployed for multi-node taint cleanup; with a single node it is
   effectively a no-op. `system-upgrade-controller` owns K3s upgrades through the
   `server-plan`/`agent-plan` in `templates/system-upgrade.yaml`; the controller is
-  the official Rancher release manifest applied by
-  `scripts/apply-system-upgrade-controller.sh`.
+  installed with the raw `kubectl apply` commands for the pinned official Rancher
+  release in [Operations](operations.md#deploy).
 - The admin kubeconfig is root-only; use `scripts/kubeconfig-unlock.sh`.
 - API audit logging is enabled through `scripts/k3s-audit-policy.yaml`:
   exec/attach/portforward are `RequestResponse`, Secrets and ConfigMaps are

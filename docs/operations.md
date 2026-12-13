@@ -34,12 +34,22 @@ In another terminal:
 ```bash
 bash scripts/validate.sh srv0
 
-# Controller first (CRD/RBAC/Deployment), then the chart that owns the Plans.
-bash scripts/apply-system-upgrade-controller.sh
+# Official SUC controller. Idempotent; re-run when the pinned release changes.
+# The base chart owns the Plans, so install the controller first.
+SUC_VERSION=v0.21.1
+kubectl apply --server-side -f \
+  "https://github.com/rancher/system-upgrade-controller/releases/download/${SUC_VERSION}/crd.yaml"
+kubectl apply --server-side -f \
+  "https://github.com/rancher/system-upgrade-controller/releases/download/${SUC_VERSION}/system-upgrade-controller.yaml"
+kubectl label namespace system-upgrade \
+  pod-security.kubernetes.io/enforce=privileged \
+  pod-security.kubernetes.io/audit=restricted \
+  pod-security.kubernetes.io/warn=restricted --overwrite
+kubectl -n system-upgrade rollout status deployment/system-upgrade-controller --timeout=180s
 
-# srv0-base is rendered by Helm and applied by kubectl; it has no Helm release
-# Secret in base. Do not run `helm upgrade --install srv0-base`.
-bash scripts/apply-srv0-base.sh
+helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespace \
+  -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml \
+  --dependency-update --timeout 15m
 
 helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespace \
   -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml \
@@ -53,12 +63,36 @@ helm upgrade --install srv0-edge targets/srv0/k3s-edge -n edge \
   --timeout 10m
 ```
 
-Apply `system-upgrade-controller`, then `base`, then `apps`, then `edge`. The
-controller script is idempotent and only needs to run when the pinned release
-changes; the base script owns the Plans. `srv0-base` and `srv0-apps` build their
-chart dependencies into the gitignored `charts/` directory; `validate.sh` does
-this, and `apply-srv0-base.sh`/`--dependency-update` cover direct runs.
-`k3s-edge` has no dependencies but needs the `edge` namespace from `srv0-base`.
+Apply the controller, then `base`, then `apps`, then `edge`. The controller
+commands are idempotent and only need to run when `SUC_VERSION` changes; the base
+chart owns the Plans. `srv0-base` is a normal Helm release; its release Secret in
+`base` contains the rendered Secret values (accepted; see
+[Security review](security-review.md#owner-accepted-risks-do-not-re-flag-without-a-trigger)).
+`srv0-base` and `srv0-apps` build their chart dependencies into the gitignored
+`charts/` directory; `validate.sh` does this, and `--dependency-update` covers
+direct runs. `k3s-edge` has no dependencies but needs the `edge` namespace from
+`srv0-base`.
+
+The first `helm upgrade --install srv0-base` after a kubectl-applied state needs
+`--take-ownership`; normal upgrades do not.
+
+After a HelmChart upgrade, drop the installer identity the k3s helm-controller
+leaves behind:
+
+```bash
+kubectl get helmcharts.helm.cattle.io -A -o json |
+  jq -r '.items[] | [.metadata.namespace,.metadata.name] | @tsv' |
+  while IFS=$'\t' read -r ns chart; do
+    kubectl -n "$ns" get job "helm-install-$chart" \
+      -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}' |
+      grep -qx True || continue
+    kubectl -n "$ns" delete sa "helm-$chart" --ignore-not-found
+    kubectl delete clusterrolebinding "helm-$ns-$chart" --ignore-not-found
+  done
+```
+
+The completed `helm-install-*` Jobs stay; deleting one makes the controller
+recreate the Job/SA/CRB trio.
 
 Traefik is self-managed by `srv0-base`; the k3s addon is disabled in
 `scripts/k3s-server-config-common.yaml`. The upstream chart's `crds/` installs
@@ -99,9 +133,11 @@ kubectl get secret -n base edge-tls -o json |
       .metadata.namespace = "edge"' |
   kubectl apply -f -
 
-# The base apply adopts the pre-created edge namespace.
-bash scripts/apply-system-upgrade-controller.sh
-bash scripts/apply-srv0-base.sh
+# Run the SUC controller block from the deploy section first, then adopt the
+# pre-created edge namespace into the base release.
+helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespace \
+  -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml \
+  --dependency-update --take-ownership --timeout 15m
 helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespace \
   -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml \
   --dependency-update --timeout 15m
@@ -253,10 +289,9 @@ validate, merge, then deploy.
   when the version differs. No cluster rollout applies them.
 - K3s upgrades are handled by the `server-plan`/`agent-plan` in
   `targets/srv0/k3s-base/templates/system-upgrade.yaml`; the controller itself is
-  installed from the pinned official Rancher release by
-  `scripts/apply-system-upgrade-controller.sh`. Treat either version bump as a
-  maintenance-window change and verify the HelmChartConfig customizations
-  afterward.
+  installed from the pinned official Rancher release with the raw `kubectl apply`
+  commands in the deploy section. Treat either version bump as a maintenance-window
+  change and verify the HelmChartConfig customizations afterward.
 
 See the `renovate-pr-ops` skill for the full PR/deploy workflow.
 
@@ -343,9 +378,6 @@ password or notification).
 | `prereqs.sh` | any machine | Packages, Helm, Docker, machine-fact `.env`, state dirs |
 | `init-config.sh` | any machine | Copy config templates; `--detect` sets srv0 `MY_UID` |
 | `validate.sh` | any machine | Deploy preflight: config, Helm render, image and security policy |
-| `apply-system-upgrade-controller.sh` | srv0 | Apply the pinned official SUC release manifests (CRD, RBAC, controller) |
-| `apply-srv0-base.sh` | srv0 | Render `srv0-base` with Helm and apply with kubectl; no Helm release Secret |
-| `cleanup-helm-installers.sh` | any cluster client | Remove the standing cluster-admin SA/CRB left by completed HelmChart install Jobs |
 | `kubeconfig-unlock.sh` | srv0 | Temporary dev kubeconfig; root-only admin config stays 0600 |
 | `k3s-server.sh` / `k3s-join.sh` | node | Provision/replace K3s nodes |
 | `k3s-node-prep.sh` | node | Sysctls/firewall; called by the K3s scripts |
