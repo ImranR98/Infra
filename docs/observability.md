@@ -10,8 +10,10 @@ the apps. It uses in-cluster storage and a small set of dashboards.
   chart depends on the upstream `alloy` chart twice (`alloy-metrics` and
   `alloy-logs` aliases) with a shared `srv0-alloy` ServiceAccount and a
   discovery-only ClusterRole. It scrapes cluster/host metrics and tails pod logs
-  from each node's `/var/log` (read-only host mount, `spc_t` for SELinux).
-  Rollout-restart the two Alloy DaemonSets after a `k8s-monitoring` config change.
+  from each node's `/var/log` (read-only host mount, `spc_t` for SELinux). The
+  config-reloader sidecar watches the mounted ConfigMap and reloads Alloy after a
+  `k8s-monitoring` config change; restart the DaemonSets only if a change does
+  not reload.
 - **Prometheus** is a single Deployment with a 200Gi `nfs-apps` PVC and 180-day
   retention; Alloy remote-writes to it.
 - **Loki** runs in SingleBinary mode on `nfs-apps` with 180-day retention; Alloy ships
