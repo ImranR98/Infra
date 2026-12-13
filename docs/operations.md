@@ -34,6 +34,9 @@ In another terminal:
 ```bash
 bash scripts/validate.sh srv0
 
+# Controller first (CRD/RBAC/Deployment), then the chart that owns the Plans.
+bash scripts/apply-system-upgrade-controller.sh
+
 # srv0-base is rendered by Helm and applied by kubectl; it has no Helm release
 # Secret in base. Do not run `helm upgrade --install srv0-base`.
 bash scripts/apply-srv0-base.sh
@@ -50,10 +53,11 @@ helm upgrade --install srv0-edge targets/srv0/k3s-edge -n edge \
   --timeout 10m
 ```
 
-Apply `base`, then `apps`, then `edge`; delete in reverse order. `srv0-base`
-and `srv0-apps` build their chart dependencies into the gitignored `charts/`
-directory; `validate.sh` does this, and `apply-srv0-base.sh`/`--dependency-update`
-cover direct runs.
+Apply `system-upgrade-controller`, then `base`, then `apps`, then `edge`. The
+controller script is idempotent and only needs to run when the pinned release
+changes; the base script owns the Plans. `srv0-base` and `srv0-apps` build their
+chart dependencies into the gitignored `charts/` directory; `validate.sh` does
+this, and `apply-srv0-base.sh`/`--dependency-update` cover direct runs.
 `k3s-edge` has no dependencies but needs the `edge` namespace from `srv0-base`.
 
 Traefik is self-managed by `srv0-base`; the k3s addon is disabled in
@@ -96,6 +100,7 @@ kubectl get secret -n base edge-tls -o json |
   kubectl apply -f -
 
 # The base apply adopts the pre-created edge namespace.
+bash scripts/apply-system-upgrade-controller.sh
 bash scripts/apply-srv0-base.sh
 helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespace \
   -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml \
@@ -246,11 +251,12 @@ validate, merge, then deploy.
 - Tooling pins such as `HELM_VERSION` in `scripts/prereqs.sh` apply on the next
   `bash scripts/prereqs.sh` run on each machine; it upgrades an existing helm
   when the version differs. No cluster rollout applies them.
-- K3s upgrades are handled by the `system-upgrade-controller` chart's
-  `server-plan`/`agent-plan` (rendered from `k3s.version` in the HelmChart CR at
-  `targets/srv0/k3s-base/templates/system-upgrade-controller.yaml`); treat a
-  version bump as a maintenance-window change and verify the HelmChartConfig
-  customizations afterward.
+- K3s upgrades are handled by the `server-plan`/`agent-plan` in
+  `targets/srv0/k3s-base/templates/system-upgrade.yaml`; the controller itself is
+  installed from the pinned official Rancher release by
+  `scripts/apply-system-upgrade-controller.sh`. Treat either version bump as a
+  maintenance-window change and verify the HelmChartConfig customizations
+  afterward.
 
 See the `renovate-pr-ops` skill for the full PR/deploy workflow.
 
@@ -337,6 +343,7 @@ password or notification).
 | `prereqs.sh` | any machine | Packages, Helm, Docker, machine-fact `.env`, state dirs |
 | `init-config.sh` | any machine | Copy config templates; `--detect` sets srv0 `MY_UID` |
 | `validate.sh` | any machine | Deploy preflight: config, Helm render, image and security policy |
+| `apply-system-upgrade-controller.sh` | srv0 | Apply the pinned official SUC release manifests (CRD, RBAC, controller) |
 | `apply-srv0-base.sh` | srv0 | Render `srv0-base` with Helm and apply with kubectl; no Helm release Secret |
 | `cleanup-helm-installers.sh` | any cluster client | Remove the standing cluster-admin SA/CRB left by completed HelmChart install Jobs |
 | `kubeconfig-unlock.sh` | srv0 | Temporary dev kubeconfig; root-only admin config stays 0600 |

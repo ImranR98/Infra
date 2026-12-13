@@ -116,13 +116,3 @@ alloy-logs:
     name: srv0-alloy
   rbac:
     create: false
-
-
-# Node upgrade controller image. The chart is installed by the HelmChart CR in
-# templates/system-upgrade-controller.yaml; keep the image here so Renovate
-# tracks the tag/digest through the helm-values manager.
-systemUpgradeController:
-  image:
-    repository: rancher/system-upgrade-controller
-    tag: v0.21.1
-    digest: sha256:14636476f2801b9b6556dd4942f3e2371e8ac9e2b33986d5a59b742bc35f5152

@@ -17,8 +17,9 @@ the target table.
   label to a replacement node; that label is a singleton.
 - `descheduler` stays deployed for multi-node taint cleanup; with a single node it is
   effectively a no-op. `system-upgrade-controller` owns K3s upgrades through the
-  chart-rendered `server-plan`/`agent-plan` created by the HelmChart CR in
-  `templates/system-upgrade-controller.yaml`.
+  `server-plan`/`agent-plan` in `templates/system-upgrade.yaml`; the controller is
+  the official Rancher release manifest applied by
+  `scripts/apply-system-upgrade-controller.sh`.
 - The admin kubeconfig is root-only; use `scripts/kubeconfig-unlock.sh`.
 - API audit logging is enabled through `scripts/k3s-audit-policy.yaml`:
   exec/attach/portforward are `RequestResponse`, Secrets and ConfigMaps are
@@ -247,10 +248,9 @@ See `targets/srv0/k3s-base/templates/nfs-server.yaml`, `local-apps.yaml`, and
 ## Helm
 
 Official upstream project charts and the maintained `bjw-s/app-template` are
-preferred; a maintained community packaging is allowed only when the official chart
-is incomplete (the node-upgrade controller). Unmaintained or abandoned charts are
-not. `validate.sh` enforces the allowlist and renders app-template HelmChart CRs so
-the pod-security checks still apply.
+allowed; unmaintained or abandoned charts are not. `validate.sh` enforces the
+allowlist and renders app-template HelmChart CRs so the pod-security checks still
+apply.
 Pin `image.repository`/`image.tag` on app-version-sensitive charts so Renovate tracks
 the app, not just the chart.
 

@@ -69,6 +69,8 @@ new evidence appears.
   Job. `scripts/cleanup-helm-installers.sh` removes the pair after the Job
   completes; the Job itself is left in place because deleting it makes the
   controller recreate the whole set. Re-run the script after HelmChart upgrades.
+  The node-upgrade controller is applied from the official release manifests, so
+  it no longer creates an installer Job.
 - **AR-6 — Traefik cluster-wide Secret read:** resolved. The k3s Traefik addon is
   disabled; `srv0-base` owns the pinned `traefik` chart HelmChart CR in `edge`,
   and the upstream chart's `crds/` plus `scripts/apply-traefik-crds.sh` own the

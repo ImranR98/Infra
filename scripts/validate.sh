@@ -507,7 +507,6 @@ check_chart_repos() {
         "https://bjw-s-labs.github.io/helm-charts"
         "https://kubernetes-sigs.github.io/headlamp"
         "https://traefik.github.io/charts"
-        "https://this-is-tobi.github.io/helm-charts"
         "oci://ghcr.io/immich-app/immich-charts/immich"
         "oci://ghcr.io/seerr-team/seerr/seerr-chart"
         "https://helm.openwebui.com"

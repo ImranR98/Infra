@@ -171,9 +171,11 @@ Official upstream project charts and maintained `bjw-s/app-template` are preferr
 over hand-written Deployments. The NFS server keeps its tiny Alpine image because
 the popular containerized alternative has not been updated since 2020.
 
-The node-upgrade controller uses the maintained `this-is-tobi` chart: it packages
-the Plan CRD and upstream's least-privilege RBAC. Rancher's official chart ships no
-CRD and binds the controller to `cluster-admin`, so it is not used.
+The node-upgrade controller uses the official Rancher release manifests through
+`scripts/apply-system-upgrade-controller.sh`. The official chart ships no Plan CRD
+and binds the controller to `cluster-admin`; the release manifests include the CRD
+and upstream's least-privilege RBAC, so the script applies those without vendoring
+the 72 KB CRD.
 
 See [Platform: Helm](platform.md#helm).
 
