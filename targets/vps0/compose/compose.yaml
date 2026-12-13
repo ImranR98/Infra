@@ -682,11 +682,7 @@ services:
             - PORT=80
             - ANALYTICS_SCRIPT_ELEMENT=<script defer data-domain="pixelntfy.$CLOUD_SERVICES_DOMAIN" src="https://plausible.$BASE_SERVICES_DOMAIN/js/script.js"></script>
         networks:
-            traefik:
-                # Traefik owns 172.19.0.7 for the public-exposure SNAT rule.
-                # Pin the dynamic services so a restart can't take that address
-                # before Traefik is recreated.
-                ipv4_address: 172.19.0.14
+            - traefik
         logging: *logging
 
     # ISBN Lookup
