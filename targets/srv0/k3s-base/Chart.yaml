@@ -7,3 +7,11 @@ dependencies:
   - name: k3s-common
     version: 0.1.0
     repository: file://../k3s-common
+  - name: alloy
+    alias: alloy-metrics
+    version: 1.16.0
+    repository: https://grafana.github.io/helm-charts
+  - name: alloy
+    alias: alloy-logs
+    version: 1.16.0
+    repository: https://grafana.github.io/helm-charts

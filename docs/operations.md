@@ -247,9 +247,11 @@ validate, merge, then deploy.
 - Tooling pins such as `HELM_VERSION` in `scripts/prereqs.sh` apply on the next
   `bash scripts/prereqs.sh` run on each machine; it upgrades an existing helm
   when the version differs. No cluster rollout applies them.
-- K3s upgrades are handled by the `system-upgrade-controller` Plans in
-  `targets/srv0/k3s-base/templates/system-upgrade.yaml`; treat a Plan bump as a
-  maintenance-window change and verify the HelmChartConfig customizations afterward.
+- K3s upgrades are handled by the `system-upgrade-controller` chart's
+  `server-plan`/`agent-plan` (rendered from `k3s.version` in the HelmChart CR at
+  `targets/srv0/k3s-base/templates/system-upgrade-controller.yaml`); treat a
+  version bump as a maintenance-window change and verify the HelmChartConfig
+  customizations afterward.
 
 See the `renovate-pr-ops` skill for the full PR/deploy workflow.
 
@@ -335,7 +337,7 @@ password or notification).
 |---|---|---|
 | `prereqs.sh` | any machine | Packages, Helm, Docker, machine-fact `.env`, state dirs |
 | `init-config.sh` | any machine | Copy config templates; `--detect` sets srv0 `MY_UID` |
-| `validate.sh` | any machine | Deploy preflight; host-gated checks on the target |
+| `validate.sh` | any machine | Deploy preflight: config, Helm render, image and security policy |
 | `kubeconfig-unlock.sh` | srv0 | Temporary dev kubeconfig; root-only admin config stays 0600 |
 | `k3s-server.sh` / `k3s-join.sh` | node | Provision/replace K3s nodes |
 | `k3s-node-prep.sh` | node | Sysctls/firewall; called by the K3s scripts |

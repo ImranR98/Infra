@@ -58,9 +58,11 @@ Targets, request paths, and design goals: `docs/architecture.md`.
   after `test`, majors wait on the Dependency Dashboard. Infra PRs are never
   auto-merged. Never hand-pin an app digest. See `docs/operations.md#updates`.
 - **Helm**: official upstream project charts and maintained `bjw-s/app-template` are
-  allowed; unmaintained charts are not. `validate.sh` renders app-template CRs through
-  the same route/pod-security gate. Pin app-version-sensitive chart images so
-  Renovate tracks the app. See `docs/platform.md#helm`.
+  preferred; a maintained community packaging is allowed only when the official chart
+  is incomplete (the node-upgrade controller). Unmaintained charts are not.
+  `validate.sh` renders app-template CRs through the same pod-security gate.
+  Pin app-version-sensitive chart images so Renovate tracks the app. See
+  `docs/platform.md#helm`.
 - **D4TA is one suite, one host** — `data.<SERVICES_DOMAIN>` carries the dashboard and
   modules. Don't reintroduce per-app hosts/deployment names. Chart `0.1.5+` owns
   proxy env/labels; FL0W and its browser are broad, the other modules are strict.

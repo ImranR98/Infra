@@ -62,12 +62,14 @@ Compose always needs this file. Passing any `--env-file` disables Compose's auto
 
 - every template has a filled counterpart with no placeholders;
 - key completeness for `values.yaml` and `compose.env`;
+- compose mount targets and, where the machine-fact `.env` exists, a compose render;
 - Helm lint/render, `<no value>` rejection, chart repo allowlist;
-- edge route/SAN/ExternalName/RBAC drift, self-managed Traefik provider scope, rendered PV paths;
-- image pinning and the resource-tier rule;
-- on the target machine: machine-fact `.env`, runtime state tree, and cluster access.
+- PSA namespace labels, app pod-security baseline, and the resource-tier rule;
+- image pinning; shellcheck and yamllint when installed.
 
-Run it before every deploy. `scripts/check-images.sh` is also run standalone in CI.
+When `kubeconform` is installed (CI does this), the rendered manifests are also
+schema-validated. Run it before every deploy; `scripts/check-images.sh` is also
+available standalone.
 
 ## Adding a target
 

@@ -65,9 +65,10 @@ The generator produces:
 secure listeners. There are no wildcards and no per-app certificates. Private
 whole-app routes (`exposure: private`) are attached only to `websecure` and carry
 the `private-access` middleware (`ipAllowList` for `LAN_CIDR` + the VPN subnet).
-Public routes attach both listeners. `validate.sh` checks the map against the
-rendered certificate/routes/aliases, listener attachment, the private middleware,
-the namespaced Role, and the provider scope.
+Public routes attach both listeners. The chart renders the certificate SANs, all
+`IngressRoute`s and the ExternalName aliases from this map; review the rendered
+diff when the map changes. Traefik's namespaced Role and provider scope are fixed
+in the chart, not per route.
 
 `EDGE_ROUTES` is the only hostname inventory. There is no separate
 `PUBLIC_HOSTS`/`PRIVATE_HOSTS` list and no Gateway/HTTPRoute object. `api@internal`

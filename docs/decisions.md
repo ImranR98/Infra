@@ -131,13 +131,12 @@ Secrets in `base`, which would expose Authelia, Grafana, Renovate and ntfy secre
 ## Upstream charts before custom templates
 
 Official upstream project charts and maintained `bjw-s/app-template` are preferred
-over hand-written Deployments. Two replacements stay custom because the upstream
-alternative is worse:
+over hand-written Deployments. The NFS server keeps its tiny Alpine image because
+the popular containerized alternative has not been updated since 2020.
 
-- the system-upgrade controller keeps its least-privilege RBAC; Rancher's chart binds
-  it to `cluster-admin`;
-- the NFS server keeps its tiny Alpine image; the popular containerized alternative
-  has not been updated since 2020.
+The node-upgrade controller uses the maintained `this-is-tobi` chart: it packages
+the Plan CRD and upstream's least-privilege RBAC. Rancher's official chart ships no
+CRD and binds the controller to `cluster-admin`, so it is not used.
 
 See [Platform: Helm](platform.md#helm).
 

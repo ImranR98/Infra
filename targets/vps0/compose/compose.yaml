@@ -418,8 +418,6 @@ services:
             - "--entryPoints.websecure=true"
             - "--entryPoints.websecure.address=:443"
             - "--entryPoints.websecure.http.middlewares=hsts@file"
-            - "--entryPoints.rtmp=true"
-            - "--entryPoints.rtmp.address=:1935"
             # No vps0 host is Cloudflare-proxied (all DNS-only), so do not trust
             # X-Forwarded-For from Cloudflare ranges. If a host is ever proxied,
             # add the ranges AND firewall the origin to Cloudflare only.
@@ -437,7 +435,6 @@ services:
         ports:
             - "80:80"
             - "443:443"
-            - "1935:1935"
         volumes:
             - ${COMPOSE_STATE_DIR}/traefik/acme:/acme
             - ${COMPOSE_STATE_DIR}/traefik/logs:/var/log/traefik/
@@ -469,7 +466,6 @@ services:
                 # allow only this container to reach srv0's websecure-proxy.
                 ipv4_address: 172.19.0.7
             admin:
-            stream:
         logging: *logging
 
     # Traefik logrotate - caps the host-mounted access log (CrowdSec's acquisition source)
@@ -926,46 +922,6 @@ services:
         cpus: 0.5
         logging: *logging
 
-    # Owncast - Live streaming server. Admin access is protected by Authelia;
-    # the container is on the private stream network so other public apps
-    # cannot reach its admin port directly.
-    owncast:
-        image: owncast/owncast:0.3.0@sha256:0f35b568b1098d2badbde2dbf3c73a902009c95eb687c647edea04d6da079a78
-        container_name: owncast
-        <<: *hardening
-        restart: unless-stopped
-        mem_limit: 512M
-        cpus: 1.0
-        depends_on:
-            - traefik
-        volumes:
-            - ${COMPOSE_STATE_DIR}/owncast:/app/data
-        labels:
-            - "traefik.docker.network=vps0_stream"
-            - "traefik.enable=true"
-            # Viewer pages are public; admin/API admin stay behind Authelia.
-            - "traefik.http.routers.owncast-public.rule=Host(`owncast.$CLOUD_SERVICES_DOMAIN`) && PathPrefix(`/`)"
-            - "traefik.http.routers.owncast-public.entrypoints=websecure"
-            - "traefik.http.routers.owncast-public.tls.certresolver=le"
-            - "traefik.http.routers.owncast-public.tls=true"
-            - "traefik.http.routers.owncast-public.middlewares=crowdsec-bouncer@file,geoblock@file"
-            - "traefik.http.routers.owncast-admin.rule=Host(`owncast.$CLOUD_SERVICES_DOMAIN`) && (PathPrefix(`/admin`) || PathPrefix(`/api/admin`))"
-            - "traefik.http.routers.owncast-admin.entrypoints=websecure"
-            - "traefik.http.routers.owncast-admin.priority=200"
-            - "traefik.http.routers.owncast-admin.tls.certresolver=le"
-            - "traefik.http.routers.owncast-admin.tls=true"
-            - "traefik.http.routers.owncast-admin.middlewares=crowdsec-bouncer@file,authelia@file,geoblock@file"
-            - "traefik.http.services.owncast.loadbalancer.server.port=8080"
-            - "traefik.tcp.routers.owncast-rtmp.rule=HostSNI(`owncast.$CLOUD_SERVICES_DOMAIN`)"
-            - "traefik.tcp.routers.owncast-rtmp.entrypoints=rtmp"
-            - "traefik.tcp.routers.owncast-rtmp.service=owncast-rtmp"
-            - "traefik.tcp.routers.owncast-rtmp.tls=true"
-            - "traefik.tcp.routers.owncast-rtmp.tls.certresolver=le"
-            - "traefik.tcp.services.owncast-rtmp.loadbalancer.server.port=1935"
-        networks:
-            - stream
-        logging: *logging
-
     # Logtfy - Log Monitoring and ntfy Alerting
     logtfy:
         image: ghcr.io/imranr98/logtfy:latest@sha256:98b8602a0c76206cd08438a1e1ec9d6834fb26d3d12026b7062f1cce67de99bb
@@ -1202,9 +1158,6 @@ networks:
         internal: true
     shlink:
         name: vps0_shlink
-        internal: true
-    stream:
-        name: vps0_stream
         internal: true
 
 volumes:

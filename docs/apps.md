@@ -10,8 +10,8 @@ are authoritative for the current set.
   and other services. Examples include Immich, Jellyfin, Frigate, Home Assistant
   and Nextcloud; the chart values are the real list.
 - **`vps0` (Compose)** — the public edge and the apps that terminate there.
-  Examples include Plausible, Obtainium Apps, Uptime Kuma and Owncast; “and other
-  public apps” is the intended level of detail.
+  Examples include Plausible, Obtainium Apps and Uptime Kuma; “and other public
+  apps” is the intended level of detail.
 - **`bigpc` (Compose)** — local model inference via llama.cpp.
 - **`pc` (Compose)** — Syncthing.
 - **`rpi` (Compose)** — a camera stream feeding the NVR.

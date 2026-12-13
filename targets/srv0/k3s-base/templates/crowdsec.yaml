@@ -279,7 +279,7 @@ stringData:
     name: http_default
     log_level: debug
     format: |
-      {{.|toJson}}
+      {{ "{{.|toJson}}" }}
     url: http://ntfy.base.svc.cluster.local:3000/{{ .Values.TARGET }}_services_crowdsec
     method: POST
     headers:

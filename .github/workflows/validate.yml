@@ -21,13 +21,14 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Install lint and render tools
+      - name: Install tools
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends shellcheck
+          sudo apt-get install -y --no-install-recommends shellcheck jq
           python3 -m pip install --user "yamllint==1.38.0"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
           helm_version=$(sed -n 's/^HELM_VERSION="\([^"]*\)"/\1/p' scripts/prereqs.sh)
           : "${helm_version:?HELM_VERSION missing from scripts/prereqs.sh}"
           curl -fsSLO "https://get.helm.sh/helm-v${helm_version}-linux-amd64.tar.gz"
@@ -35,60 +36,18 @@ jobs:
           sha256sum -c "helm-v${helm_version}-linux-amd64.tar.gz.sha256sum"
           tar -xzf "helm-v${helm_version}-linux-amd64.tar.gz"
           sudo mv linux-amd64/helm /usr/local/bin/helm
+
+          sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz" |
+            tar -xz -C /tmp kubeconform
+          sudo mv /tmp/kubeconform /usr/local/bin/kubeconform
+
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           echo "$HOME/go/bin" >> "$GITHUB_PATH"
 
-      - name: Image policy
-        run: bash scripts/check-images.sh
-
-      - name: Shellcheck
-        run: find scripts targets -name '*.sh' -print0 | xargs -0 shellcheck
-
-      - name: Yamllint
-        run: |
-          yamllint -c .yamllint \
-            targets/*/config_template \
-            targets/srv0/k3s-base/values.yaml \
-            targets/srv0/k3s-base/Chart.yaml \
-            targets/srv0/k3s-base/files \
-            targets/srv0/k3s-edge/values.yaml \
-            targets/srv0/k3s-edge/Chart.yaml \
-            targets/srv0/k3s-apps/values.yaml \
-            targets/srv0/k3s-apps/Chart.yaml \
-            targets/srv0/k3s-common/Chart.yaml
-
-      - name: Helm dependencies
-        run: |
-          helm dependency build targets/srv0/k3s-base
-          helm dependency build targets/srv0/k3s-apps
-
-      - name: Helm lint and render
-        run: |
-          set -euo pipefail
-          # config_template is the committed, non-secret values overlay. The
-          # full validate.sh (which rejects placeholders) stays local.
-          helm lint targets/srv0/k3s-base \
-            -f targets/srv0/k3s-base/values.yaml \
-            -f targets/srv0/config_template/values.yaml
-          helm lint targets/srv0/k3s-apps \
-            -f targets/srv0/k3s-apps/values.yaml \
-            -f targets/srv0/config_template/values.yaml
-          helm lint targets/srv0/k3s-edge \
-            -f targets/srv0/k3s-edge/values.yaml \
-            -f targets/srv0/config_template/values.yaml
-          helm template ci-base targets/srv0/k3s-base -n base \
-            -f targets/srv0/k3s-base/values.yaml \
-            -f targets/srv0/config_template/values.yaml > /tmp/base.yaml
-          helm template ci-apps targets/srv0/k3s-apps -n apps \
-            -f targets/srv0/k3s-apps/values.yaml \
-            -f targets/srv0/config_template/values.yaml > /tmp/apps.yaml
-          helm template ci-edge targets/srv0/k3s-edge -n edge \
-            -f targets/srv0/k3s-edge/values.yaml \
-            -f targets/srv0/config_template/values.yaml > /tmp/edge.yaml
-          if grep -R '<no value>' /tmp/base.yaml /tmp/apps.yaml /tmp/edge.yaml; then
-            echo "::error::Helm rendered a missing value"
-            exit 1
-          fi
+      - name: Validate
+        run: bash scripts/validate.sh srv0
 
       - name: Renovate config
         run: |

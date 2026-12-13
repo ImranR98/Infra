@@ -25,7 +25,7 @@ immich, nextcloud, jellyfin, homeassistant, frigate, mosquitto, open-webui,
 headlamp, navidrome, linkwarden, freshrss, opencanary.
 
 **Standard** — self-contained tools with small blast radius:
-dozzle, metube, uptime-kuma, plausible, shlink, owncast, isbn-lookup, pixelntfy,
+dozzle, metube, uptime-kuma, plausible, shlink, isbn-lookup, pixelntfy,
 logtfy, opodsync, syncthing, socket proxies, tech-sale/home-sale, strelaysrv.
 
 **App repos** — the first-party apps in `APP_REPOS` (PixelNtfy, ISBN-Lookup,

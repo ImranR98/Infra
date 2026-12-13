@@ -16,8 +16,9 @@ the target table.
 - `scripts/k3s-join.sh` adds a server or agent. `--hostpath-main` moves the Main-data
   label to a replacement node; that label is a singleton.
 - `descheduler` stays deployed for multi-node taint cleanup; with a single node it is
-  effectively a no-op. `system-upgrade-controller` owns K3s upgrades through the Plans
-  in `system-upgrade.yaml`.
+  effectively a no-op. `system-upgrade-controller` owns K3s upgrades through the
+  chart-rendered `server-plan`/`agent-plan` created by the HelmChart CR in
+  `templates/system-upgrade-controller.yaml`.
 - The admin kubeconfig is root-only; use `scripts/kubeconfig-unlock.sh`.
 - API audit logging is enabled through `scripts/k3s-audit-policy.yaml`:
   exec/attach/portforward are `RequestResponse`, Secrets and ConfigMaps are
@@ -63,8 +64,8 @@ namespaces; `edge` is privileged only because Traefik needs hostPorts, and
 `system-upgrade`/`kube-system` are system exceptions. New workloads that need
 host namespaces, hostPath, hostPorts, added capabilities, `spc_t`, or a root
 init path go in the workload exceptions; `base` and `apps` must stay baseline.
-`validate.sh` checks the namespace labels and the no-broad-egress rule for both
-app namespaces.
+`validate.sh` checks the namespace labels. The app egress rules themselves are
+reviewed with the NetworkPolicies in `k3s-base`/`k3s-apps`.
 
 `srv0-base` creates the `edge` namespace and the Traefik workload; `srv0-edge`
 owns the routing layer and must not create the namespace.
@@ -245,9 +246,11 @@ See `targets/srv0/k3s-base/templates/nfs-server.yaml`, `local-apps.yaml`, and
 
 ## Helm
 
-Official upstream project charts and the maintained `bjw-s/app-template` are allowed;
-unmaintained or abandoned charts are not. `validate.sh` enforces the allowlist and
-renders app-template HelmChart CRs so the route and pod-security checks still apply.
+Official upstream project charts and the maintained `bjw-s/app-template` are
+preferred; a maintained community packaging is allowed only when the official chart
+is incomplete (the node-upgrade controller). Unmaintained or abandoned charts are
+not. `validate.sh` enforces the allowlist and renders app-template HelmChart CRs so
+the pod-security checks still apply.
 Pin `image.repository`/`image.tag` on app-version-sensitive charts so Renovate tracks
 the app, not just the chart.
 

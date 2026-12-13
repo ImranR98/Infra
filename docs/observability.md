@@ -5,12 +5,13 @@ the apps. It uses in-cluster storage and a small set of dashboards.
 
 ## Metrics and logs
 
-- **k8s-monitoring** (`platform`) renders the Alloy configs plus kube-state-metrics
-  and node-exporter. The Alloy operator is disabled; `templates/alloy.yaml` runs
-  static metrics/logs DaemonSets with a discovery-only ClusterRole, scraping
-  cluster/host metrics and tailing pod logs from each node's `/var/log` (read-only
-  host mount, `spc_t` for SELinux). Rollout-restart those DaemonSets after a
-  `k8s-monitoring` config change.
+- **k8s-monitoring** (`platform`) renders the Alloy ConfigMaps plus
+  kube-state-metrics and node-exporter. The Alloy operator is disabled; the base
+  chart depends on the upstream `alloy` chart twice (`alloy-metrics` and
+  `alloy-logs` aliases) with a shared `srv0-alloy` ServiceAccount and a
+  discovery-only ClusterRole. It scrapes cluster/host metrics and tails pod logs
+  from each node's `/var/log` (read-only host mount, `spc_t` for SELinux).
+  Rollout-restart the two Alloy DaemonSets after a `k8s-monitoring` config change.
 - **Prometheus** is a single Deployment with a 200Gi `nfs-apps` PVC and 180-day
   retention; Alloy remote-writes to it.
 - **Loki** runs in SingleBinary mode on `nfs-apps` with 180-day retention; Alloy ships
