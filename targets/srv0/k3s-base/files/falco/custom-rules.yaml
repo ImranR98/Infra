@@ -109,8 +109,8 @@
   override:
     exceptions: append
 
-# Renovate's containerbase Node tool runs npm/node from its writable tool
-# cache. Scope to the Renovate job family and the containerbase Node path so a
+# Renovate's containerbase tools run npm/node and helm from its writable tool
+# cache. Scope to the Renovate job family and the containerbase tool paths so a
 # different binary in the same pod still fires the Critical rule.
 - rule: Drop and execute new binary in container
   exceptions:
@@ -119,6 +119,11 @@
       comps: ["=", startswith, "=", startswith]
       values:
         - [base, renovate-, node, /opt/containerbase/tools/node/]
+    - name: renovate_containerbase_helm
+      fields: [k8s.ns.name, k8s.pod.name, proc.name, proc.exe]
+      comps: ["=", startswith, "=", startswith]
+      values:
+        - [base, renovate-, helm, /opt/containerbase/tools/helm/]
   override:
     exceptions: append
 

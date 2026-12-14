@@ -387,6 +387,9 @@ spec:
               timeInterval: 1m
           - name: Loki
             type: loki
+            # Keep the existing Grafana-generated UID so provisioned alert rules
+            # that reference the Loki datasource keep resolving across restarts.
+            uid: P8E80F9AEF21F6940
             url: http://loki.base.svc.cluster.local:3100
             access: proxy
             isDefault: false

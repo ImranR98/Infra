@@ -26,7 +26,7 @@ import urllib.request
 
 LOKI_NAMESPACE = "base"
 LOKI_SERVICE = "loki"
-BASE_QUERY = '{namespace="base", app="falco", container="falco"}'
+BASE_QUERY = '{namespace="platform", app="falco", container="falco"}'
 FALCO_QUERY = f'{BASE_QUERY} | json | __error__=""'
 
 # These are test/one-off namespaces and pods; they should not produce

@@ -5,8 +5,8 @@ description: Triage Falco false alarms from Loki and add scoped exceptions to th
 
 # Falco Exception Triage
 
-Falco runs in `base` on srv0 (currently the only K3s node); its custom rules are file-backed at
-`targets/srv0/k3s-base/files/falco/custom-rules.yaml`. `docs/observability.md`
+Falco runs in `platform` on srv0 (currently the only K3s node); its custom rules are file-backed at
+`targets/srv0/k3s-base/files/falco/custom-rules.yaml`. `docs/operations.md`
 and `AGENTS.md` cover the layout and deploy rules.
 
 ## Hard rules

@@ -8,10 +8,9 @@
 # The threshold fires when the reduced value is > 0, so comparisons use PromQL
 # `bool` to return 1/0 instead of preserving a meaningful 0 (for example a 0%
 # availability ratio).
-# Summaries are intentionally static. Grafana's default notification
-# message includes the alert labels (namespace, deployment, pod, name,
-# task, etc.), so the specific resource is still visible without
-# per-rule label templates.
+# Summaries use Grafana's $labels templates so the notification body names the
+# node, app, pod, task, job, or certificate that triggered the alert. Grafana's
+# default notification message also includes all alert labels.
 apiVersion: 1
 groups:
   - orgId: 1
@@ -91,7 +90,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'A node is waiting on I/O more than 20% of the time'
+          summary: 'Node {{ $labels.node }} is waiting on I/O more than 20% of the time'
         labels:
           severity: warning
       - uid: infra-filesystem-space-low
@@ -125,7 +124,7 @@ groups:
         execErrState: Error
         for: 15m
         annotations:
-          summary: 'A node root filesystem is under 15% free'
+          summary: 'Root filesystem on {{ $labels.node }} is under 15% free'
         labels:
           severity: warning
       - uid: infra-node-unhealthy
@@ -160,7 +159,7 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: 'A Kubernetes node is NotReady or under memory/disk/PID pressure'
+          summary: 'Node {{ $labels.node }} is NotReady or under memory/disk/PID pressure'
         labels:
           severity: critical
   - orgId: 1
@@ -200,7 +199,7 @@ groups:
         execErrState: Error
         for: 15m
         annotations:
-          summary: 'A PersistentVolumeClaim is Lost or Pending'
+          summary: 'PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is Lost or Pending'
         labels:
           severity: critical
   - orgId: 1
@@ -240,7 +239,7 @@ groups:
         execErrState: Error
         for: 15m
         annotations:
-          summary: 'A certificate is not Ready or expires within 21 days'
+          summary: 'Certificate {{ $labels.namespace }}/{{ $labels.name }} is not Ready or expires within 21 days'
         labels:
           severity: critical
   - orgId: 1
@@ -286,7 +285,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'The Renovate daily job failed or has not succeeded in 26 hours'
+          summary: 'Renovate daily job {{ $labels.namespace }}/{{ if $labels.job_name }}{{ $labels.job_name }}{{ else }}{{ $labels.cronjob }}{{ end }} failed or has not succeeded in 26 hours'
         labels:
           severity: warning
       - uid: infra-d4ta-scheduled-task-failed
@@ -304,8 +303,8 @@ groups:
                 uid: prometheus
               editorMode: code
               expr: |
-                absent(d4ta_jobs_task_last_run_ok{task=~"State Backups|Contacts.*|YTMusic.*|Wine Game Saves"})
-                or d4ta_jobs_task_last_run_ok{task=~"State Backups|Contacts.*|YTMusic.*|Wine Game Saves"} < bool 1
+                absent(d4ta_jobs_task_last_run_ok{task=~"State Backups|YTMusic.*|Wine Game Saves"})
+                or d4ta_jobs_task_last_run_ok{task=~"State Backups|YTMusic.*|Wine Game Saves"} < bool 1
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -321,7 +320,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'A scheduled D4TA Jobs task reported a failed last run'
+          summary: 'D4TA task {{ if $labels.task }}{{ $labels.task }}{{ else }}(unknown){{ end }} reported a failed last run'
         labels:
           severity: critical
       - uid: infra-d4ta-task-stale
@@ -340,7 +339,6 @@ groups:
               editorMode: code
               expr: |
                 (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="State Backups"} > bool 172800)
-                or (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="Contacts + Calendar"} > bool 691200)
                 or (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="YTMusic Downloads"} > bool 172800)
                 or (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="Wine Game Saves"} > bool 691200)
               instant: true
@@ -358,7 +356,7 @@ groups:
         execErrState: Error
         for: 15m
         annotations:
-          summary: 'A D4TA scheduled task has not completed within its expected window'
+          summary: 'D4TA task {{ if $labels.task }}{{ $labels.task }}{{ else }}(unknown){{ end }} has not completed within its expected window'
         labels:
           severity: warning
   - orgId: 1
@@ -374,21 +372,24 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: prometheus
+            datasourceUid: P8E80F9AEF21F6940
             model:
               datasource:
-                type: prometheus
-                uid: prometheus
+                type: loki
+                uid: P8E80F9AEF21F6940
               editorMode: code
               expr: |
-                sum by (rule_name) (increase(falcosecurity_falco_rules_matches_total{priority=~"0|1|2|3"}[5m]) > bool 0)
-                or sum by (rule_name) (
-                  present_over_time(falcosecurity_falco_rules_matches_total{priority=~"0|1|2|3"}[5m])
-                  unless present_over_time(falcosecurity_falco_rules_matches_total{priority=~"0|1|2|3"}[5m] offset 5m)
+                sum by (namespace, pod, rule_name, proc_name) (
+                  count_over_time({namespace="platform", app="falco", container="falco"}
+                    | json
+                    | priority=~"Emergency|Alert|Critical|Error"
+                    | label_format namespace=output_fields_k8s_ns_name, pod=output_fields_k8s_pod_name, rule_name=rule, proc_name=output_fields_proc_name
+                    [5m])
                 )
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
+              queryType: instant
               range: false
               refId: A
           - refId: B
@@ -401,7 +402,7 @@ groups:
         execErrState: Error
         for: 1m
         annotations:
-          summary: 'Falco detected a critical/error runtime event'
+          summary: 'Falco {{ $labels.rule_name }} in {{ $labels.namespace }}/{{ $labels.pod }}{{ if $labels.proc_name }} ({{ $labels.proc_name }}){{ end }}'
         labels:
           severity: critical
       - uid: infra-falco-detection-degraded
@@ -421,7 +422,7 @@ groups:
               expr: |
                 absent(up{job="falco-metrics"})
                 or ((1 - up{job="falco-metrics"}) > bool 0)
-                or (sum(rate(falcosecurity_scap_n_drops_total[10m])) > bool 0)
+                or (sum by (namespace, pod) (rate(falcosecurity_scap_n_drops_total[10m])) > bool 0)
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -437,7 +438,7 @@ groups:
         execErrState: Error
         for: 15m
         annotations:
-          summary: 'Falco detection is degraded (metrics missing, scrape down, or event drops)'
+          summary: 'Falco detection is degraded on {{ if $labels.pod }}{{ $labels.pod }}{{ else }}falco{{ end }} (metrics missing, scrape down, or event drops)'
         labels:
           severity: warning
   - orgId: 1
@@ -484,7 +485,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'A Deployment has fewer available replicas than desired'
+          summary: 'Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has fewer available replicas than desired'
         labels:
           severity: warning
       - uid: infra-kube-statefulset-unavailable
@@ -524,7 +525,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'A StatefulSet has fewer ready replicas than desired'
+          summary: 'StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} has fewer ready replicas than desired'
         labels:
           severity: warning
       - uid: infra-kube-daemonset-unavailable
@@ -564,7 +565,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'A DaemonSet has fewer ready pods than desired'
+          summary: 'DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }} has fewer ready pods than desired'
         labels:
           severity: warning
       - uid: infra-kube-container-problem
@@ -612,7 +613,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'A container is crash-looping, restarting repeatedly, or was OOM-killed'
+          summary: 'Container {{ $labels.namespace }}/{{ $labels.pod }}/{{ $labels.container }} is crash-looping, restarting repeatedly, or was OOM-killed'
         labels:
           severity: warning
       - uid: infra-kube-pod-unschedulable
@@ -646,7 +647,7 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: 'A pod is unschedulable; check node resources, affinity, and taints'
+          summary: 'Pod {{ $labels.namespace }}/{{ $labels.pod }} is unschedulable; check node resources, affinity, and taints'
         labels:
           severity: warning
       - uid: infra-kube-job-failed
@@ -686,6 +687,6 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: 'A Job failed'
+          summary: 'Job {{ $labels.namespace }}/{{ $labels.job_name }} failed'
         labels:
           severity: warning
