@@ -1,19 +1,19 @@
 # Apps
 
-Apps are the changing layer above the infrastructure. This page covers the
-deployment patterns, not an inventory; the charts and Compose files in `targets/`
-are authoritative for the current set.
+Apps are the changing layer above the infrastructure. This page covers
+deployment patterns and special platform contracts; the charts and Compose files
+in `targets/` are authoritative for the current set.
 
 ## Where apps run
 
 - **`srv0` (K3s)** — most long-lived apps: media, photos, files, home automation,
   and other services. Examples include Immich, Jellyfin, Frigate, Home Assistant
   and Nextcloud; the chart values are the real list.
-- **`vps0` (Compose)** — the public edge and the apps that terminate there.
-  Examples include Plausible, Obtainium Apps and Uptime Kuma; “and other public
-  apps” is the intended level of detail.
-- **`bigpc` (Compose)** — local model inference via llama.cpp.
-- **`pc` (Compose)** — Syncthing.
+- **`vps0` (Compose)** — the public edge and apps that terminate there. Examples
+  include Plausible, Uptime Kuma and the public-exposure hub.
+- **`bigpc` (Compose)** — local model inference via llama.cpp (ROCm) and the
+  D4TA archive agent.
+- **`pc` (Compose)** — Syncthing and local llama.cpp (Intel SYCL).
 - **`deck` (Compose)** — Syncthing.
 - **`rpi` (Compose)** — a camera stream feeding the NVR.
 
@@ -30,7 +30,7 @@ set into infrastructure decisions unless the app has a special platform contract
 2. Pick resources from the `infra.resources` tiers and request a device through
    `infra.local/*` if the workload needs one.
 3. Add ingress and edge exposure per
-   [Public edge: adding a public app](public-edge.md#adding-a-public-app).
+   [Platform: adding a public route](platform.md#adding-a-public-route).
 4. Add NetworkPolicies for pod-to-pod access.
 5. Keep the pod security baseline: no service-account token unless the app calls
    the API, `allowPrivilegeEscalation: false`, drop `ALL` capabilities with
@@ -55,9 +55,7 @@ bulk data stay out.
 
 ## Special cases
 
-These are the app-level contracts that reach into the platform and are worth
-keeping in the infra docs. Everything else belongs with the app's own chart or
-Compose file.
+These are the app-level contracts that reach into the platform.
 
 ### Nextcloud OIDC
 
@@ -73,19 +71,35 @@ resets the local admin password to `NEXTCLOUD_ADMIN_PASSWORD` if it has drifted,
 
 ### D4TA (multi-module suite)
 
-D4TA is an example of a suite that ships as one chart, one host and one config
-checkout. The internal modules talk over the Service; the public hostname carries
-the dashboard and module routes. Do not split a suite like this into per-module
-hosts or deployment names.
+D4TA is one suite with one chart, one host and one private config checkout. The
+internal modules talk over the Service; the public hostname carries the dashboard
+and module routes. Do not split it into per-module hosts or deployment names.
 
 The edge route is `EDGE_ROUTES.data` in `targets/srv0/k3s-edge/values.yaml`.
 Keep `d4ta.ingress.enabled: false`; `d4ta.ingress.host` is still consumed for the
 suite's `PUBLIC_URL`, and validation checks it matches `data.<SERVICES_DOMAIN>`.
 
-### D4TA proxy support
+#### D4TA proxy support
 
 D4TA's chart takes opt-in proxy values. Modules that only fetch known metadata use
 the strict `:3128` listener; modules and browsers that can fetch arbitrary user
 URLs use the broad `:3129` listener; a module whose client ignores proxy
 environment variables stays direct. The module list and listener ACLs live in the
 values and `egress-proxy.yaml`; the chart does not create the proxy ConfigMaps.
+
+### Frigate model
+
+`yolov9-t-320.onnx` is the YOLOv9-t model exported at 320x320 for the Frigate
+ROCm/ONNX detector. Source weights:
+<https://github.com/WongKinYiu/yolov9/releases/download/v0.1/yolov9-t-converted.pt>.
+Build it with the Frigate object-detector Dockerfile using `MODEL_SIZE=t` and
+`IMG_SIZE=320`; expected graph: input `float32` NCHW `[1, 3, 320, 320]`
+(`images`), output `float32` `[1, 84, 2100]` (`output0`), IR 10 / opset 18.
+SHA-256:
+`1faaa8baafd9b9075f700e589701ca004f2d9fb98b2138fb2d778607a7783fbb`.
+
+The file is not committed. It is published as the `frigate-model-v1` GitHub
+Release asset and fetched into the frigate-config PVC by the `ensure-model`
+initContainer in `targets/srv0/k3s-apps/templates/frigate.yaml`, which verifies
+the SHA-256 before Frigate starts. A local copy under `targets/srv0/assets/*.onnx`
+is gitignored.

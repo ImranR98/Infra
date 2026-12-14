@@ -29,7 +29,7 @@ cleanup
 iptables -I INPUT 1 -i "$IF" -j ACCEPT
 iptables -I FORWARD 1 -i "$IF" -j ACCEPT
 iptables -I FORWARD 1 -o "$IF" -j ACCEPT
-# The tunnel MTU is static at 1280 (see docs/tunnels.md). Clamp forwarded pod
+# The tunnel MTU is static at 1280 (see docs/architecture.md). Clamp forwarded pod
 # traffic and locally-originated host traffic so large segments are never
 # black-holed.
 iptables -t mangle -A FORWARD -o "$IF" -p tcp --tcp-flags SYN,RST SYN \

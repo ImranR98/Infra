@@ -1,7 +1,7 @@
 # Configuration and secrets
 
-The repo is self-contained except for `config/`, which is gitignored and holds every
-real value.
+The repo is self-contained except for `config/`, which is gitignored and holds
+every real value.
 
 ## Layout
 
@@ -27,33 +27,35 @@ hardware is fixed in the charts.
 | `rpi` | none | machine-fact `.env` only |
 
 `srv0`'s `values.yaml` is passed to `srv0-base`, `srv0-apps` and `srv0-edge`
-(`-f targets/.../values.yaml -f config/srv0/values.yaml`). `compose.env` is passed to
-the srv0 Compose sidecar with `--env-file`. The same `values.yaml` supplies the
-Renovate token and Docker Hub credentials for the CronJob and local `renovate.sh`.
+(`-f targets/.../values.yaml -f config/srv0/values.yaml`). `compose.env` is
+passed to the srv0 Compose sidecar with `--env-file`. The same `values.yaml`
+supplies the Renovate token and Docker Hub credentials for the CronJob and local
+`renovate.sh`.
 
 ## Machine facts
 
-`scripts/prereqs.sh` / `scripts/common.sh` write `targets/<t>/compose/.env` (mode
-0600) with:
+`scripts/prereqs.sh` / `scripts/common.sh` write `targets/<t>/compose/.env`
+(mode 0600) with:
 
 - `MY_UID`, `DOCKER_GID`, `MY_USERNAME`
 - `INFRA_STATE_DIR`, `STATE_ROOT`, `COMPOSE_STATE_DIR`, `K3S_STATE_DIR`
 
-Compose always needs this file. Passing any `--env-file` disables Compose's automatic
-`.env` discovery, so pass it explicitly. `COMPOSE_PROFILES` also lives here.
+Compose always needs this file. Passing any `--env-file` disables Compose's
+automatic `.env` discovery, so pass it explicitly. `COMPOSE_PROFILES` also lives
+here.
 
 ## Secret rules
 
 - `config/`, `targets/*/compose/compose.private.yaml`, and
   `targets/*/compose/.env` are gitignored.
-- No encryption step: values are final YAML/dotenv. Use block scalars for multiline
-  PEM/JWKS values.
+- No encryption step: values are final YAML/dotenv. Use block scalars for
+  multiline PEM/JWKS values.
 - Keep secrets out of chart templates and command lines. The validator prints key
   names, never values.
-- Never put secret values in HelmChart `valuesContent`; HelmChart CRs are readable as
-  ordinary resources. Create a Secret in the outer chart and use
-  `valueFrom.secretKeyRef`. app-template `secrets` values are for non-sensitive chart
-  data only.
+- Never put secret values in HelmChart `valuesContent`; HelmChart CRs are
+  readable as ordinary resources. Create a Secret in the outer chart and use
+  `valueFrom.secretKeyRef`. app-template `secrets` values are for non-sensitive
+  chart data only.
 - The public-exposure keys and configs are real files under
   `config/<t>/public-exposure/`; never commit them.
 
@@ -63,12 +65,13 @@ Compose always needs this file. Passing any `--env-file` disables Compose's auto
 
 - every template has a filled counterpart with no placeholders;
 - key completeness for `values.yaml` and `compose.env`;
-- compose mount targets and, where the machine-fact `.env` exists, a compose render;
+- compose mount targets and, where the machine-fact `.env` exists, a compose
+  render;
 - Helm lint/render, `<no value>` rejection, chart repo allowlist;
 - PSA namespace labels, app pod-security baseline, and the resource-tier rule;
 - image pinning; shellcheck and yamllint when installed.
 
-When `kubeconform` is installed (CI does this), the rendered manifests are also
+When `kubeconform` is installed (CI does this), rendered manifests are also
 schema-validated. Run it before every deploy; `scripts/check-images.sh` is also
 available standalone.
 
@@ -76,5 +79,5 @@ available standalone.
 
 Create `targets/<name>/` with a `compose/` directory and, if it has secrets, a
 `config_template/`. Add the machine to the target table in
-`docs/architecture.md`, run `init-config.sh <name>`, fill `config/<name>/`, then
-run `validate.sh <name>`.
+[Architecture](architecture.md#targets), run `init-config.sh <name>`, fill
+`config/<name>/`, then run `validate.sh <name>`.

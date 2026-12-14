@@ -1,0 +1,154 @@
+# Security
+
+Two Traefik instances and two security stacks protect the traffic that terminates
+on each host. `vps0` owns the public entry point; `srv0` protects its own origin
+and the `home.*` tree. Each host stays independently defensible.
+
+## vps0 — public entry point
+
+`targets/vps0/compose/compose.yaml` runs Traefik with:
+
+- entrypoints `web` (:80), `websecure` (:443), `rtmp` (:1935)
+- ACME via TLS-ALPN-01; no HTTP challenge interception, so `srv0`'s cert-manager
+  HTTP-01 challenges can pass through the tunnel
+- Docker provider on a socket proxy (`dockerproxy`)
+- no Cloudflare `X-Forwarded-For` trust; all vps0 hostnames are DNS-only
+- a catch-all HTTP → HTTPS redirect
+
+Middlewares (file provider):
+
+- `authelia` — forward-auth to `auth.<CLOUD_SERVICES_DOMAIN>`
+- `crowdsec-bouncer` — stream mode against the local CrowdSec LAPI + AppSec
+- `geoblock` — country allowlist via `get.geojs.io`
+- `public-exposure` TCP router — `HostSNI(home.*)` to `10.99.0.2:8443` with
+  PROXY protocol
+
+`traefik-logrotate` caps the access log that CrowdSec reads. Public app hostnames
+are defined by the Compose labels under `CLOUD_SERVICES_DOMAIN` /
+`BASE_SERVICES_DOMAIN`.
+
+## srv0 — private origin and public tunnel target
+
+`srv0` runs the self-managed Traefik in `edge`; listeners, `EDGE_ROUTES`, and the
+Traefik RBAC/lifecycle model are in [Platform: edge and routing](platform.md#edge-and-routing).
+The HTTP-01 solver Ingress is in `edge`, so cert-manager still works on the
+namespaced Ingress provider.
+
+## Authentication and access control
+
+- **Authelia** guards routes that need SSO. On `srv0`, the deployment, Postgres,
+  Redis, OIDC clients, and final admin catch-all are in the chart; deployment
+  group/user rules come from `AUTHELIA_ACCESS_CONTROL_RULES` in
+  `config/srv0/values.yaml`.
+- On `vps0`, structural bypasses live in the chart and deployment-specific rules
+  live in `config/vps0/authelia/access_control.yml`, rendered by
+  `scripts/render-vps0-authelia.sh`.
+- Some routes deliberately have no Authelia forward-auth filter; they rely on
+  their own auth. `EDGE_ROUTES.exposure` and route rules decide which ones stay
+  LAN/VPN-only.
+- Do not put Authelia forward-auth in front of an app that already authenticates
+  with HTTP Basic Auth over the same `Authorization` header. Authelia treats that
+  header as its own credential and can reject requests or redirect XHR calls to
+  the portal; the app loads but its API writes fail. Use an app-specific
+  forward-auth sidecar or app-native auth instead.
+- Apps that use OIDC can use Authelia as the provider instead of forward-auth.
+  The app-specific username mapping lives with the app's notes.
+- **CrowdSec** runs on `vps0` and `srv0`; the srv0 chart includes the LAPI, agent,
+  AppSec, and a cert-roll CronJob whose Role can read only the five cert Secrets
+  and patch the four CrowdSec workloads. Its CA (`crowdsec-pki.yaml`) is a
+  long-lived trust anchor so only the 90-day leaves rotate. Do not add personal
+  group names to charts.
+- **AppSec and upload endpoints** — AppSec parses JSON bodies into WAF arguments
+  and, since CrowdSec v1.8.3 (Coraza 3.8), drops bodies over `SecArgumentsLimit`
+  (default 1000) as `too_many_args`. The bouncer sends up to 10 MiB of each body.
+  `crowdsec-bouncer-no-appsec` keeps the LAPI/IP decisions without AppSec and is
+  used only for `EDGE_ROUTES.data`'s `/flow/tasks/api/upload` rule, where D4TA
+  FL0W accepts raw multi-MB exports. Add a similarly path-scoped rule if another
+  body-heavy upload endpoint trips the limit; do not use a host-wide exclusion.
+- **Rate limits** — Traefik per-IP limits protect the Authelia `/api` paths
+  (20/s, burst 60), `ntfy` (20/s, burst 50), and the admin dashboards (20/s,
+  burst 50). Authelia `/static` assets are exempt because the SPA loads many
+  hashed chunks on first paint. They are defined in `rate-limits.yaml` and
+  complement CrowdSec and Authelia regulation.
+- **Falco** and **OpenCanary** are separate detection systems, documented in
+  [Operations: detection](operations.md#detection).
+
+## Accepted risks
+
+Review date: 2026-12-12 (Syncthing `hostNetwork` decision reverted 2026-12-13,
+AR-18; FL0W upload AppSec exception added 2026-12-13). Do not re-open an item as
+a new finding unless its re-review trigger has changed or new evidence appears.
+
+| ID | Accepted risk | Why / current state | Trigger to re-open |
+|---|---|---|---|
+| AR-1 | Syncthing syncs `Main/Infra` including `config/` and `state_backups/` to trusted remote devices | Owner decision; remote devices are trusted and the folder is `sendreceive`. `.stignore` only excludes restic locks/cookies. | A new or untrusted Syncthing device is added, a device is lost/compromised, or backups move off encrypted storage. |
+| AR-2 | Public `ImranR98/Infra` git history contains old service credentials | Owner decision. Current Nextcloud/Authelia admin hashes do not match historical values. The leaked base string still appears in a Jellyfin OpenSubtitles plugin credential in `state_backups` (third-party, low value); it is not used for cluster/edge access. | Repo visibility changes, a historical password is used for cluster/edge access, or the third-party account is reused elsewhere. |
+| AR-3 | The home WAN IP is not in either CrowdSec allowlist | Owner decision. A `/.env`-style probe from home can self-ban the public edge (28-day default). | Repeated self-bans, or the WAN IP becomes static enough to allowlist safely. |
+| AR-4 | vps0 Authelia `users_database.yml` has password-like comments; `db.sqlite3` is mode `0644` | Owner decision. Files live under `/root`; comments do not match current hashes; the DB is covered by the host/root boundary. | vps0 state moves outside `/root` or the DB is exposed to another UID/container. |
+| AR-5 | Authelia password policy is disabled on both edges | Owner decision. Admin accounts use 2FA; login is rate-limited/regulated; users are trusted. | A non-admin account gets access to sensitive apps, or a weak-password incident occurs. |
+| AR-7 | Alloy configs are generated by the upstream k8s-monitoring chart | The Alloy operator is disabled. The base chart depends on the upstream `alloy` chart twice with generated ConfigMaps, a shared `srv0-alloy` ServiceAccount, and a discovery-only `srv0-alloy-collector` ClusterRole (no Secrets, no RBAC write). A config change is picked up by the config-reloader sidecar. | A k8s-monitoring upgrade, a new collector, or a changed Alloy config. Verify `kubectl auth can-i get secrets -A` is `no` for `srv0-alloy`. |
+| AR-11 | `helm-hooks` SA can `pods/exec` any pod in `apps` | Deploy-only seed hooks need `kubectl exec` into the target app; RBAC cannot restrict `pods/exec` by pod label. `secrets create` is limited to `immich-seed-admin`; hook images are digest-pinned and short-lived. | A non-deploy workload gets this SA, or hook scripts/images change. |
+| AR-12 | `filebrowser` and `d4ta-flow` have broad `Main`/`infra_state` mounts | Intentional: file manager and backup orchestrator. Filebrowser is OIDC admin-only and excludes `Infra/state_backups`/`Infra/config` from indexing; d4ta-flow is behind Authelia and is the backup tool. | Either app becomes unauthenticated, or a non-admin path can reach the mounts. |
+| AR-13 | vps0 `dockerproxy-traefik` permits `containers/{id}/json` | Required by the Traefik Docker provider. Dozzle has logs/stats only and logtfy has its own inspect/log proxy; neither shares Traefik's proxy. | A Traefik plugin/provider change removes inspect, or Dozzle/logtfy no longer need their proxies. |
+| AR-14 | Public apps without Authelia (`immich`, `nextcloud`, `jellyfin`, `navidrome`, `linkwarden`, `seerr`, `ntfy`, `open-webui`, `fmd`, `opodsync`) use their own auth | Intentional so native clients and OIDC flows work. Registration is disabled/gated where applicable (`opodsync /register.php` is behind Authelia; `ntfy` denies anonymous). | An app enables open signup, loses its own auth, or gets a public admin/default account. |
+| AR-15 | vps0 SSH permits root key-only login; `ubuntu` has no NOPASSWD grant | Key-only root is the deploy path; password auth and X11 are off, allow-agent-forwarding is on, TCP forwarding is off, fail2ban is active. | The key set changes or an alternate auth method is enabled. |
+| AR-16 | Traefik can read Secrets in `edge` | The CRD and Ingress providers always start Secret informers for watched namespaces. Traefik watches only `edge`; Secrets there are `edge-tls`, cert-manager temporary material, and the Traefik Helm release metadata (chart values only). | An application Secret or non-cert workload is added to `edge`, the Role is widened, or a provider namespace changes. |
+| AR-17 | `srv0-base` Helm release Secret contains every rendered Secret value | Normal Helm storage in `base`. Accepted to keep raw `helm upgrade`; readable by subjects with Secret read in `base` (currently cert-manager/cainjector and cluster admins); app SAs consume mounted Secrets without API read. | A `base` subject with Secret read is compromised or widened, or the chart moves off Helm. |
+| AR-18 | `syncthing` runs with `hostNetwork: true` in `apps-privileged` | Required for LAN sync: local discovery is broadcast/multicast and does not cross a pod netns, and the `apps-privileged` egress baseline excludes RFC1918. hostNetwork restores direct LAN TCP and the node-loopback GUI (`ssh -L 8385:localhost:8384`). Residual: CNI NetworkPolicies do not apply, so the pod shares the node netns. It keeps non-root, `ALL` caps dropped, `RuntimeDefault`, no SA token, and a pinned image. | Another container joins this pod, a listener is added beyond 22000/21027 and the loopback GUI, the Syncthing image/entrypoint trust changes, or a second workload needs the node netns. |
+| AR-20 | D4TA State Backups can exec into pods in `apps` and `base` | The daily backup finds the Postgres pod for each labelled PVC and runs `pg_dump` through `pods/exec`. The permission is a namespace-scoped Role in `apps` and `base`, bound only to `apps-privileged/d4ta-flow-backup`; the flow pod already has broad hostPath access (AR-12). | The RoleBinding widens to another namespace or resource, or the service account is used outside the backup task. |
+| AR-21 | timvisee/send is publicly reachable at `send.cloud.imranr.dev`; share/download links are unauthenticated | Upload UI and `/api/upload` are behind Authelia; download/blob links are public by design. Files expire (5 GB max, 7-day expiry), are stored encrypted on vps0, under CrowdSec/geoblock. | Upload auth is removed, size/expiry limits are raised, or the vps0 disk nears capacity. |
+
+Resolved controls that remain in force: NFS `/exports/apps` uses `root_squash`
+with the four dedicated `no_root_squash` exceptions (AR-8); Home Assistant uses
+the filtered `ha-dbus-proxy` (AR-9); K3s audit logging, secrets encryption, and the
+PSA split are enabled (AR-10); Traefik is namespaced to `edge` with no ClusterRole
+(AR-6), with its remaining Secret-read exposure recorded as AR-16. Re-review
+triggers for these are the corresponding changes described in
+[Platform](platform.md) and the items above.
+
+## Reviewed controls (not findings)
+
+- Authelia forward-auth did not accept forged `X-Forwarded-Host`,
+  `X-Forwarded-Uri`, or `X-Original-URL` on either edge.
+- NetworkPolicies are enforced: app→NFS/Authelia/other-namespace destinations are
+  blocked; API-server and declared paths are reachable.
+- Kubernetes API and kubelet returned 401 anonymously; etcd did not answer without
+  mTLS. No NodePort/LoadBalancer services.
+- No Critical/Emergency Falco alerts outside the reviewed known-pattern
+  exceptions; CrowdSec LAPI/bouncer, AppSec, geoblock, and fail2ban are active.
+- CrowdSec AppSec body inspection is skipped only for the authenticated D4TA FL0W
+  upload path; geoblock, Authelia, and CrowdSec IP decisions still apply there.
+- Current Secrets did not contain short/common password values; current Nextcloud,
+  Grafana, and Authelia admin values did not match leaked candidates.
+- OIDC clients use exact redirect URIs and secret-file references; most are
+  `two_factor`; Linkwarden is intentionally `one_factor` with registration disabled.
+- Edge TLS is one exact-SAN certificate on both secure listeners; private routes
+  are websecure-only and carry `private-access`.
+- `srv0` root is LUKS; SELinux and firewalld are active. `vps0` UFW defaults deny;
+  Docker containers are unprivileged; Dozzle actions are disabled.
+
+## Re-review commands
+
+```bash
+# Auth bypass smoke tests
+curl --noproxy '*' -sk -o /dev/null -w '%{http_code} %{redirect_url}\n' \
+  -H 'X-Forwarded-Host: auth.home.imranr.dev' https://grafana.home.imranr.dev/
+curl --noproxy '*' -sk -o /dev/null -w '%{http_code} %{redirect_url}\n' \
+  -H 'X-Forwarded-Host: auth.cloud.imranr.dev' https://docker.cloud.imranr.dev/
+
+# RBAC checks
+kubectl auth can-i --list --as=system:serviceaccount:edge:traefik
+kubectl auth can-i get secrets -n base --as=system:serviceaccount:edge:traefik
+kubectl auth can-i get secrets -n apps --as=system:serviceaccount:edge:traefik
+kubectl auth can-i get secrets -n kube-system --as=system:serviceaccount:edge:traefik
+kubectl auth can-i get secrets -n edge --as=system:serviceaccount:edge:traefik
+kubectl auth can-i --list --as=system:serviceaccount:base:loki
+kubectl auth can-i --list --as=system:serviceaccount:base:k8s-monitoring-alloy-logs
+
+# Edge / app smoke
+curl --noproxy '*' -sk -o /dev/null -w '%{http_code}\n' https://tv.home.imranr.dev/web/
+curl --noproxy '*' -sk -o /dev/null -w '%{http_code}\n' https://opodsync.home.imranr.dev/register.php
+
+# vps0 host
+ssh root@vps0.imranr.dev 'sshd -T | grep -E "^(passwordauthentication|permitrootlogin|x11forwarding|allowtcpforwarding|allowagentforwarding) "; fail2ban-client status sshd; docker logs dockerproxy-traefik --tail 5; docker logs dockerproxy-ui --tail 5'
+```
