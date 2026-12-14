@@ -56,6 +56,13 @@ EDGE_ROUTES:
       - path: /watxt
         service: {name: d4ta-watxt, namespace: apps-privileged, port: 8787}
         middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]
+      # FL0W task uploads are raw multi-MB JSON exports (Bitwarden, ntfy,
+      # Obtainium, Qwen, ...). CrowdSec AppSec drops JSON bodies over its
+      # SecArgumentsLimit as `too_many_args`; skip AppSec for this authenticated
+      # upload path only. The longer path wins over /flow.
+      - path: /flow/tasks/api/upload
+        service: {name: d4ta-flow, namespace: apps-privileged, port: 8085}
+        middlewares: [geoblock, crowdsec-bouncer-no-appsec, forwardauth-authelia]
       - path: /flow
         service: {name: d4ta-flow, namespace: apps-privileged, port: 8085}
         middlewares: [geoblock, crowdsec-bouncer, forwardauth-authelia]

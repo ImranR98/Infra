@@ -48,6 +48,31 @@ spec:
       crowdsecAppsecPath: "/"
       forwardedheaderstrustedips: "127.0.0.1/32"
 ---
+# LAPI-only CrowdSec bouncer for body-heavy upload endpoints. Since CrowdSec
+# v1.8.3 (Coraza 3.8), AppSec parses JSON bodies into WAF arguments and drops
+# requests that exceed SecArgumentsLimit (default 1000) as `too_many_args`.
+# D4TA FL0W's task uploads are raw multi-MB JSON exports, so they fail that
+# check before the app sees them. Keep the IP/ban decisions here and use this
+# middleware only on the upload path; every other route keeps AppSec.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: crowdsec-bouncer-no-appsec
+  namespace: edge
+spec:
+  plugin:
+    crowdsec-bouncer-traefik-plugin:
+      enabled: true
+      logLevel: INFO
+      crowdsecMode: stream
+      crowdsecLapiScheme: https
+      crowdsecLapiHost: crowdsec-service.{{ .Values.PLATFORM_NAMESPACE }}.svc.cluster.local:8080
+      # Deliberate: same in-cluster self-signed LAPI cert as the AppSec bouncer.
+      crowdsecLapiTLSInsecureVerify: "true"
+      crowdsecLapiKey: {{ .Values.CROWDSEC_BOUNCER_KEY }}
+      crowdsecappsecenabled: false
+      forwardedheaderstrustedips: "127.0.0.1/32"
+---
 # Forward auth middleware for Authelia — used by all public edge routes.
 # Sends unauthenticated requests to Authelia's /api/authz/forward-auth endpoint.
 # The response headers (Remote-User, Remote-Groups, etc.) are forwarded to backend services.

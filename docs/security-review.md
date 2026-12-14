@@ -1,9 +1,10 @@
 # Security review notes
 
 Review date: 2026-12-12 (Syncthing `hostNetwork` decision reverted
-2026-12-13, AR-18). Scope: live `srv0` K3s, live `vps0` Compose edge, the
-public/private HTTP edge, Authelia, CrowdSec, RBAC, NetworkPolicies, storage,
-host hardening, and the repository's security-relevant code.
+2026-12-13, AR-18; FL0W upload AppSec exception added 2026-12-13). Scope: live
+`srv0` K3s, live `vps0` Compose edge, the public/private HTTP edge, Authelia,
+CrowdSec, RBAC, NetworkPolicies, storage, host hardening, and the repository's
+security-relevant code.
 
 This page records **owner-accepted risks**, **reviewed limitations**, and the
 evidence behind them. A later review should start from these assumptions. Do not
@@ -103,6 +104,11 @@ new findings without new evidence:
   mTLS. No NodePort/LoadBalancer services.
 - No Critical/Emergency Falco alerts in the review window; CrowdSec LAPI/bouncer,
   appsec, geoblock, and fail2ban were active.
+- CrowdSec AppSec body inspection is skipped only for the authenticated D4TA FL0W
+  upload path (`data.<SERVICES_DOMAIN>/flow/tasks/api/upload`, via
+  `crowdsec-bouncer-no-appsec`); geoblock, Authelia and CrowdSec IP decisions still
+  apply there. Large JSON exports exceed Coraza's 1000-argument limit and are
+  otherwise dropped as `too_many_args`.
 - Current Secrets did not contain short/common password values; current Nextcloud,
   Grafana, Plik, and Authelia admin values did not match the leaked candidates.
 - OIDC clients use exact redirect URIs and secret-file references; most are

@@ -101,6 +101,13 @@ route comes from `EDGE_ROUTES.data`; `d4ta.ingress.enabled` stays false, and
   and patch the four CrowdSec workloads. Its CA (`crowdsec-pki.yaml`) is a long-lived
   trust anchor so only the 90-day leaves rotate. Do not add personal group names
   to charts.
+- **AppSec and upload endpoints** — AppSec parses JSON bodies into WAF arguments
+  and, since CrowdSec v1.8.3 (Coraza 3.8), drops bodies over `SecArgumentsLimit`
+  (default 1000) as `too_many_args`. The bouncer sends up to 10 MiB of each body.
+  `crowdsec-bouncer-no-appsec` keeps the LAPI/IP decisions without AppSec and is
+  used only for `EDGE_ROUTES.data`'s `/flow/tasks/api/upload` rule, where D4TA
+  FL0W accepts raw multi-MB exports. Add a similarly path-scoped rule if another
+  body-heavy upload endpoint trips the limit; do not use a host-wide exclusion.
 - **Falco** and **OpenCanary** are separate detection systems, documented in
   [Observability](observability.md#falco-and-opencanary).
 - **Rate limits** — Traefik per-IP limits protect the Authelia `/api` paths
