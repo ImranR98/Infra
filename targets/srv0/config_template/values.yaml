@@ -295,6 +295,12 @@ LINKWARDEN_ARCHIVE_TAKE_COUNT: "1"
 # Session signing key (FILEBROWSER_JWT_TOKEN_SECRET). OIDC is the only login
 # method; the client secret is AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHABLE.
 FILEBROWSER_JWT_TOKEN_SECRET: "change_me" # openssl rand -base64 32
+# Paths relative to FileBrowser's /main source to exclude from indexing while
+# keeping them viewable in the UI. Set the machine-specific list in
+# config/srv0/values.yaml, e.g.:
+#   FILEBROWSER_INDEX_EXCLUDES:
+#     - "path/relative/to/main"
+FILEBROWSER_INDEX_EXCLUDES: []
 
 # ====== D4TA suite ======
 # Directory of the git-tracked Excel ledger (D$CPLN). Defaults to

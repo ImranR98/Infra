@@ -22,6 +22,10 @@ OPENWEBUI_ALLOWED_ROLES: "admins"
 OPENWEBUI_ADMIN_ROLES: "admins"
 FILEBROWSER_ADMIN_GROUP: "admins"
 
+# FileBrowser paths to exclude from indexing while keeping them viewable.
+# Relative to the /main source; set the actual list in config/srv0/values.yaml.
+FILEBROWSER_INDEX_EXCLUDES: []
+
 # ====== Frigate ROCm detector model ======
 # The ONNX artifact is not committed; it is published as the frigate-model-v1
 # GitHub Release asset. The ensure-model initContainer fetches it into the

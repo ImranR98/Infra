@@ -13,6 +13,10 @@ server:
           - folderPath: "Infra/state_backups"
           # Keep the Infra secrets tree out of the file browser.
           - folderPath: "Infra/config"
+          {{- range .Values.FILEBROWSER_INDEX_EXCLUDES }}
+          - folderPath: {{ . | quote }}
+            viewable: true
+          {{- end }}
 http:
   port: 80
   # Single boolean in v2 (was trustedHeaders in v1); honors X-Forwarded-*.
