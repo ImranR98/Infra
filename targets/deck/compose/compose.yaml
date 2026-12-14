@@ -27,5 +27,7 @@ services:
             # show up inside too (the default rprivate would freeze the mount
             # tree as it was at container creation).
             - /run/media/$MY_USERNAME:/run/media/user:rslave
+        # The devices repo opens 22000/tcp, 22000/udp, and 21027/udp in
+        # firewalld for this host.
         network_mode: host
         logging: *logging
