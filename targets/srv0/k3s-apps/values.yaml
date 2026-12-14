@@ -71,7 +71,7 @@ d4ta:
     dscpln:
       repository: ghcr.io/imranr98/d4ta-dscpln
       tag: latest
-      digest: "sha256:b27042a89c5fbc374ac0795ad86cbbbf04b2a6c3367f4f7e0acf584e3ed87a48"
+      digest: "sha256:2d8a5fc16fa7343b0ed6f178c184a798787c12e2cfc538db8f31a5e031e4190f"
     watxt:
       repository: ghcr.io/imranr98/d4ta-watxt
       tag: latest
@@ -79,7 +79,7 @@ d4ta:
     flow:
       repository: ghcr.io/imranr98/d4ta-flow
       tag: latest
-      digest: "sha256:1e6550b9470d171a58c0e171b79ddb17e2ae1a7eb41cb9ecdf98dbfa3514a9d4"
+      digest: "sha256:819717aa1e9c22f532e05f6ee60ee511edb6740e87255641b045b1527d516424"
     tags:
       repository: ghcr.io/imranr98/d4ta-tags
       tag: latest
