@@ -23,6 +23,13 @@ re-review trigger.
   `k3s_live_state/`.
 - **Keep secrets out of git** — `config/`, `compose.private.yaml`, and
   `targets/*/compose/.env` are ignored. See `docs/configuration.md`.
+- **Don't read `config/` without explicit, section-scoped consent** — if a task
+  can be done without reading anything under `config/`, do that instead of reading
+  it. If reading a config file is unavoidable, structure the command to read only
+  the relevant section (never a broad dump or whole-file read), present that exact
+  command to the user, and only read the file after the user gives explicit consent
+  for that section. Permission for one section is not permission for another: to
+  read a different section, present the new command and get explicit consent again.
 - **Never put secret values in HelmChart `valuesContent`** — HelmChart CRs are
   readable as ordinary resources. Create a Secret in the outer chart and use
   `valueFrom.secretKeyRef`; app-template `secrets` values are for non-sensitive
