@@ -17,7 +17,7 @@ spec:
   failurePolicy: abort
   targetNamespace: {{ .Values.PLATFORM_NAMESPACE }}
   createNamespace: false
-  version: 0.0.38
+  version: 0.0.39
   valuesContent: |-
     fullnameOverride: local-apps-provisioner
     image:
