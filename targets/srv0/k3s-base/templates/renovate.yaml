@@ -71,7 +71,7 @@ spec:
             runAsNonRoot: true
           containers:
             - name: renovate
-              image: renovate/renovate:45.32.0@sha256:feabb744a43738729b67399eae3229bc0f0ed61812855b75d95d7f4e1ce093ba
+              image: renovate/renovate:45.32.4@sha256:0b350dc8bb728f27359c99cc414e8b44e3b99283afbd707596a3c4b011fd6722
               imagePullPolicy: IfNotPresent
               securityContext:
                 allowPrivilegeEscalation: false
