@@ -14,7 +14,7 @@
                 "id": "ntfy_official",
                 "host": "https://ntfy.sh",
                 "authHeader": null,
-                "topicPrefix": "{{ .Values.NTFY_FALLBACK_TOPIC }}"
+                "topicPrefix": "{{ .Values.NTFY_FALLBACK_PREFIX }}"
             }
         ],
         "defaultConfig": "ntfy_self",

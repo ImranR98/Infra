@@ -75,19 +75,23 @@ vps0 hub pubexp-server0 (10.99.0.1)
   └── initramfs preboot client (10.99.0.4)
 ```
 
+For an end-to-end walkthrough of the configs, routing, NAT rules, and request
+path, see [Public-exposure tunnel](public-exposure-tunnel.md).
+
 - `vps0`: `public-exposure-server-wg` is host-network Compose. It creates
   `pubexp-server0`, applies the kernel DNAT mappings, and clamps TCP MSS. All host
   rules are lifecycle-bound to the container.
-- `srv0`: `public-exposure-client-wg` is a host-network Compose sidecar. It is
-  deliberately outside K3s so it stays up when the cluster is down; that is what
-  makes remote LUKS unlock possible.
+- `srv0`: `public-exposure-client-wg` is a host-network Compose sidecar that owns
+  the host tunnel interface and firewall rules, independent of the K3s cluster
+  lifecycle. Remote LUKS unlock uses the separate initramfs client
+  (`10.99.0.4`), not this sidecar.
 - `targets/vps0/compose/files/public-exposure/forwards.conf` is the port map:
   preboot SSH `8887 → 10.99.0.4:22`, the torrent client `56881/tcp+udp → 10.99.0.3`, and
   the remote-access VPN `51820/udp → 10.99.0.2:51830`.
-- The tunnel MTU is **static at 1280** on both ends. srv0's traffic is
-  double-encapsulated inside the GL.iNet's Mullvad WireGuard (interface MTU 1420);
-  the public-exposure outer header adds 60 bytes, so the inner MTU must stay at or
-  below 1360. 1280 leaves margin and also carries the remote-access VPN
+- The tunnel MTU is **static at 1280** on both ends. The public-exposure outer
+  header adds roughly 60 bytes over IPv4, and srv0's upstream path may add its
+  own encapsulation overhead, so the inner MTU must stay well below the path
+  MTU. 1280 leaves margin and also carries the remote-access VPN
   (`ra-amneziawg0` is MTU 1180). Do not raise it without re-measuring. Both
   entrypoints clamp TCP MSS.
 - `tunnel-watch.sh` runs inside the srv0 client container. It pings the hub over the

@@ -205,7 +205,7 @@ configs:
                             "id": "ntfy_official",
                             "host": "https://ntfy.sh",
                             "authHeader": null,
-                            "topicPrefix": "${NTFY_FALLBACK_TOPIC}"
+                            "topicPrefix": "${NTFY_FALLBACK_PREFIX}"
                         }
                     ],
                     "defaultConfig": "ntfy_home",

@@ -5,8 +5,8 @@
 # "masq" SNATs the flow to the hub address so replies from targets that route
 # via their own default (host services, initramfs) come back through the
 # tunnel. Also clamps TCP MSS to the tunnel MTU. The tunnel MTU is static at
-# 1280 because srv0's traffic is double-encapsulated inside the GL.iNet's
-# Mullvad WireGuard (interface MTU 1420); see docs/architecture.md.
+# 1280 to leave headroom for upstream encapsulation on srv0's path plus the
+# public-exposure outer header; see docs/public-exposure-tunnel.md.
 #
 # The only host services allowed to initiate traffic through the tunnel are the
 # mapped targets above and the Traefik container's home-proxy path to

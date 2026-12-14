@@ -11,6 +11,7 @@ Targets, request paths, and design goals: [Architecture](docs/architecture.md).
 Docs:
 
 - [Architecture](docs/architecture.md) — targets, request paths, tunnels
+- [Public-exposure tunnel](docs/public-exposure-tunnel.md) — vps0↔srv0 WireGuard walkthrough, routing, NAT rules, reliability
 - [Platform](docs/platform.md) — K3s, storage, networking, hardware, resources
 - [Operations](docs/operations.md) — deploy, updates, backups, alerts, scripts
 - [Configuration](docs/configuration.md) — config, secrets, host facts

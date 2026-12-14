@@ -375,7 +375,11 @@ end-to-end rule test.
   posts selected events to ntfy (SSH logins, Authelia logins, geoblock decisions,
   public-exposure handshakes).
 - **public-exposure-watch** prints one line per preboot-client handshake so
-  Logtfy can alert on a remote unlock.
+  Logtfy can alert on a remote unlock. Because srv0 and its self-hosted ntfy are
+  down during preboot, this alert arrives through the `ntfy.sh` fallback topic
+  (`<NTFY_FALLBACK_PREFIX>logtfy`; keep the trailing `_` in the prefix), not the
+  self-hosted `vps0_services_logtfy` topic. Subscribe to the fallback topic to
+  see it.
 - The Renovate CronJob posts a best-effort PR summary to ntfy after each run.
 
 ### Dashboards and operational UIs
