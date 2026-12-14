@@ -426,9 +426,6 @@ d4ta:
       backupData:
         claim: task-runner-backup-pvc
         mountPath: /backup-data
-      browserProfile:
-        claim: backupctl-browser-pvc
-        mountPath: /home/seluser/.config
     tags:
       data:
         existingClaim: d4ta-tags-pvc

@@ -4,6 +4,6 @@ dependencies:
   version: 0.1.0
 - name: d4ta
   repository: oci://ghcr.io/imranr98/charts
-  version: 0.1.7
-digest: sha256:8c10f82366cfecb0b05fc881ca29b5d5b2838a22d63526919259bd5abb2603ee
-generated: "2026-12-12T22:48:09.80522653-05:00"
+  version: 0.1.9
+digest: sha256:f808cd5aef690862b4640c901c286d82aeae768227c6ca51faa20183a40cb024
+generated: "2026-12-13T21:02:21.797505638-05:00"
