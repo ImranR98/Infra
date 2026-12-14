@@ -23,6 +23,7 @@ hardware is fixed in the charts.
 | `vps0` | `compose.env`, `authelia/`, `public-exposure/` | Compose; rendered Authelia config |
 | `bigpc` | `compose.env` | Compose |
 | `pc` | none | machine-fact `.env` only |
+| `deck` | none | machine-fact `.env` only |
 | `rpi` | none | machine-fact `.env` only |
 
 `srv0`'s `values.yaml` is passed to `srv0-base`, `srv0-apps` and `srv0-edge`

@@ -262,7 +262,7 @@ the app, not just the chart.
 
 ## Compose targets
 
-`vps0`, `bigpc`, `pc`, and `rpi` use Docker Compose from their own checkout. Always
-pass the machine-fact `targets/<t>/compose/.env`, plus
+`vps0`, `bigpc`, `pc`, `deck`, and `rpi` use Docker Compose from their own checkout.
+Always pass the machine-fact `targets/<t>/compose/.env`, plus
 `config/<t>/compose.env` where a `config_template` exists (`vps0`, `bigpc`; `srv0`'s
-sidecar uses `config/srv0/compose.env`). `pc` and `rpi` have no config env.
+sidecar uses `config/srv0/compose.env`). `pc`, `deck`, and `rpi` have no config env.

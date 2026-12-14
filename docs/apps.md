@@ -14,6 +14,7 @@ are authoritative for the current set.
   apps” is the intended level of detail.
 - **`bigpc` (Compose)** — local model inference via llama.cpp.
 - **`pc` (Compose)** — Syncthing.
+- **`deck` (Compose)** — Syncthing.
 - **`rpi` (Compose)** — a camera stream feeding the NVR.
 
 Apps change. Do not use this page as the inventory, and do not encode the current

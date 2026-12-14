@@ -1,8 +1,8 @@
 # Architecture
 
 The documented targets run two orchestrators and one public edge. `srv0` runs the
-Kubernetes workloads; `vps0` is the public entry point; `bigpc`, `pc`, and `rpi` are
-Compose satellites.
+Kubernetes workloads; `vps0` is the public entry point; `bigpc`, `pc`, `deck`, and
+`rpi` are Compose satellites.
 
 ## Targets
 
@@ -12,6 +12,7 @@ Compose satellites.
 | `vps0` | Public VPS: edge, public apps and the public-exposure hub | Compose |
 | `bigpc` | Gaming PC: local model inference via llama.cpp | Compose |
 | `pc` | Developer laptop: Syncthing | Compose |
+| `deck` | Steam Deck: Syncthing | Compose |
 | `rpi` | Raspberry Pi 400: camera stream feeding the NVR | Compose |
 
 ![Architecture overview](../architecture.svg)
@@ -60,7 +61,7 @@ without a forward-auth filter where they provide their own authentication.
   non-major updates after `test`, Infra PRs are a manual gate.
 - **Backup/archive jobs** run on a schedule in `apps` and write snapshots under
   `state_backups/`.
-- **Syncthing** on `srv0`, `pc`, and `bigpc` replicates selected data.
+- **Syncthing** on `srv0`, `pc`, `bigpc`, and `deck` replicates selected data.
 - **NFS** on `srv0` backs the `nfs-apps` StorageClass for shared app state.
 
 ## Design goals

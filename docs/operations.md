@@ -173,6 +173,12 @@ sudo docker compose \
   --env-file targets/bigpc/compose/.env \
   up -d
 
+# deck
+sudo docker compose \
+  -f targets/deck/compose/compose.yaml \
+  --env-file targets/deck/compose/.env \
+  up -d
+
 # pc / rpi (no config env)
 sudo docker compose \
   -f targets/pc/compose/compose.yaml \
@@ -319,7 +325,7 @@ bash scripts/state-restore.sh compose srv0|vps0 [snapshot] [--live]
 `restore --live` expects the apps stopped. `compose vps0` uses `VPS0_HOST` (defaults to
 `PUBLIC_EXPOSURE_HOST` from `config/srv0/compose.env`) and `SSH_KEY_FILE`
 (defaults to `~/.ssh/id_ed25519`); override them explicitly when needed. Syncthing
-replicates selected data between `srv0`, `pc`, and `bigpc`.
+replicates selected data between `srv0`, `pc`, `bigpc`, and `deck`.
 
 For a Postgres restore drill, stage the snapshot and restore the dump into a scratch
 database, not the live one. Use `pg_restore --clean --if-exists` with the owning app
