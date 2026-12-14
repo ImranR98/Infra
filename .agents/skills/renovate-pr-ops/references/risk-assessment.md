@@ -25,12 +25,12 @@ immich, nextcloud, jellyfin, homeassistant, frigate, mosquitto, open-webui,
 headlamp, navidrome, linkwarden, freshrss, opencanary.
 
 **Standard** — self-contained tools with small blast radius:
-dozzle, metube, uptime-kuma, plausible, shlink, isbn-lookup, pixelntfy,
-logtfy, opodsync, syncthing, socket proxies, tech-sale/home-sale, strelaysrv.
+dozzle, metube, uptime-kuma, plausible, shlink, logtfy, opodsync, syncthing,
+socket proxies, tech-sale/home-sale.
 
-**App repos** — the first-party apps in `APP_REPOS` (PixelNtfy, ISBN-Lookup,
-our-times, order-manager, moving-sale-2027, Logtfy, D4TA,
-d4ta-config). Treat user-facing apps with data/auth as elevated; small tools as
+**App repos** — the first-party apps in `APP_REPOS` (our-times, order-manager,
+moving-sale-2027, Logtfy, D4TA, d4ta-config). Treat user-facing apps with
+data/auth as elevated; small tools as
 standard. Their image publish is part of the change, so a green required check
 (usually `test`) is the merge gate, and a successful `publish` is the
 pin/rollout gate.
@@ -103,9 +103,9 @@ Verify the digest exists and identify the real version behind it:
 - There is no release-age hold: `minimumReleaseAge` was removed, so an update
   opens on the first run after its registry or chart publishes it.
 - Channel-only images (first-party `ghcr.io/imranr98/**` app images, LinuxServer
-  `latest`, the optional commented-out ComfyUI `xpu-master`, llama.cpp channel
-  tags, and the temporary Bitnami DB/kubectl pins) publish no immutable version
-  tag; they are digest-pinned and reviewed at the manual rollout gate.
+  `latest`, llama.cpp channel tags, and the temporary Bitnami DB/kubectl pins)
+  publish no immutable version tag; they are digest-pinned and reviewed at the
+  manual rollout gate.
 - Everything else should still use an immutable version tag (semver,
   CalVer/build, exact patch + distro). If an image only publishes a mutable tag,
   pin a more specific tag where one exists, or add a justified allowlist entry.
@@ -140,7 +140,7 @@ then run `validate.sh srv0` (renders both charts and rejects `<no value>`).
   digest PR; never pin an app whose publish failed. The Infra PR is the rollout
   gate and needs approval. Updates open as soon as they publish — there is no
   release-age hold.
-- Compose syncthing/llama are Renovate-managed; srv0's K3s syncthing is Renovate-managed too. ComfyUI is an optional commented service and its image is allowlisted.
+- Compose syncthing/llama are Renovate-managed; srv0's K3s syncthing is Renovate-managed too.
 - `scripts/check-images.sh` enforces exact tags + digests for raw image refs;
   its channel-only list is the only package allowlist. Renovate still
   digest-pins the refs.

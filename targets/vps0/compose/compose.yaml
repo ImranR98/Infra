@@ -673,33 +673,6 @@ services:
             - "traefik.http.services.plausible.loadbalancer.server.port=8000"
         logging: *logging
 
-    # PixelNtfy - Tracking Pixels
-    pixelntfy:
-        container_name: pixelntfy
-        <<: *hardening
-        image: ghcr.io/imranr98/pixel-ntfy:latest@sha256:77810bb1c88c6c06a36f2677e11513a9d102ad37dab2408908b42ca5072bf5b2
-        restart: unless-stopped
-        mem_limit: 128M
-        cpus: 0.25
-        depends_on:
-            - traefik
-        labels:
-            - "traefik.enable=true"
-            - "traefik.http.routers.pixelntfy.rule=Host(`pixelntfy.$CLOUD_SERVICES_DOMAIN`)"
-            - "traefik.http.routers.pixelntfy.entrypoints=websecure"
-            - "traefik.http.routers.pixelntfy.tls.certresolver=le"
-            - "traefik.http.routers.pixelntfy.tls=true"
-            - "traefik.http.routers.pixelntfy.middlewares=crowdsec-bouncer@file"
-            - "traefik.http.services.pixelntfy.loadbalancer.server.port=80"
-        environment:
-            - NTFY_TOPIC=$PIXELNTFY_TOPIC
-            - NTFY_SERVER_URL=https://ntfy.sh
-            - PORT=80
-            - ANALYTICS_SCRIPT_ELEMENT=<script defer data-domain="pixelntfy.$CLOUD_SERVICES_DOMAIN" src="https://plausible.$BASE_SERVICES_DOMAIN/js/script.js"></script>
-        networks:
-            - traefik
-        logging: *logging
-
     # timvisee/send - temporary encrypted file sharing. Uploads are protected by
     # Authelia; share/download links are public by design.
     send-redis:
@@ -783,31 +756,6 @@ services:
         networks:
             - traefik
             - send
-        logging: *logging
-
-    # ISBN Lookup
-    isbn-lookup:
-        container_name: isbn-lookup
-        <<: *hardening
-        image: ghcr.io/imranr98/isbn-lookup:latest@sha256:50729a1f10a7e8adee93680fce9486cc986f8ad5edf25d0c476a93d4dcd36111
-        restart: unless-stopped
-        mem_limit: 128M
-        cpus: 0.25
-        depends_on:
-            - traefik
-        labels:
-            - "traefik.enable=true"
-            - "traefik.http.routers.isbn-lookup.rule=Host(`isbn.$CLOUD_SERVICES_DOMAIN`)"
-            - "traefik.http.routers.isbn-lookup.entrypoints=websecure"
-            - "traefik.http.routers.isbn-lookup.tls.certresolver=le"
-            - "traefik.http.routers.isbn-lookup.tls=true"
-            - "traefik.http.routers.isbn-lookup.middlewares=crowdsec-bouncer@file"
-            - "traefik.http.services.isbn-lookup.loadbalancer.server.port=80"
-        environment:
-            - PORT=80
-            - ANALYTICS_SCRIPT_ELEMENT=<script defer data-domain="isbn.$CLOUD_SERVICES_DOMAIN" src="https://plausible.$BASE_SERVICES_DOMAIN/js/script.js"></script>
-        networks:
-            - traefik
         logging: *logging
 
     # MeTube - YouTube Downloader
@@ -1044,24 +992,6 @@ services:
             - DOCKER_HOST=unix:///socket/docker.sock
         logging: *logging
 
-    # strelaysrv - Syncthing Relay Server
-    strelaysrv:
-        image: syncthing/relaysrv:2.2.0@sha256:66943d0949338f0cfe061281403d16174c8dc7a6460026616baa3729cdef858e
-        container_name: strelaysrv
-        <<: *hardening
-        restart: unless-stopped
-        mem_limit: 128M
-        cpus: 0.5
-        volumes:
-            - strelaysrv:/var/strelaysrv
-        command:
-            - "-global-rate=5000000"
-            - "-provided-by=$STRELAYSRV_PROVIDED_BY"
-        ports:
-            - "22067:22067"
-            - "22070:22070"
-        logging: *logging
-
     # Shlink - URL shortener (server + Postgres + web client)
     shlink:
         image: shlinkio/shlink:5.2.0@sha256:1e5a53b911e94bb2d9d54e0646b49ef2b26ed32d6a720aabf1fbd710f299d584
@@ -1282,6 +1212,5 @@ volumes:
             type: tmpfs
             device: tmpfs
             o: size=1k,uid=65534,gid=0,mode=0700,noexec
-    strelaysrv:
     send_redis:
         driver: local

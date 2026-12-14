@@ -8,8 +8,8 @@
 # Policy:
 # - Raw `image:` and Dockerfile `FROM` refs must be `repo:tag@sha256:...`.
 # - Floating tags (`latest`, `stable`, `release`, `alpine`, bare major,
-#   `xpu-master`, llama.cpp channel tags) are allowed only for packages that
-#   publish no immutable version tag. They still need a digest.
+#   llama.cpp channel tags) are allowed only for packages that publish no
+#   immutable version tag. They still need a digest.
 # - `rancher/k3s-upgrade` is tagless on purpose: the system-upgrade-controller
 #   derives its tag from the Plan `version`.
 # - `ghcr.io/blakeblackshear/frigate` is tag-only because it is tracked via the
@@ -43,7 +43,6 @@ channel_only() {
     case "$1" in
         ghcr.io/imranr98/* | \
             lscr.io/linuxserver/* | \
-            ghcr.io/reliq-hq/comfyui | \
             ghcr.io/ggml-org/llama.cpp | \
             bitnami/postgresql | \
             bitnami/redis | \
@@ -89,8 +88,8 @@ is_floating() {
     [[ "$tag" =~ ^v?[0-9]+-(alpine|slim|trixie|bookworm|bullseye|debian|stable|rootless|nightly|rc[0-9]*)$ ]] && return 0
     # Minor only (`3.24`, `12.4`, `24.12`).
     [[ "$tag" =~ ^v?[0-9]+\.[0-9]+$ ]] && return 0
-    # Channel names used by the optional ComfyUI and llama.cpp images.
-    [[ "$tag" =~ ^(xpu-master|server|server-(rocm|intel|cuda|vulkan|musa))$ ]] && return 0
+    # Channel names used by the llama.cpp images.
+    [[ "$tag" =~ ^(server|server-(rocm|intel|cuda|vulkan|musa))$ ]] && return 0
     return 1
 }
 
