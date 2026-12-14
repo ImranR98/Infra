@@ -1139,7 +1139,7 @@ services:
     d4ta-agent:
         profiles:
             - d4ta-agent
-        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:324eb91ba82897a4a21ebe27f1ebc581fa0fa6fb20728cda6888175ded75c123
+        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:11c623041c2d933c3337589f9c6b0cd9a5428f5c4f9c00da85619905ca221521
         container_name: d4ta-agent
         restart: unless-stopped
         network_mode: host
