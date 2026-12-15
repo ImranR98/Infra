@@ -1,7 +1,10 @@
 # Operations
 
+Back to [docs index](../README.md).
+
 Day-to-day tasks: first boot, deploy, verify, update, back up, and maintain.
-Configuration and secret layout live in [Configuration](configuration.md).
+Configuration and secret layout live in
+[Deploy and config flow](../deep-dives/deploy-and-config-flow.md#2-configuration-and-secrets-model).
 
 ## First boot
 
@@ -13,7 +16,8 @@ bash scripts/init-config.sh srv0 --detect   # vps0/bigpc: omit --detect
 ```
 
 Fill `config/<target>/` from its `config_template/` (see
-[Configuration](configuration.md)). Then validate:
+[Deploy and config flow](../deep-dives/deploy-and-config-flow.md#2-configuration-and-secrets-model)).
+Then validate:
 
 ```bash
 bash scripts/validate.sh srv0
@@ -48,6 +52,9 @@ kubectl label namespace system-upgrade \
   pod-security.kubernetes.io/warn=restricted --overwrite
 kubectl -n system-upgrade rollout status deployment/system-upgrade-controller --timeout=180s
 
+# On first install and before any Traefik chart bump (before srv0-base):
+bash scripts/apply-traefik-crds.sh
+
 helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespace \
   -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml \
   --dependency-update --timeout 15m
@@ -56,22 +63,21 @@ helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespac
   -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml \
   --dependency-update --timeout 15m
 
-# On a Traefik chart bump, before srv0-edge/base:
-bash scripts/apply-traefik-crds.sh
-
 helm upgrade --install srv0-edge targets/srv0/k3s-edge -n edge \
   -f targets/srv0/k3s-edge/values.yaml -f config/srv0/values.yaml \
   --timeout 10m
 ```
 
-Apply the controller, then `base`, then `apps`, then `edge`. The controller
-commands are idempotent and only need to run when `SUC_VERSION` changes; the base
-chart owns the Plans. `srv0-base` is a normal Helm release; its release Secret in
-`base` contains the rendered Secret values (accepted; see
-[Security](security.md#accepted-risks)). `srv0-base` and `srv0-apps` build their
-chart dependencies into the gitignored `charts/` directory; `validate.sh` does
-this, and `--dependency-update` covers direct runs. `k3s-edge` has no
-dependencies but needs the `edge` namespace from `srv0-base`.
+Apply the controller, then `base`, then `apps`, then `edge`; delete in reverse.
+See [Deploy and config flow](../deep-dives/deploy-and-config-flow.md) for the config/validation
+pipeline, async `HelmChart` behavior, dependency charts, and update model. The
+controller commands are idempotent and only need to run when `SUC_VERSION`
+changes; the base chart owns the Plans. `srv0-base` is a normal Helm release; its
+release Secret in `base` contains the rendered Secret values (accepted; see
+[Security](security.md#accepted-risks)). `srv0-base` and `srv0-apps` build chart
+dependencies into the gitignored `charts/` directory (`validate.sh` does this;
+`--dependency-update` covers direct runs). `srv0-edge` has no dependencies but
+needs the `edge` namespace from `srv0-base`.
 
 The first `helm upgrade --install srv0-base` after a kubectl-applied state needs
 `--take-ownership`; normal upgrades do not.
@@ -94,11 +100,9 @@ kubectl get helmcharts.helm.cattle.io -A -o json |
 The completed `helm-install-*` Jobs stay; deleting one makes the controller
 recreate the Job/SA/CRB trio.
 
-Traefik is self-managed by `srv0-base`; the k3s addon is disabled in
-`scripts/k3s-server-config-common.yaml`. The upstream chart's `crds/` installs
-the CRDs on first install; Helm does not upgrade them, so run
-`bash scripts/apply-traefik-crds.sh` before a Traefik chart bump. The edge
-routing objects live in the separate `srv0-edge` release.
+Traefik is self-managed by `srv0-base` (k3s addon disabled); edge routing lives
+in `srv0-edge`. Run `scripts/apply-traefik-crds.sh` before a Traefik chart bump;
+see [Edge routing and authentication](../deep-dives/edge-and-auth.md).
 
 ### Compose targets
 
@@ -172,21 +176,13 @@ After changing alerting, check Grafana provisioning and rule health (see
 
 ## Egress proxy
 
-`base/egress-proxy` is the explicit HTTP(S) forward proxy. Check it with:
+`base/egress-proxy` is the explicit HTTP(S) forward proxy. Concepts, listeners,
+ACLs, `EGRESS_PROXY_MODE`, `NO_PROXY`, and app exceptions are covered in
+[Network policies and egress](../deep-dives/network-policies-and-egress.md). Check it with:
 
 ```bash
 kubectl -n base get deploy,pod,svc egress-proxy
 kubectl -n base logs deploy/egress-proxy --tail=100
-```
-
-`EGRESS_PROXY_MODE` in `targets/srv0/k3s-base/values.yaml` controls the phase:
-
-- `log-only` allows every HTTP/HTTPS destination on both listeners and keeps
-  direct egress for all apps. Use it to observe dependencies.
-- `enforce` applies the strict allowlist on `:3128`, allows arbitrary destinations
-  on `:3129`, blocks telemetry, and removes direct egress from labelled proxies.
-
-```bash
 bash scripts/egress-report.sh 24h
 ```
 
@@ -194,21 +190,16 @@ The report maps Squid client IPs to app pods and prints `pod, domain, count`.
 Add a missing strict-app domain to the matching ACL in
 `targets/srv0/k3s-base/templates/egress-proxy.yaml`, deploy `srv0-base`, and
 retest. The `egress-proxy-broad-env` ConfigMap points at `:3129`; native apps use
-`infra.proxyEnvFromBroad`, chart apps use `infra.proxyEnvBroad`.
-
-An app that ignores `HTTP_PROXY` in its own client needs the proxy settings in its
-config; OIDC apps can also need a seed hook. `NO_PROXY` lists the public-exposure
-hub and `BIGPC_HOST` explicitly because Node's EnvHttpProxyAgent does not treat
-CIDR entries as host bypasses; restart native `envFrom` pods after changing the
-list. HostNetwork apps and the honeypot stay direct. DNS filtering is not part of
-this proxy.
+`infra.proxyEnvFromBroad`, chart apps use `infra.proxyEnvBroad`. Restart native
+`envFrom` pods after changing `NO_PROXY`. HostNetwork apps and the honeypot stay
+direct; DNS filtering is not part of this proxy.
 
 ## Updates
 
-Renovate runs as the six-hourly `renovate-daily` CronJob in `base`. App repos
-extend `renovate-preset.json`; non-major app updates auto-merge after the `test`
-check, while majors wait on the Dependency Dashboard. Infra PRs are never
-auto-merged; review, validate, merge, then deploy.
+Renovate runs as the six-hourly `renovate-daily` CronJob in `base`; the full
+image-pinning and Renovate flow is in
+[Deploy and config flow](../deep-dives/deploy-and-config-flow.md). Infra PRs are never
+auto-merged: review, validate, merge, then deploy.
 
 - On-demand Infra run: `bash scripts/renovate.sh infra` (uses the token in
   `config/srv0/values.yaml`).
@@ -224,18 +215,17 @@ auto-merged; review, validate, merge, then deploy.
 - K3s upgrades are handled by the `server-plan`/`agent-plan` in
   `targets/srv0/k3s-base/templates/system-upgrade.yaml`; the controller itself is
   installed from the pinned official Rancher release. Treat either version bump
-  as a maintenance-window change and verify the HelmChartConfig customizations
-  afterward.
+  as a maintenance-window change and verify the Plans/HelmChart CR values
+  afterward (the repo has no `HelmChartConfig` resources).
 
 See the `renovate-pr-ops` skill for the full PR/deploy workflow.
 
 ## Backups
 
-The backup task runs on a schedule and keeps the newest two snapshots under
+The backup task keeps the newest two snapshots under
 `state_backups/snapshots/<UTC timestamp>/` (`latest` points at the newest).
-Snapshots contain `app-data`, `db-dumps`, `compose`, and a manifest. The
-`auto-backup`/`backup.infra/exclude` label mechanics are in
-[Platform: storage](platform.md#storage).
+Layout, labels/exclusions, Syncthing replication, and restore semantics are in
+[Storage and backups](../deep-dives/storage-and-backups.md).
 
 ```bash
 bash scripts/state-restore.sh list
@@ -244,18 +234,13 @@ bash scripts/state-restore.sh db <ns/pvc> [snapshot]
 bash scripts/state-restore.sh compose srv0|vps0 [snapshot] [--live]
 ```
 
-`restore` and `compose` stage by default; `--live` replaces data and may require
-root. `restore --live` expects the apps stopped. `compose vps0` uses `VPS0_HOST`
-(defaults to `PUBLIC_EXPOSURE_HOST` from `config/srv0/compose.env`) and
-`SSH_KEY_FILE` (defaults to `~/.ssh/id_ed25519`); override them explicitly when
-needed. Syncthing replicates selected data between `srv0`, `pc`, `bigpc`, and
-`deck`.
-
-For a Postgres restore drill, stage the snapshot and restore the dump into a
-scratch database, not the live one. Use `pg_restore --clean --if-exists` with the
-owning app stopped, then verify app startup, login, a write, and sequence health.
-A stale sequence shows up as duplicate-key errors (for example when creating a
-Nextcloud app password or notification).
+`restore` and `compose` stage by default; `--live` replaces data, may require
+root, and `restore --live` expects the apps stopped. `compose vps0` uses
+`VPS0_HOST` (defaults to `PUBLIC_EXPOSURE_HOST` from `config/srv0/compose.env`)
+and `SSH_KEY_FILE` (defaults to `~/.ssh/id_ed25519`). For a Postgres restore
+drill, stage the snapshot and restore the dump into a scratch database, not the
+live one; use `pg_restore --clean --if-exists` with the owning app stopped, then
+verify app startup, login, a write, and sequence health.
 
 ## Maintenance
 
@@ -278,73 +263,50 @@ Nextcloud app password or notification).
   `Encryption Status: Enabled`. Back up
   `/var/lib/rancher/k3s/server/cred/encryption-config.json` with the server data
   dir; do not delete the key or the etcd snapshots cannot be restored.
-- **NFS changes**: static PVs are immutable. Changing a `share` requires stopping
-  the consuming app, deleting/recreating the PV/PVC, and re-deploying; data lives
-  on the host paths. Test subdirectory mounts from the CSI node pod before
-  switching. If the NFS server pod restarts or moves, restart the NFS client
-  workloads (or reboot the node): existing hard mounts keep retrying the old
-  endpoint even though the ClusterIP is stable.
+- **NFS changes**: static PVs are immutable and stale hard mounts need client
+  restarts; see [Storage and backups](../deep-dives/storage-and-backups.md#7-reliability-and-sharp-edges)
+  for the change/restart procedure.
 - **Certificates**: `edge-tls` is re-issued on the next `srv0-edge` deploy after
   `EDGE_ROUTES` changes. The CrowdSec cert-roll CronJob handles its own leaf/CA
   rotation; its Role is limited to the five cert Secrets and four CrowdSec
   workloads.
 - **Alerting**: edit `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml` or
-  `grafana-policies.yaml`, deploy `srv0-base`, then run the Grafana checks below.
-  The contact point and ntfy token live in the
-  `grafana-alerting-contactpoints` Secret created by `monitoring.yaml`. Do not
-  edit provisioned rules in the Grafana UI; they are overwritten on the next
-  rollout. File provisioning does not prune removed rules, so an existing
-  Grafana DB (or restored backup) with old rule UIDs needs a one-time deletion
-  of obsolete rules; a new PVC does not.
-- **Falco exceptions**: use the `falco-exception-triage` skill; scope exceptions
-  by namespace, pod prefix, process, and file where relevant. Never suppress a
-  high-signal rule globally. Queries use Loki; Falco runs in `platform`.
+  `grafana-policies.yaml`, deploy `srv0-base`, and check rule health (see
+  [Observability and alerting](../deep-dives/observability-and-alerting.md)). Do not edit
+  provisioned rules in the Grafana UI; file provisioning does not prune removed
+  rules, so existing DBs with old rule UIDs need a one-time deletion of obsolete
+  rules. The contact point and ntfy token live in the
+  `grafana-alerting-contactpoints` Secret created by `monitoring.yaml`.
+- **Falco exceptions**: use the `falco-exception-triage` skill (Falco runs in
+  `platform`); scope exceptions narrowly and never suppress a high-signal rule
+  globally. See [Observability and alerting](../deep-dives/observability-and-alerting.md#7-detection).
 - **Docker cleanup**: keep `targets/vps0/docker-prune` installed on vps0; pinned
   digests leave old images behind.
 
 ## Observability and alerting
 
+The full pipeline (metrics, logs, Grafana alerting, ntfy topics/fallback, logtfy
+modules, Falco) is in
+[Observability and alerting](../deep-dives/observability-and-alerting.md). Day-to-day checks:
+
 ### Metrics and logs
 
-- **k8s-monitoring** (`platform`) renders Alloy ConfigMaps plus kube-state-metrics
-  and node-exporter; Alloy scrapes metrics and tails pod logs into Loki.
-- **Prometheus** (`base`) stores metrics with 180-day retention on `nfs-apps`.
-- **Loki** (`base`) stores logs with 180-day retention on `nfs-apps`. Its Grafana
-  data source UID is pinned in `monitoring.yaml` so provisioned rules resolve.
-- **Grafana** (`base`) provides dashboards and is the alert evaluator; it uses
-  Authelia OIDC.
-
-Grafana is at `grafana.<SERVICES_DOMAIN>`. Prometheus and Loki are internal
-Services; use Grafana Explore or `kubectl port-forward`.
+`k8s-monitoring` renders Alloy/metrics agents; Prometheus and Loki keep 180 days
+on `nfs-apps`; Grafana at `grafana.<SERVICES_DOMAIN>` (Authelia OIDC) evaluates
+alerts. Prometheus/Loki are internal Services; use Grafana Explore or
+`kubectl port-forward`.
 
 ### Alerting
 
-- **Grafana unified alerting** evaluates rules from
-  `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml`, mounted into
-  `/etc/grafana/provisioning/alerting/rules.yaml`.
-- Summaries use Grafana `$labels` templates so every notification names the
-  node, namespace/app, pod, task, job, or certificate that triggered it.
-- `FalcoCriticalEvent` is a Loki query over Falco's JSON logs, grouped by
-  namespace/pod/rule/process, so the alert names the affected pod. The metric
-  `FalcoDetectionDegraded` still covers Falco sensor health and event drops.
-- The contact point is a Grafana webhook to
-  `http://ntfy.base.svc.cluster.local:3000/srv0_services_grafana?template=grafana`
-  with the ntfy write-only token. The token is held in the
-  `grafana-alerting-contactpoints` Secret, never in a ConfigMap. Ntfy's built-in
-  `grafana` template turns the Grafana webhook payload into the notification
-  title/message.
-- The notification policy in `grafana-policies.yaml` groups by
-  `alertname` + `namespace`, waits 30s, and repeats every 4h.
-- The curated rule set covers node (`I/O pressure`, disk free, node health),
-  storage (PVC Lost/Pending), certs (not Ready or expiring), jobs (Renovate,
-  backup job failed/stale, D4TA scheduled task failed/stale), security (Falco
-  critical events and detection health), and workloads (Deployment/StatefulSet/
-  DaemonSet availability, container crash/restart/OOM, unschedulable pods,
-  failed Jobs). Every rule uses the shared Reduce + Threshold pipeline; PromQL
-  comparisons use `bool` so a zero-valued failure still crosses the threshold.
+Rules/policies live in `targets/srv0/k3s-base/files/alerting/` and mount into
+`/etc/grafana/provisioning/alerting/`. The Grafana webhook posts to
+`http://ntfy.base.svc.cluster.local:3000/srv0_services_grafana?template=grafana`;
+the write-only token is in Secret `grafana-alerting-contactpoints` (template,
+not ConfigMap). Use Grafana → Alerting → Contact points → `ntfy` → **Test** to
+verify delivery; scaling a low-impact app to 0 and waiting out its pending
+period is an end-to-end rule test.
 
-Check the live path in the Grafana UI at **Alerting → Alert rules / Contact
-points**, or via the API:
+Check live rules/alerts via the API:
 
 ```bash
 kubectl -n base port-forward svc/grafana 3000:80
@@ -363,24 +325,12 @@ curl -s -u "admin:$pass" \
   http://localhost:3000/api/alertmanager/grafana/api/v2/alerts | jq .
 ```
 
-Use Grafana → Alerting → Contact points → `ntfy` → **Test** to verify delivery.
-Scaling a low-impact app to 0 and waiting out its pending period is an
-end-to-end rule test.
-
-- **Uptime Kuma on `vps0`** is the external watchdog: it monitors
-  `https://grafana.<SERVICES_DOMAIN>/api/health` and
-  `https://ntfy.<SERVICES_DOMAIN>/v1/health` every 60s and notifies through
-  ntfy.sh, independent of srv0. Grafana's `/api/health` is an Authelia bypass.
-- **Logtfy** runs on `srv0` and `vps0`, tails journal/container/Traefik logs, and
-  posts selected events to ntfy (SSH logins, Authelia logins, geoblock decisions,
-  public-exposure handshakes).
-- **public-exposure-watch** prints one line per preboot-client handshake so
-  Logtfy can alert on a remote unlock. Because srv0 and its self-hosted ntfy are
-  down during preboot, this alert arrives through the `ntfy.sh` fallback topic
-  (`<NTFY_FALLBACK_PREFIX>logtfy`; keep the trailing `_` in the prefix), not the
-  self-hosted `vps0_services_logtfy` topic. Subscribe to the fallback topic to
-  see it.
-- The Renovate CronJob posts a best-effort PR summary to ntfy after each run.
+Preboot alerts arrive through the `ntfy.sh` fallback topic
+`<NTFY_FALLBACK_PREFIX>logtfy` (trailing `_`); see
+[Public-exposure tunnel](../deep-dives/public-exposure-tunnel.md) and
+[Observability and alerting](../deep-dives/observability-and-alerting.md) for topic/subscription
+details. Uptime Kuma on `vps0` is the external watchdog via `ntfy.sh`; logtfy and
+Renovate also post notifications.
 
 ### Dashboards and operational UIs
 
@@ -395,14 +345,13 @@ end-to-end rule test.
 
 ### Detection
 
-- **Falco** is a modern-eBPF runtime sensor in `platform`. It watches syscalls
-  (CrowdSec covers HTTP/L7), writes JSON events, and exposes metrics to Alloy.
-  Custom rules live in
-  `targets/srv0/k3s-base/files/falco/custom-rules.yaml`; the
-  `falco-exception-triage` skill documents the exception workflow.
-- **OpenCanary** is a hostPort honeypot in `apps` (`21/3306/5000/8082/9418`). It
-  has a restricted egress policy and posts alerts to an external ntfy.sh topic;
-  it is not part of the Authelia/CrowdSec edge.
+**Falco** (modern eBPF in `platform`) watches syscalls, writes JSON events to
+Loki, and exposes metrics; custom rules live in
+`targets/srv0/k3s-base/files/falco/custom-rules.yaml` and exceptions follow the
+`falco-exception-triage` skill. **OpenCanary** is a hostPort honeypot in
+`apps-privileged` (`21/3306/5000/8082/9418`) with restricted egress that posts
+to an external `ntfy.sh` topic; it is outside the Authelia/CrowdSec edge. See
+[Observability and alerting](../deep-dives/observability-and-alerting.md#7-detection).
 
 If Grafana or ntfy is down, Uptime Kuma is the out-of-band alert. If Prometheus
 is down, rules emit `DatasourceError` through Grafana. A stuck Grafana alert

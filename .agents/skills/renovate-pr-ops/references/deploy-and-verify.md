@@ -63,15 +63,15 @@ sudo docker image prune -af --filter until=336h
 ## srv0 (K3s) — apply base, then apps
 
 Use the K3s deploy block in
-[Operations: deploy](../../../../docs/operations.md#deploy). Apply `base` before
+[Operations: deploy](../../../../docs/reference/operations.md#deploy). Apply `base` before
 `apps`; delete in reverse order if ever needed. Verify with
-[Operations: verify](../../../../docs/operations.md#verify).
+[Operations: verify](../../../../docs/reference/operations.md#verify).
 
 ## srv0 compose sidecars
 
 The public-exposure client is a host-network compose service, separate from K3s.
 Use the srv0 sidecar block in
-[Operations: deploy](../../../../docs/operations.md#compose-targets). Docker
+[Operations: deploy](../../../../docs/reference/operations.md#compose-targets). Docker
 requires `sudo`; if the current agent user cannot run it non-interactively,
 print the command for the user to run in their shell. After a deploy that
 replaced the image, finish with the host image prune from
@@ -89,7 +89,7 @@ ssh -A <user@host> 'set -e; cd <repo path> && git pull --ff-only &&
 ```
 
 Then run the vps0 Compose block in
-[Operations: deploy](../../../../docs/operations.md#compose-targets). Run
+[Operations: deploy](../../../../docs/reference/operations.md#compose-targets). Run
 `bash scripts/render-vps0-authelia.sh` first when the Authelia rules changed;
 `validate.sh` fails if the rendered config is stale.
 
@@ -103,7 +103,7 @@ the git host; a deploy key there removes the need for it.
 ## pc / rpi — print these, do not run
 
 Use the pc/rpi block in
-[Operations: deploy](../../../../docs/operations.md#compose-targets). On the
+[Operations: deploy](../../../../docs/reference/operations.md#compose-targets). On the
 machine: `git pull`, run `validate.sh <target>`, then the Compose block, then
 `sudo docker image prune -af --filter until=336h`. `pc` and `rpi` have no
 `config_template`, so the machine-fact `.env` (written by `prereqs.sh`) is the
@@ -112,7 +112,7 @@ only env file.
 ## bigpc — print these, do not run
 
 Use the bigpc block in
-[Operations: deploy](../../../../docs/operations.md#compose-targets). On the
+[Operations: deploy](../../../../docs/reference/operations.md#compose-targets). On the
 machine: `git pull`, run `validate.sh bigpc`, then the Compose block, then
 `sudo docker image prune -af --filter until=336h`. `bigpc` has a
 `config_template` (`SERVICES_DOMAIN` and the D4TA agent file), so it keeps both

@@ -1,5 +1,7 @@
 # Platform
 
+Back to [docs index](../README.md).
+
 `srv0` runs K3s; the non-K3s targets (`vps0`, `bigpc`, `pc`, `deck`, `rpi`) run
 Docker Compose. The cluster is multi-node-capable even though the documented
 target table shows one node.
@@ -13,8 +15,9 @@ target table shows one node.
   `infra.local/hostpath-main=true` and `infra.local/external-exposed=true`.
 - `scripts/k3s-node-prep.sh` applies sysctls and firewall ports/trusted CIDRs
   (API, etcd, flannel, Traefik, kubelet, VPN subnets).
-- `scripts/k3s-join.sh` adds a server or agent. `--hostpath-main` moves the
-  Main-data label to a replacement node; that label is a singleton.
+- `scripts/k3s-join.sh` adds a server or agent. `--hostpath-main` labels the
+  joining node; it does not remove the label from an old node, so remove that
+  manually when replacing the Main-data node. The label is a singleton.
 - `descheduler` stays deployed for multi-node taint cleanup; with one node it is
   a no-op. `system-upgrade-controller` owns K3s upgrades through the
   `server-plan`/`agent-plan` in `templates/system-upgrade.yaml`; install the
@@ -39,7 +42,8 @@ kept so additional nodes can be added. Before adding one:
 - verify etcd ports `2379/2380` and flannel ports;
 - keep exactly one node with `infra.local/hostpath-main=true`;
 - keep `nfs-server` and the static `hostpath` PVs on that Main-data node;
-- use `k3s-join.sh --hostpath-main` only when replacing the Main-data owner.
+- use `k3s-join.sh --hostpath-main` only when replacing the Main-data owner,
+  then remove the old node's label.
 
 ## Releases and namespaces
 
@@ -81,33 +85,20 @@ release completing is not the end of the rollout.
 
 ## NetworkPolicy model
 
-Ingress is default-deny per namespace, with Traefik ingress plus per-app allows.
-App egress allows DNS, internet, same-namespace, apiserver and `base/ntfy`;
-app-to-app acceptance is decided by the destination ingress policy. Base egress
-allows DNS, same-namespace, internet, apiserver, kubelet metrics, Alloy→app
-metrics and app health probes; it does not allow base→LAN or general base→app
-traffic.
+Ingress is default-deny per workload namespace with explicit Traefik and
+per-app allows; `system-upgrade` has no policies. `apps`/`apps-privileged`/
+`base` default-deny egress and add baseline allows: DNS, same-namespace, the
+documented cluster services/internet ranges, and app exceptions. `base` egress
+is only DNS, `base` namespace, apiserver, and internet (no base→LAN or general
+base→app traffic). App-to-app acceptance is decided by the destination ingress
+policy.
 
-### Egress proxy
-
-`base/egress-proxy` is an explicit HTTP(S) forward proxy. It does not intercept
-TLS: Squid sees the CONNECT host, not plaintext. It has two listeners:
-
-- **`:3128` strict** — a shared baseline plus known media/metadata domains.
-- **`:3129` broad** — arbitrary HTTP/HTTPS for apps that fetch user-supplied
-  links, feeds, indexers, integrations, or model endpoints.
-
-`NO_PROXY` covers cluster services, pod/service CIDRs, and the LAN; public
-`*.<SERVICES_DOMAIN>` hosts are intentionally not bypassed. Both listeners deny
-telemetry and analytics endpoints. In `enforce` mode only pods labeled
-`egress-proxy: "true"` lose direct internet; unlabelled apps keep direct egress.
-Node apps use `NODE_USE_ENV_PROXY=1` so fetch/undici honors the env. A workload
-with its own SSRF-safe fetch path is listed as a direct exception; hostNetwork
-apps and the honeypot stay direct.
-
-`EGRESS_PROXY_MODE` in `targets/srv0/k3s-base/values.yaml` selects `log-only` or
-`enforce`. Use `bash scripts/egress-report.sh 24h` to map proxy clients to pods
-and collapse destinations to domains.
+`base/egress-proxy` is an explicit HTTP(S) forward proxy with a strict allowlist
+listener (`:3128`), an arbitrary-destination listener (`:3129`, telemetry
+blocked), and `EGRESS_PROXY_MODE` (`log-only` / `enforce`). See
+[Network policies and egress](../deep-dives/network-policies-and-egress.md) for the complete
+policy model, Squid ACLs, exceptions, `NO_PROXY` quirks, and
+`scripts/egress-report.sh` usage.
 
 ## Pod security baseline
 
@@ -121,53 +112,28 @@ their chart values.
 
 ## Edge and routing
 
-### Listeners
-
-`srv0` runs a self-managed Traefik in the `edge` namespace:
+`srv0` runs a self-managed Traefik in the `edge` namespace (the K3s addon is
+disabled; `srv0-base` installs the pinned `traefik` HelmChart CR and
+`srv0-edge` owns the routing layer; run `scripts/apply-traefik-crds.sh` before
+a Traefik bump). Traefik has one namespaced `Role`/`RoleBinding`, no
+`ClusterRole`, and providers watch only `edge`. Listeners:
 
 | Listener | Port | Use |
 |---|---|---|
 | `web` | 80 | HTTP redirect / ACME |
 | `websecure` | 443 | LAN and VPN clients |
-| `websecure-proxy` | 8443 | public-exposure tunnel only |
+| `websecure-proxy` | 8443 | public-exposure tunnel traffic |
 
-The k3s Traefik addon is disabled. `srv0-base` installs the pinned `traefik`
-HelmChart CR into `edge`; `srv0-edge` owns the routing layer. The upstream
-chart's `crds/` installs the CRDs on first install, and
-`scripts/apply-traefik-crds.sh` re-renders the pinned chart and applies its CRDs
-server-side on upgrades. The repo keeps no CRD copy.
-
-Traefik has one namespaced `Role`/`RoleBinding`; no `ClusterRole` and no
-base/apps Secret access. The CRD and Ingress providers watch only `edge`, with
-`disableClusterScopeResources` and `allowExternalNameServices`.
-
-### Route map
-
-`targets/srv0/k3s-edge/values.yaml` contains the only hostname inventory:
-
-```yaml
-EDGE_ROUTES:
-  tv:
-    exposure: public
-    service: {name: jellyfin, namespace: apps, port: 8096}
-    middlewares: [crowdsec-bouncer, jellyfin-ratelimit]
-```
-
-The generator produces:
-
-- the `edge-tls` SANs from the map keys;
-- one `IngressRoute` per host in `edge`;
-- one `ExternalName` Service per upstream (`<namespace>-<name>`) in `edge`,
-  keeping the real workload Services in `base`/`apps`.
-
-`edge-tls` is one exact-SAN certificate attached through each IngressRoute to
-both secure listeners. There are no wildcards or per-app certificates. Private
-whole-app routes (`exposure: private`) attach only to `websecure` and carry
-`private-access` (`ipAllowList` for `LAN_CIDR` + the VPN subnet). Public routes
-attach both listeners. `api@internal` is special-cased for the Traefik
-dashboard. The D4TA route comes from
-`EDGE_ROUTES.data`; `d4ta.ingress.enabled` stays false, and `d4ta.ingress.host`
-remains only for the suite's `PUBLIC_URL`.
+`targets/srv0/k3s-edge/values.yaml` (`EDGE_ROUTES`) is the only srv0 hostname
+inventory. It generates the exact-SAN `edge-tls` certificate (cert-manager
+HTTP-01), one `IngressRoute` per host in `edge`, and `ExternalName` Services
+(`<namespace>-<name>`). Public routes attach both secure listeners; private
+routes (`exposure: private`) attach only to `websecure` and get `private-access`
+(`LAN_CIDR` + VPN subnet). `private: true` on a public host's path rule only
+prepends `private-access`. D4TA uses `EDGE_ROUTES.data`; keep
+`d4ta.ingress.enabled: false` (the chart host is only for `PUBLIC_URL`). See
+[Edge routing and authentication](../deep-dives/edge-and-auth.md) for the full routing,
+TLS/ACME, auth, and middleware walkthrough.
 
 ### Adding a public route
 
@@ -237,34 +203,23 @@ unless the chart sets one or the workload takes untrusted input (`crowdsec`
 | `local-apps` | Upstream `local-path-provisioner` chart, `~/infra_state/k3s_live_state/app-data` | SQLite and single-node workloads that need a real filesystem; RWO |
 | `hostpath` | Static PV/PVC with `nodeAffinity` on `infra.local/hostpath-main` | The Main tree and other host-owned data |
 
-The NFS server exports:
-
-- `/exports` — NFSv4 pseudo-root
-- `/exports/media` — read-only `Main/Media`, used as `/media/Music`, `/media/TV`,
-  `/media/YouTube`
-- `/exports/apps` — dynamic `nfs-apps` volumes, `root_squash`
-- `/exports/nextcloud`, `/exports/meili`, `/exports/freshrss`,
-  `/exports/remote-access` — dedicated `no_root_squash` exports for root
-  entrypoints over the same host directories
-
-The static `hostpath` claims cover the Main tree, media, and host-owned app data.
-Do not add other dynamic PVs or raw hostPath app data. Exact claims live in
-`targets/srv0/k3s-base/templates/host-volumes.yaml`.
+Do not add other dynamic PVs or raw hostPath app data. The full storage,
+ownership, snapshot, and restore walkthrough is
+[Storage and backups](../deep-dives/storage-and-backups.md).
 
 ### NFS exports and ownership
 
-Exports are narrowed to `LAN_CIDR` plus the pod CIDR (`10.42.0.0/16`); there is
-no wildcard client. `/exports/apps` uses `root_squash`. The four dedicated
-exports above are narrow `no_root_squash` exceptions for entrypoints that still
-chown/write as root. New `nfs-apps` PVs carry `mountPermissions: "0777"`; the
-provisioner-created claim root is owned by the squashed root so the node driver's
-chmod succeeds. Existing PVs predate that change and are unaffected. Do not add
-another `no_root_squash` export without reviewing the entrypoint and documenting
-it in [Security review](security.md#accepted-risks).
-
-PVCs labelled `auto-backup: "true"` are copied by the backup task. Use
-`backup.infra/exclude` for rebuildable caches. Media, recordings, and other
-replaceable bulk data are deliberately not labelled.
+The NFS server exports `/exports` (pseudo-root), `/exports/media` (read-only
+media), `/exports/apps` (dynamic `nfs-apps`, `root_squash`), and four dedicated
+`no_root_squash` exports (`nextcloud`, `meili`, `freshrss`, `remote-access`) for
+root entrypoints over the same host directories. Exports are narrowed to
+`LAN_CIDR` plus `10.42.0.0/16`; no wildcard client. New `nfs-apps` PVs carry
+`mountPermissions: "0777"`; do not add another `no_root_squash` export without
+reviewing the entrypoint and documenting it in
+[Security review](security.md#accepted-risks). PVCs labelled
+`auto-backup: "true"` are copied by the backup task; use
+`backup.infra/exclude` for rebuildable caches and leave replaceable bulk data
+unlabelled.
 
 ## Helm
 
@@ -284,22 +239,11 @@ config env.
 
 ## Observability stack
 
-- **k8s-monitoring** (`platform`) renders the Alloy ConfigMaps plus
-  kube-state-metrics and node-exporter. The Alloy operator is disabled; the base
-  chart depends on the upstream `alloy` chart twice (`alloy-metrics` and
-  `alloy-logs` aliases) with a shared `srv0-alloy` ServiceAccount and a
-  discovery-only ClusterRole. Alloy scrapes cluster/host metrics and tails pod
-  logs from each node's `/var/log`; the config-reloader sidecar reloads after a
-  config change.
-- **Prometheus** is a single Deployment with a 200Gi `nfs-apps` PVC and 180-day
-  retention; Alloy remote-writes to it.
-- **Loki** runs in SingleBinary mode on `nfs-apps` with 180-day retention; Alloy
-  ships pod logs to it.
-- **Grafana** runs on a 5Gi `local-apps` PVC, uses Authelia OIDC, and provisions
-  the dotdc Kubernetes dashboards, the Loki Kubernetes logs dashboard, the Falco
-  drill-down dashboard, and Grafana-managed alert rules.
-- **infra-health-exporter** exports app health signals used by dashboards and
-  alerts.
-
-Alerting and dashboard operations live in
-[Operations: observability](operations.md#observability-and-alerting).
+`k8s-monitoring` (`platform`) renders Alloy ConfigMaps plus kube-state-metrics
+and node-exporter; base depends on the upstream `alloy` chart twice
+(`alloy-metrics`/`alloy-logs`, shared `srv0-alloy` ServiceAccount,
+discovery-only ClusterRole). Prometheus and Loki store 180 days on `nfs-apps`;
+Grafana (Authelia OIDC, `local-apps` PVC) evaluates Grafana-managed alerts;
+`infra-health-exporter` exports app health signals. See
+[Observability and alerting](../deep-dives/observability-and-alerting.md) for the full
+pipeline, alert rules, ntfy, logtfy, and Falco.

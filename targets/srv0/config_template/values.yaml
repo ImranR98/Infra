@@ -4,7 +4,7 @@
 #   - config/srv0/values.yaml — plain YAML consumed ONLY by the k3s charts
 #     (helm upgrade -f, both k3s-base and k3s-apps). Copy this template folder
 #     (targets/srv0/config_template/) to config/srv0/, replace placeholders,
-#     done — no encryption, config/ is gitignored (see docs/configuration.md).
+#     done — no encryption, config/ is gitignored (see docs/deep-dives/deploy-and-config-flow.md).
 #   - The compose sidecar (public-exposure client) has its own inputs in the
 #     same folder: compose.env (dotenv: PUBLIC_EXPOSURE_HOST/PORT) plus the
 #     WireGuard key/conf files that scripts/public-exposure-keygen.sh generates
@@ -65,7 +65,7 @@ LAN_CIDR: "<lan-cidr>"
 # The srv0 hardware is fixed in the charts: Frigate and Immich ML use ROCm on
 # the AMD iGPU, Jellyfin/Immich server use VAAPI, and Home Assistant always has
 # the ConBee II and Bluetooth mounts. There are no per-deployment GPU/HA values.
-# See docs/platform.md#hardware.
+# See docs/reference/platform.md#hardware.
 
 # ====== Authelia ======
 # Use `docker run -it authelia/authelia:latest authelia crypto hash generate argon2` to generate the password hash

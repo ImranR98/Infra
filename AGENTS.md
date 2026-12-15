@@ -5,24 +5,27 @@ target needs lives in `targets/<t>/`; shared logic sits in `scripts/`; secrets l
 the gitignored `config/`. There is no build step. `docs/` is the handbook; this file is
 the rulebook.
 
-Docs: `docs/architecture.md` (targets, paths, tunnels), `docs/platform.md` (K3s,
-storage, networking, hardware, resources), `docs/operations.md` (deploy, updates,
-backups, alerts, scripts), `docs/configuration.md` (config/secrets),
-`docs/apps.md` (app patterns and special cases), `docs/security.md` (accepted
-risks and reviewed controls). Do not re-open accepted risks without their stated
-re-review trigger.
+Docs: start at `docs/README.md` (targets, paths, tunnels, docs map). Plain-English
+walkthroughs live in `docs/deep-dives/` (public-exposure tunnel, remote-access VPN,
+edge/auth, network policies/egress, storage/backups, deploy/config flow,
+observability/alerting). Reference pages live in `docs/reference/`: `platform.md`
+(K3s, storage, networking, hardware, resources), `operations.md` (deploy, updates,
+backups, alerts, scripts), `apps.md` (app patterns and special cases), `security.md`
+(accepted risks and reviewed controls). Do not re-open accepted risks without their
+stated re-review trigger.
 
 ## Hard rules
 
 - **Provision nodes only via `scripts/k3s-server.sh`/`k3s-join.sh`** — no raw
-  installers or ad-hoc joins. See `docs/platform.md#k3s-on-srv0`.
+  installers or ad-hoc joins. See `docs/reference/platform.md#k3s-on-srv0`.
 - **Get kubeconfig access through `scripts/kubeconfig-unlock.sh`** — the admin
   kubeconfig stays root-only (0600). Never restore group/world access or a permanent
   `KUBECONFIG`.
 - **Leave `~/infra_state/` alone** — it holds `compose_live_state/` and
   `k3s_live_state/`.
 - **Keep secrets out of git** — `config/`, `compose.private.yaml`, and
-  `targets/*/compose/.env` are ignored. See `docs/configuration.md`.
+  `targets/*/compose/.env` are ignored. See
+  `docs/deep-dives/deploy-and-config-flow.md#2-configuration-and-secrets-model`.
 - **Don't read `config/` without explicit, section-scoped consent** — if a task
   can be done without reading anything under `config/`, do that instead of reading
   it. If reading a config file is unavoidable, structure the command to read only
@@ -46,24 +49,24 @@ re-review trigger.
   dedicated `nextcloud`, `meili`, `freshrss`, and `remote-access` exports for
   entrypoints that still run as root. New `nfs-apps` PVs use
   `mountPermissions: "0777"`. Don't add another exception without review. See
-  `docs/platform.md#nfs-exports-and-ownership`.
+  `docs/reference/platform.md#nfs-exports-and-ownership`.
 - **Hardware**: use `infra.local/amd-igpu`, `infra.local/vaapi`, or
   `infra.local/conbee`; workloads are fixed to the current AMD/VAAPI/ConBee board.
   No generic Intel/dGPU resources. Home Assistant uses the `platform` `ha-dbus-proxy`
   DaemonSet (only `org.bluez`); don't mount the host `/run/dbus/system_bus_socket`
-  in HA. See `docs/platform.md#hardware`.
+  in HA. See `docs/reference/platform.md#hardware`.
 - **Renovate**: app repos extend `renovate-preset.json`; non-major app PRs auto-merge
   after `test`, majors wait on the Dependency Dashboard. Infra PRs are never
-  auto-merged. Never hand-pin an app digest. See `docs/operations.md#updates`.
+  auto-merged. Never hand-pin an app digest. See `docs/reference/operations.md#updates`.
 - **Helm**: official upstream project charts and maintained `bjw-s/app-template` are
   allowed; unmaintained charts are not. `validate.sh` renders app-template CRs through
   the same pod-security gate. Pin app-version-sensitive chart images so Renovate
-  tracks the app. See `docs/platform.md#helm`.
+  tracks the app. See `docs/reference/platform.md#helm`.
 - **D4TA is one suite, one host** — `data.<SERVICES_DOMAIN>` carries the dashboard and
   modules. Don't reintroduce per-app hosts/deployment names. Chart `0.1.5+` owns
   proxy env/labels; FL0W and its browser are broad, the other modules are strict.
   The edge route comes from `EDGE_ROUTES.data`; keep `d4ta.ingress.enabled` false and
-  `d4ta.ingress.host` only for `PUBLIC_URL`. See `docs/apps.md#d4ta-multi-module-suite`.
+  `d4ta.ingress.host` only for `PUBLIC_URL`. See `docs/reference/apps.md#d4ta-multi-module-suite`.
 - **Edge routing** — one `EDGE_ROUTES` map in
   `targets/srv0/k3s-edge/values.yaml` is the only srv0 hostname inventory. It
   generates `edge-tls` SANs, all `IngressRoute`s, and the `edge` ExternalName aliases,
@@ -72,7 +75,7 @@ re-review trigger.
   only: no ClusterRole and no base/apps Secret access. Do not reintroduce
   Gateway/HTTPRoute or per-app route files. Private whole-app routes are
   websecure-only and must carry `private-access`. No per-app certs or wildcards. See
-  `docs/security.md` and `docs/platform.md#edge-and-routing`.
+  `docs/reference/security.md` and `docs/reference/platform.md#edge-and-routing`.
 - **Traefik lifecycle** — the `traefik` chart is a pinned HelmChart CR in
   `srv0-base`, installed into `edge`; the repo keeps no CRD copy. The upstream
   chart's `crds/` installs them on first install, and
@@ -89,31 +92,31 @@ re-review trigger.
   egress. Destination ingress policies are the app-to-app boundary. The proxy has a
   strict `:3128` allowlist and a broad `:3129` listener; add strict-app domains to
   `egress-proxy.yaml` instead of bypassing it. HostNetwork apps (currently Syncthing
-  for LAN local discovery — see `docs/security.md#accepted-risks` AR-18),
+  for LAN local discovery — see `docs/reference/security.md#accepted-risks` AR-18),
   OpenCanary, and Linkwarden's monolith fallback stay direct.
-- **Base egress** — `base` allows DNS, same-namespace, internet, apiserver, kubelet
-  metrics, Alloy app metrics and the Jellyfin health probe; do not add base→LAN or
-  general base→app egress.
+- **Base egress** — `base` allows DNS, same-namespace, internet, and apiserver only;
+  do not add base→LAN or general base→app egress. Kubelet metrics/Alloy app scrapes
+  and health probes belong to the `platform` egress policy.
 - **Authelia access control is dual-source** — structural bypasses/catch-all stay in
   the charts; group/user rules live in `config/`. Don't add personal group names to
-  the chart. See `docs/security.md#authentication-and-access-control`.
+  the chart. See `docs/reference/security.md#authentication-and-access-control`.
 - **Nextcloud OIDC** — `NEXTCLOUD_ADMIN_USER` must match an Authelia username; the
   chart enforces it. The `nextcloud-oidc-seed` hook pins `user_oidc`, seeds the
   provider, and syncs Authelia groups (`admins` → Nextcloud `admin`); don't configure
-  the provider in the UI. See `docs/apps.md#nextcloud-oidc`.
+  the provider in the UI. See `docs/reference/apps.md#nextcloud-oidc`.
 - **Public-exposure MTU is static** — both ends pin 1280. srv0's upstream path
   may add its own encapsulation overhead, and the public-exposure outer header
   adds roughly 60 bytes, so the inner MTU must stay well below the path MTU.
   Don't raise it without re-measuring. Keep VPN connection notifications. See
-  `docs/architecture.md#tunnels-and-remote-access` and
-  `docs/public-exposure-tunnel.md`.
+  `docs/README.md#tunnels-and-remote-access` and
+  `docs/deep-dives/public-exposure-tunnel.md`.
 
 ## Resource sizing
 
 Every container picks a tier from `infra.resources` (shared by both charts through
 the `k3s-common` library chart). Raw `memory:`/`cpu:` keys are rejected. The tier
 table, derivation, deviations (`memLimit`, `cpu`, `custom`), and CPU-limit rules are
-in `docs/platform.md#resource-sizing`.
+in `docs/reference/platform.md#resource-sizing`.
 
-Commands: `docs/operations.md#first-boot`, `docs/operations.md#deploy`, and
-`docs/operations.md#scripts`.
+Commands: `docs/reference/operations.md#first-boot`, `docs/reference/operations.md#deploy`, and
+`docs/reference/operations.md#scripts`.

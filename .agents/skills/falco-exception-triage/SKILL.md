@@ -6,7 +6,7 @@ description: Triage Falco false alarms from Loki and add scoped exceptions to th
 # Falco Exception Triage
 
 Falco runs in `platform` on srv0 (currently the only K3s node); its custom rules are file-backed at
-`targets/srv0/k3s-base/files/falco/custom-rules.yaml`. `docs/operations.md`
+`targets/srv0/k3s-base/files/falco/custom-rules.yaml`. `docs/reference/operations.md`
 and `AGENTS.md` cover the layout and deploy rules.
 
 ## Hard rules
@@ -71,7 +71,7 @@ ask which pod/namespace is the new one before applying.
    - `python3 .../apply-exceptions.py --input /tmp/opencode/falco-proposals.yaml`
    - `bash scripts/validate.sh srv0`
    - Deploy only with the user's go-ahead, using the srv0 K3s block in
-     [Operations: deploy](../../../docs/operations.md#deploy).
+     [Operations: deploy](../../../docs/reference/operations.md#deploy).
 6. **Verify**
    - `kubectl -n base rollout status ds/falco`
    - Confirm `custom-rules.yaml | schema validation: ok` in the Falco log.

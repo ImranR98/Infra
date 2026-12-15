@@ -40,7 +40,7 @@ spec:
       # a pod-networked Syncthing cannot dial LAN peers either. With only
       # hostPorts, every LAN peer connection fell back to a public relay (pc
       # synced over relay-server/WAN). Accepted risk and rationale: see
-      # docs/security.md AR-18. NetworkPolicies do not apply here, so the
+      # docs/reference/security.md AR-18. NetworkPolicies do not apply here, so the
       # pod keeps the rest of the baseline (non-root, caps dropped, no SA token,
       # RuntimeDefault) and stays in the apps-privileged exception namespace.
       hostNetwork: true

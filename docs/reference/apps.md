@@ -1,8 +1,14 @@
 # Apps
 
+Back to [docs index](../README.md).
+
 Apps are the changing layer above the infrastructure. This page covers
 deployment patterns and special platform contracts; the charts and Compose files
-in `targets/` are authoritative for the current set.
+in `targets/` are authoritative for the current set. For background, see the
+deep dives on [edge/auth](../deep-dives/edge-and-auth.md),
+[network policies and egress](../deep-dives/network-policies-and-egress.md),
+[storage and backups](../deep-dives/storage-and-backups.md), and
+[deploy/config flow](../deep-dives/deploy-and-config-flow.md).
 
 ## Where apps run
 
@@ -30,28 +36,30 @@ set into infrastructure decisions unless the app has a special platform contract
 2. Pick resources from the `infra.resources` tiers and request a device through
    `infra.local/*` if the workload needs one.
 3. Add ingress and edge exposure per
-   [Platform: adding a public route](platform.md#adding-a-public-route).
-4. Add NetworkPolicies for pod-to-pod access.
+   [Platform: adding a public route](platform.md#adding-a-public-route) and
+   [Edge routing and authentication](../deep-dives/edge-and-auth.md).
+4. Add NetworkPolicies for pod-to-pod access (see
+   [Network policies and egress](../deep-dives/network-policies-and-egress.md)).
 5. Keep the pod security baseline: no service-account token unless the app calls
    the API, `allowPrivilegeEscalation: false`, drop `ALL` capabilities with
    explicit adds, and `RuntimeDefault` seccomp. `validate.sh` checks native
    workloads.
-6. Decide egress: direct internet, strict proxy, or broad proxy. Native strict
-   apps use `envFrom: egress-proxy-env`; broad apps use
-   `egress-proxy-broad-env`. Chart workloads get the same values through their
-   env fields. Label the pod `egress-proxy: "true"` only when it is ready to lose
-   direct egress. `bash scripts/egress-report.sh 24h` shows what it uses.
+6. Decide egress: direct internet, strict proxy, or broad proxy (see
+   [Network policies and egress](../deep-dives/network-policies-and-egress.md)). Label the pod
+   `egress-proxy: "true"` only when it is ready to lose direct egress.
+   `bash scripts/egress-report.sh 24h` shows what it uses.
 7. Label persistent app state `auto-backup: "true"` and exclude rebuildable
-   caches.
-8. Pin images by immutable tag/digest; let Renovate manage upgrades.
+   caches (see [Storage and backups](../deep-dives/storage-and-backups.md)).
+8. Pin images by immutable tag/digest; let Renovate manage upgrades (see
+   [Deploy and config flow](../deep-dives/deploy-and-config-flow.md)).
 9. Run `bash scripts/validate.sh <target>` and deploy through
    [Operations: deploy](operations.md#deploy).
 
 ## Backup labels
 
-The label/exclusion mechanics live in [Platform: storage](platform.md#storage).
-Labelled PVCs are copied by the backup task; rebuildable caches and replaceable
-bulk data stay out.
+The label/exclusion mechanics live in
+[Storage and backups](../deep-dives/storage-and-backups.md). Labelled PVCs are copied by the
+backup task; rebuildable caches and replaceable bulk data stay out.
 
 ## Special cases
 

@@ -15,4 +15,4 @@ The file is not committed. It is published as a GitHub Release asset
 `ensure-model` initContainer in `targets/srv0/k3s-apps/templates/frigate.yaml`,
 which verifies the SHA-256 before Frigate starts. A local copy under
 `targets/srv0/assets/*.onnx` is gitignored. See
-[`docs/apps.md#frigate-model`](../../../docs/apps.md#frigate-model).
+[`docs/reference/apps.md#frigate-model`](../../../docs/reference/apps.md#frigate-model).

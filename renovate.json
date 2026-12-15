@@ -195,9 +195,9 @@
     },
     {
       "customType": "regex",
-      "description": "system-upgrade-controller official release version in docs/operations.md",
+      "description": "system-upgrade-controller official release version in docs/reference/operations.md",
       "managerFilePatterns": [
-        "/docs\\/operations\\.md$/"
+        "/docs\\/reference\\/operations\\.md$/"
       ],
       "matchStrings": [
         "SUC_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)"

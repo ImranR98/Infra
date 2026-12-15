@@ -1,7 +1,7 @@
 ---
 # Generic device plugin (squat/generic-device-plugin): registers host devices
 # with kubelet so pods can request them as extended resources. The host
-# hardware is fixed (see docs/platform.md#hardware), so the config is static:
+# hardware is fixed (see docs/reference/platform.md#hardware), so the config is static:
 # a hardware change is a one-line value change, not a runtime discovery script.
 #
 #   infra.local/vaapi     -> the VAAPI render node

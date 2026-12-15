@@ -1,5 +1,7 @@
 # Public-exposure tunnel
 
+Back to [docs index](../README.md).
+
 This page explains the WireGuard tunnel that carries `home.<domain>` requests
 from **vps0** to **srv0** (the host peer `10.99.0.2`). The same hub also has
 peers for qBittorrent and the initramfs preboot client; those are summarized at
@@ -643,7 +645,7 @@ and `traefik` topic names on srv0's `NTFY_FALLBACK_PREFIX`).
 | srv0 Traefik `websecure-proxy` + PROXY trust | `targets/srv0/k3s-base/templates/traefik.yaml` |
 | srv0 K8s NetworkPolicy allowing hub → Traefik | `targets/srv0/k3s-base/templates/namespaces.yaml` |
 | qBittorrent pod peer config | `targets/srv0/k3s-apps/templates/qbittorrent.yaml` |
-| Design docs | `docs/architecture.md#tunnels-and-remote-access`, `docs/platform.md#edge-and-routing`, `docs/security.md` |
+| Design docs | `docs/README.md#tunnels-and-remote-access`, `docs/reference/platform.md#edge-and-routing`, `docs/reference/security.md` |
 
 ### Inspecting live rules (read-only)
 

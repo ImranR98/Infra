@@ -31,7 +31,7 @@ esac
 command -v wg >/dev/null 2>&1 ||
     { echo "Error: wg not found — install wireguard-tools (dnf install wireguard-tools)" >&2; exit 1; }
 command -v yq >/dev/null 2>&1 ||
-    { echo "Error: yq not found (see docs/operations.md#first-boot)" >&2; exit 1; }
+    { echo "Error: yq not found (see docs/reference/operations.md#first-boot)" >&2; exit 1; }
 
 srv0_env="$INFRA_ROOT/config/srv0/compose.env"
 srv0_vals="$INFRA_ROOT/config/srv0/values.yaml"

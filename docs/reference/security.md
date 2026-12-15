@@ -1,77 +1,64 @@
 # Security
 
+Back to [docs index](../README.md).
+
 Two Traefik instances and two security stacks protect the traffic that terminates
 on each host. `vps0` owns the public entry point; `srv0` protects its own origin
 and the `home.*` tree. Each host stays independently defensible.
 
 ## vps0 — public entry point
 
-`targets/vps0/compose/compose.yaml` runs Traefik with:
-
-- entrypoints `web` (:80), `websecure` (:443), `rtmp` (:1935)
-- ACME via TLS-ALPN-01; no HTTP challenge interception, so `srv0`'s cert-manager
-  HTTP-01 challenges can pass through the tunnel
-- Docker provider on a socket proxy (`dockerproxy`)
-- no Cloudflare `X-Forwarded-For` trust; all vps0 hostnames are DNS-only
-- a catch-all HTTP → HTTPS redirect
-
-Middlewares (file provider):
-
-- `authelia` — forward-auth to `auth.<CLOUD_SERVICES_DOMAIN>`
-- `crowdsec-bouncer` — stream mode against the local CrowdSec LAPI + AppSec
-- `geoblock` — country allowlist via `get.geojs.io`
-- `public-exposure` TCP router — `HostSNI(home.*)` to `10.99.0.2:8443` with
-  PROXY protocol
-
-`traefik-logrotate` caps the access log that CrowdSec reads. Public app hostnames
-are defined by the Compose labels under `CLOUD_SERVICES_DOMAIN` /
-`BASE_SERVICES_DOMAIN`.
+`targets/vps0/compose/compose.yaml` runs Traefik on `web` (:80) and `websecure`
+(:443), with ACME via TLS-ALPN-01 (no HTTP challenge interception, so `srv0`'s
+cert-manager HTTP-01 challenges can pass through the tunnel), a Docker provider
+behind `dockerproxy-traefik`, no Traefik-level Cloudflare `X-Forwarded-For`
+trust (hosts are DNS-only; the CrowdSec plugin has its own trusted-IP list), and
+a catch-all HTTP → HTTPS redirect. File middlewares are `authelia`,
+`crowdsec-bouncer` (stream mode + AppSec), `geoblock`, and the `home.*` TCP
+passthrough to `10.99.0.2:8443` with PROXY protocol. `traefik-logrotate` caps the
+access log CrowdSec reads. Full walkthrough:
+[Edge routing and authentication](../deep-dives/edge-and-auth.md).
 
 ## srv0 — private origin and public tunnel target
 
-`srv0` runs the self-managed Traefik in `edge`; listeners, `EDGE_ROUTES`, and the
-Traefik RBAC/lifecycle model are in [Platform: edge and routing](platform.md#edge-and-routing).
-The HTTP-01 solver Ingress is in `edge`, so cert-manager still works on the
-namespaced Ingress provider.
+`srv0` runs the self-managed Traefik in `edge`; listeners, `EDGE_ROUTES`, TLS,
+and the RBAC/lifecycle model are in
+[Edge routing and authentication](../deep-dives/edge-and-auth.md) and
+[Platform: edge and routing](platform.md#edge-and-routing). The HTTP-01 solver
+Ingress is in `edge`, so cert-manager still works on the namespaced Ingress
+provider.
 
 ## Authentication and access control
 
 - **Authelia** guards routes that need SSO. On `srv0`, the deployment, Postgres,
   Redis, OIDC clients, and final admin catch-all are in the chart; deployment
   group/user rules come from `AUTHELIA_ACCESS_CONTROL_RULES` in
-  `config/srv0/values.yaml`.
-- On `vps0`, structural bypasses live in the chart and deployment-specific rules
-  live in `config/vps0/authelia/access_control.yml`, rendered by
-  `scripts/render-vps0-authelia.sh`.
+  `config/srv0/values.yaml`. On `vps0`, structural bypasses live in the chart and
+  deployment-specific rules live in `config/vps0/authelia/access_control.yml`,
+  rendered by `scripts/render-vps0-authelia.sh`. Do not add personal group names
+  to charts.
 - Some routes deliberately have no Authelia forward-auth filter; they rely on
   their own auth. `EDGE_ROUTES.exposure` and route rules decide which ones stay
-  LAN/VPN-only.
-- Do not put Authelia forward-auth in front of an app that already authenticates
-  with HTTP Basic Auth over the same `Authorization` header. Authelia treats that
-  header as its own credential and can reject requests or redirect XHR calls to
-  the portal; the app loads but its API writes fail. Use an app-specific
-  forward-auth sidecar or app-native auth instead.
-- Apps that use OIDC can use Authelia as the provider instead of forward-auth.
-  The app-specific username mapping lives with the app's notes.
-- **CrowdSec** runs on `vps0` and `srv0`; the srv0 chart includes the LAPI, agent,
+  LAN/VPN-only. Do not put Authelia forward-auth in front of an app that already
+  authenticates with HTTP Basic Auth over the same `Authorization` header; use
+  app-native auth or an app-specific sidecar instead. Apps that use OIDC use
+  Authelia as the provider; the app-specific username mapping lives with the
+  app's notes. See [Edge routing and authentication](../deep-dives/edge-and-auth.md#7-authentication-in-depth).
+- **CrowdSec** runs on `vps0` and `srv0`; the srv0 chart includes LAPI, agent,
   AppSec, and a cert-roll CronJob whose Role can read only the five cert Secrets
   and patch the four CrowdSec workloads. Its CA (`crowdsec-pki.yaml`) is a
-  long-lived trust anchor so only the 90-day leaves rotate. Do not add personal
-  group names to charts.
+  long-lived trust anchor so only the 90-day leaves rotate.
 - **AppSec and upload endpoints** — AppSec parses JSON bodies into WAF arguments
-  and, since CrowdSec v1.8.3 (Coraza 3.8), drops bodies over `SecArgumentsLimit`
-  (default 1000) as `too_many_args`. The bouncer sends up to 10 MiB of each body.
-  `crowdsec-bouncer-no-appsec` keeps the LAPI/IP decisions without AppSec and is
-  used only for `EDGE_ROUTES.data`'s `/flow/tasks/api/upload` rule, where D4TA
-  FL0W accepts raw multi-MB exports. Add a similarly path-scoped rule if another
-  body-heavy upload endpoint trips the limit; do not use a host-wide exclusion.
-- **Rate limits** — Traefik per-IP limits protect the Authelia `/api` paths
-  (20/s, burst 60), `ntfy` (20/s, burst 50), and the admin dashboards (20/s,
-  burst 50). Authelia `/static` assets are exempt because the SPA loads many
-  hashed chunks on first paint. They are defined in `rate-limits.yaml` and
-  complement CrowdSec and Authelia regulation.
+  and drops bodies over `SecArgumentsLimit` (default 1000) as `too_many_args`.
+  `crowdsec-bouncer-no-appsec` keeps LAPI/IP decisions without AppSec and is used
+  only for `EDGE_ROUTES.data`'s `/flow/tasks/api/upload` rule, where D4TA FL0W
+  accepts raw multi-MB exports. Add a similar path-scoped rule for another
+  body-heavy upload; never a host-wide exclusion.
+- **Rate limits** — per-IP limits in `rate-limits.yaml` protect Authelia `/api`
+  (20/s, burst 60; `/static` exempt), `ntfy` (20/s, burst 50), and admin
+  dashboards (20/s, burst 50), complementing CrowdSec and Authelia regulation.
 - **Falco** and **OpenCanary** are separate detection systems, documented in
-  [Operations: detection](operations.md#detection).
+  [Observability and alerting](../deep-dives/observability-and-alerting.md#7-detection).
 
 ## Accepted risks
 
@@ -81,7 +68,7 @@ a new finding unless its re-review trigger has changed or new evidence appears.
 
 | ID | Accepted risk | Why / current state | Trigger to re-open |
 |---|---|---|---|
-| AR-1 | Syncthing syncs `Main/Infra` including `config/` and `state_backups/` to trusted remote devices | Owner decision; remote devices are trusted and the folder is `sendreceive`. `.stignore` only excludes restic locks/cookies. | A new or untrusted Syncthing device is added, a device is lost/compromised, or backups move off encrypted storage. |
+| AR-1 | Syncthing syncs `Main/Infra` including `config/` and `state_backups/` to trusted remote devices | Owner decision; remote devices are trusted and the folder is `sendreceive`. `.stignore` only excludes restic locks, cookies, and sync-conflict files. | A new or untrusted Syncthing device is added, a device is lost/compromised, or backups move off encrypted storage. |
 | AR-2 | Public `ImranR98/Infra` git history contains old service credentials | Owner decision. Current Nextcloud/Authelia admin hashes do not match historical values. The leaked base string still appears in a Jellyfin OpenSubtitles plugin credential in `state_backups` (third-party, low value); it is not used for cluster/edge access. | Repo visibility changes, a historical password is used for cluster/edge access, or the third-party account is reused elsewhere. |
 | AR-3 | The home WAN IP is not in either CrowdSec allowlist | Owner decision. A `/.env`-style probe from home can self-ban the public edge (28-day default). | Repeated self-bans, or the WAN IP becomes static enough to allowlist safely. |
 | AR-4 | vps0 Authelia `users_database.yml` has password-like comments; `db.sqlite3` is mode `0644` | Owner decision. Files live under `/root`; comments do not match current hashes; the DB is covered by the host/root boundary. | vps0 state moves outside `/root` or the DB is exposed to another UID/container. |

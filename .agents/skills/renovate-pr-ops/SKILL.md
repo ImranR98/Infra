@@ -216,7 +216,7 @@ ask, then deploy in risk order using
 [references/deploy-and-verify.md](references/deploy-and-verify.md):
 
 1. srv0: `bash scripts/validate.sh srv0`, then the raw deploy commands in
-   [docs/operations.md](../../../docs/operations.md#deploy): the SUC
+   [docs/reference/operations.md](../../../docs/reference/operations.md#deploy): the SUC
    `kubectl apply` block when the pin changes, `helm upgrade --install
    srv0-base`, `srv0-apps`, and `srv0-edge`, followed by the helm-controller,
    rollout, pod, restart, and `/readyz` checks.
@@ -257,7 +257,7 @@ nfs-server digest PR. Merge that PR, then deploy.
 
 ### SUC, K3s and other updates
 
-- **SUC controller bump:** update `SUC_VERSION` in `docs/operations.md`
+- **SUC controller bump:** update `SUC_VERSION` in `docs/reference/operations.md`
   (Renovate may open it), run the raw SUC `kubectl apply` block in the deploy
   section, wait for the controller rollout, and verify both Plans are
   `Complete=True`.
@@ -267,7 +267,7 @@ nfs-server digest PR. Merge that PR, then deploy.
   the node restart.
 - **Other chart/app updates:** deploy the owning release in the raw order.
   After any HelmChart change, run the installer cleanup loop in
-  `docs/operations.md` to drop the standing installer SA/CRB.
+  `docs/reference/operations.md` to drop the standing installer SA/CRB.
 
 ## Phase 7 — Verify and report
 

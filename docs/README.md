@@ -1,8 +1,28 @@
-# Architecture
+# Architecture and docs map
+
+This is the starting page for the documentation. It gives the system overview,
+request paths, and a map of the deep dives and reference pages.
 
 The documented targets run two orchestrators and one public edge. `srv0` runs the
 Kubernetes workloads; `vps0` is the public entry point; `bigpc`, `pc`, `deck`, and
 `rpi` are Compose satellites.
+
+## Docs map
+
+The detailed plain-English walkthroughs live in the deep dives:
+
+- [Public-exposure tunnel](deep-dives/public-exposure-tunnel.md) — vps0 ↔ srv0 WireGuard path, NAT rules, reliability.
+- [Remote-access VPN](deep-dives/remote-access-vpn.md) — AmneziaWG server, client profiles, DNS, host-netns rules.
+- [Edge routing and authentication](deep-dives/edge-and-auth.md) — both Traefik edges, `EDGE_ROUTES`, TLS/ACME, Authelia, CrowdSec, geoblock.
+- [Network policies and egress](deep-dives/network-policies-and-egress.md) — CNI/host firewalls, NetworkPolicies, Squid egress proxy.
+- [Storage and backups](deep-dives/storage-and-backups.md) — NFS/PVs/PVCs, ownership, snapshots, restore.
+- [Deploy and config flow](deep-dives/deploy-and-config-flow.md) — config/secrets layout, validation, Helm/Compose deploy, Renovate.
+- [Observability and alerting](deep-dives/observability-and-alerting.md) — metrics, logs, Grafana alerts, ntfy, logtfy, Falco.
+
+Reference pages: [Platform](reference/platform.md) for platform contracts and tables,
+[Operations](reference/operations.md) for runbook commands, [Apps](reference/apps.md) for app
+special cases, and [Security](reference/security.md) for accepted risks and reviewed
+controls.
 
 ## Targets
 
@@ -18,8 +38,8 @@ Kubernetes workloads; `vps0` is the public entry point; `bigpc`, `pc`, `deck`, a
 ![Architecture overview](../architecture.svg)
 
 Other Kubernetes nodes may exist but are not shown; see
-[Platform: multi-node](platform.md#multi-node). Apps are examples, not an
-inventory; see [Apps](apps.md).
+[Platform: multi-node](reference/platform.md#multi-node). Apps are examples, not an
+inventory; see [Apps](reference/apps.md).
 
 ## Request paths
 
@@ -75,33 +95,13 @@ vps0 hub pubexp-server0 (10.99.0.1)
   └── initramfs preboot client (10.99.0.4)
 ```
 
-For an end-to-end walkthrough of the configs, routing, NAT rules, and request
-path, see [Public-exposure tunnel](public-exposure-tunnel.md).
-
-- `vps0`: `public-exposure-server-wg` is host-network Compose. It creates
-  `pubexp-server0`, applies the kernel DNAT mappings, and clamps TCP MSS. All host
-  rules are lifecycle-bound to the container.
-- `srv0`: `public-exposure-client-wg` is a host-network Compose sidecar that owns
-  the host tunnel interface and firewall rules, independent of the K3s cluster
-  lifecycle. Remote LUKS unlock uses the separate initramfs client
-  (`10.99.0.4`), not this sidecar.
-- `targets/vps0/compose/files/public-exposure/forwards.conf` is the port map:
-  preboot SSH `8887 → 10.99.0.4:22`, the torrent client `56881/tcp+udp → 10.99.0.3`, and
-  the remote-access VPN `51820/udp → 10.99.0.2:51830`.
-- The tunnel MTU is **static at 1280** on both ends. The public-exposure outer
-  header adds roughly 60 bytes over IPv4, and srv0's upstream path may add its
-  own encapsulation overhead, so the inner MTU must stay well below the path
-  MTU. 1280 leaves margin and also carries the remote-access VPN
-  (`ra-amneziawg0` is MTU 1180). Do not raise it without re-measuring. Both
-  entrypoints clamp TCP MSS.
-- `tunnel-watch.sh` runs inside the srv0 client container. It pings the hub over the
-  tunnel every minute and, when loss is above 5% for two consecutive checks while the
-  hub's outer IP is still reachable, rebinds the WireGuard UDP socket to a fresh source
-  port. After three unsuccessful rebinds it backs off for 30 minutes. A dead WAN or hub
-  is detected via the outer IP and does not trigger a rebind.
-- `scripts/public-exposure-keygen.sh` generates the hub/client/torrent/preboot
-  keys and both confs. `--force` rotates every client. `scripts/preboot.sh
-  public-exposure` installs the initramfs client for remote LUKS unlock.
+`vps0` is the WireGuard hub: a host-network Compose container that owns
+`pubexp-server0` and its port-DNAT/MSS rules. `srv0` connects out as
+`pubexp-client0` and receives `home.*` TLS passthrough on `:8443`; the same hub
+also relays qBittorrent peer traffic and the remote-access VPN, while remote LUKS
+unlock uses the separate initramfs client (`10.99.0.4`), not the srv0 sidecar.
+For the end-to-end walkthrough (configs, rules, request path, watchdog), see
+[Public-exposure tunnel](deep-dives/public-exposure-tunnel.md).
 
 ### Remote-access VPN
 
@@ -112,19 +112,10 @@ client → vps0 :51820/udp
        → AmneziaWG ra-amneziawg0 (10.100.0.0/24)
 ```
 
-- `targets/srv0/k3s-base/templates/vpn.yaml` runs the AmneziaWG server as a
-  host-network pod. The keygen init container creates the server/client profiles on
-  `remote-access-amneziawg-pvc`; client names come from
-  `REMOTE_ACCESS_AMNEZIAWG_CLIENTS`.
-- Full-tunnel client traffic is masqueraded; cluster-destined traffic keeps the real
-  client source so NetworkPolicies and the edge see it.
-- `remote-access-dns` binds `10.100.0.1:53` only. It answers
-  `*.<SERVICES_DOMAIN>` with the VPN address and forwards everything else to the
-  host resolver.
-- `conn-notify` watches the userspace UAPI socket and posts to ntfy when a peer comes
-  online. Keep it.
-- Fetch a client profile on an unlocked host with
-  `bash scripts/remote-access-client.sh <client>`. Clients must support AmneziaWG.
+A host-network pod on `srv0` runs the AmneziaWG server (`ra-amneziawg0`,
+`10.100.0.0/24`) with generated client profiles on a PVC; a CoreDNS pod at
+`10.100.0.1:53` answers `*.<SERVICES_DOMAIN>` with the VPN address. The full
+walkthrough is in [Remote-access VPN](deep-dives/remote-access-vpn.md).
 
 ## Design goals
 
