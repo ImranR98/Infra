@@ -321,7 +321,7 @@ spec:
   valuesContent: |-
     {{- include "simple.app" (dict
         "name" "fmd-stats"
-        "image" (dict "repository" "ghcr.io/imranr98/fmd-stats" "tag" "latest@sha256:1ca63a448e96c9e63ec949b16f1c8156c546a6fdb10005c6da4f1776cebec948")
+        "image" (dict "repository" "ghcr.io/imranr98/fmd-stats" "tag" "latest@sha256:854fbfafe2025056bca9649e52e71531f5cd63d736cfd74ad7c26c4f2c044d59")
         "port" 3000
         "host" (printf "fmdstats.%s" .Values.SERVICES_DOMAIN)
         "authelia" true

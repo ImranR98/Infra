@@ -404,7 +404,7 @@ services:
 
     # Traefik - Reverse Proxy
     traefik:
-        image: traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267
+        image: traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968
         container_name: traefik
         <<: *hardening
         depends_on:
@@ -567,7 +567,7 @@ services:
 
     # Plausible - Web Analytics
     plausible_db:
-        image: postgres:16.16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+        image: postgres:16.16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
         container_name: plausible_db
         user: "$MY_UID:$MY_UID"
         restart: unless-stopped
@@ -789,7 +789,7 @@ services:
     obtainium_apps:
         container_name: obtainium_apps
         <<: *hardening
-        image: ghcr.io/imranr98/apps.obtainium.imranr.dev:latest@sha256:e0f52eff1f56ec97010a5f97b037de3763cf40b619ad3ec8f8a909ca5a65382c
+        image: ghcr.io/imranr98/apps.obtainium.imranr.dev:latest@sha256:88a54b6f3945645701d66495eb7fcc2e89e132d07f3d459fb49fcd64d5603be7
         depends_on:
             - traefik
         # Fetch Plausible stats over the local edge, not Cloudflare (Bot Fight Mode
@@ -815,7 +815,7 @@ services:
     ikom:
         container_name: ikom
         <<: *hardening
-        image: ghcr.io/imranr98/order-manager:latest@sha256:50dd52142ef9fde20cedac0a5bbde4e8c375dd4e329c6d989fd93c520c90ad5a
+        image: ghcr.io/imranr98/order-manager:latest@sha256:df6f9290b0283d41a6d33e4f40a49394dbaa9f5ea2f92664d72b4f7b2e7d2ea8
         depends_on:
             - traefik
         labels:
@@ -972,7 +972,7 @@ services:
 
     # Logtfy - Log Monitoring and ntfy Alerting
     logtfy:
-        image: ghcr.io/imranr98/logtfy:latest@sha256:64bf2de210313be5a8d3fcae769689b6494783cd23838c12cb2ff2829d268fd9
+        image: ghcr.io/imranr98/logtfy:latest@sha256:ab3f277e9fd4e1eb883ba46e1fb0e7ec1dcc081f446cf48c379aa42c5df019ec
         container_name: logtfy
         <<: *hardening
         hostname: $TARGET
@@ -1025,7 +1025,7 @@ services:
             - "traefik.http.services.shlink.loadbalancer.server.port=8080"
         logging: *logging
     shlink_db:
-        image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+        image: postgres:17.12-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
         container_name: shlink_db
         restart: unless-stopped
         user: "$MY_UID:$MY_UID"
@@ -1139,7 +1139,7 @@ services:
     d4ta-agent:
         profiles:
             - d4ta-agent
-        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:11c623041c2d933c3337589f9c6b0cd9a5428f5c4f9c00da85619905ca221521
+        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:80edb4b9e3e13464ad805c5a10eb4478922434b208b1de85edbd5982fb8e88e9
         container_name: d4ta-agent
         restart: unless-stopped
         network_mode: host
