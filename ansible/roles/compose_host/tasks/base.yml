@@ -1,0 +1,33 @@
+---
+- name: Select distribution packages
+  ansible.builtin.set_fact:
+    compose_host_distro_packages: >-
+      {{ compose_host_debian_packages if ansible_facts['os_family'] == 'Debian'
+         else compose_host_redhat_packages }}
+
+- name: Install host baseline packages
+  ansible.builtin.package:
+    name: "{{ compose_host_common_packages + compose_host_distro_packages }}"
+    state: present
+
+- name: Check for existing Node.js and npm
+  ansible.builtin.command:
+    cmd: "{{ item }} --version"
+  loop:
+    - node
+    - npm
+  register: compose_host_node_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install Node packages for the local Renovate helper
+  ansible.builtin.package:
+    name:
+      - nodejs
+      - npm
+    state: present
+  when:
+    - compose_host_install_node_packages | bool
+    - ansible_facts['os_family'] in ['RedHat', 'Debian']
+    - compose_host_node_check.results | selectattr('rc', 'ne', 0) | list | length > 0

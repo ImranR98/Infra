@@ -248,7 +248,7 @@ spec:
         deploy: true
         # Pod-network (not hostNetwork): clustered Alloy may assign a node's
         # node-exporter target to the other node's collector, and hostNetwork
-        # targets are the node's LAN IP, where the Ansible k3s firewall role's 9100 drop applies
+        # targets are the node's LAN IP, where the Ansible k3s_host role's 9100 drop applies
         # to the SNAT'd cross-node scrape. Host mounts are unaffected.
         hostNetwork: false
         # The filesystem collector reads /host/proc/1/mountinfo; SELinux

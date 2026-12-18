@@ -1,0 +1,70 @@
+---
+# Defaults for a Compose host. Playbook vars provide infra_root,
+# target_name, my_uid, and home_dir; override with -e if needed.
+compose_host_state_root: "{{ home_dir }}/infra_state"
+compose_host_compose_state_dir: "{{ compose_host_state_root }}/compose_live_state"
+compose_host_k3s_state_dir: "{{ compose_host_state_root }}/k3s_live_state"
+compose_host_k3s_app_data_dir: "{{ compose_host_k3s_state_dir }}/app-data"
+compose_host_owner_id: "{{ my_uid }}"
+compose_host_install_node_packages: "{{ target_name == 'srv0' }}"
+compose_host_common_packages:
+  - curl
+  - ca-certificates
+  - jq
+  - python3
+  - openssl
+  - git
+  - acl
+  - rsync
+  - wireguard-tools
+compose_host_debian_packages:
+  - nfs-common
+compose_host_redhat_packages:
+  - nfs-utils
+  - policycoreutils-python-utils
+
+compose_host_state_dirs:
+  srv0: []
+  vps0:
+    - attentiongame
+    - authelia/config
+    - authelia/db
+    - crowdsec/config
+    - crowdsec/data
+    - crowdsec-web-ui/data
+    - d4ta-agent
+    - ikom
+    - metube
+    - monitoring/alertmanager
+    - monitoring/prometheus
+    - our-times
+    - plausible/data
+    - plausible/db
+    - plausible/event_data
+    - plausible/event_logs
+    - sale-site/data
+    - sale-site/uploads
+    - send/uploads
+    - shlink/db
+    - traefik/acme
+    - traefik/logs
+  bigpc:
+    - d4ta-agent
+  rpi:
+    - go2rtc
+  pc: []
+  deck: []
+
+compose_host_config_mounts:
+  srv0:
+    - config/srv0/public-exposure/pubexp-client0.conf
+  vps0:
+    - config/vps0/authelia/users_database.yml
+    - config/vps0/d4ta-agent/agent.json
+    - config/vps0/public-exposure/.
+    - config/vps0/public-exposure/pubexp-server0.conf
+  bigpc:
+    - config/bigpc/d4ta-agent/agent.json
+  rpi: []
+  pc: []
+  deck: []

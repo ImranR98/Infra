@@ -1,0 +1,72 @@
+---
+- name: Check whether this host has a Compose target directory
+  ansible.builtin.stat:
+    path: "{{ infra_root }}/targets/{{ target_name }}/compose/compose.yaml"
+  register: compose_host_file_stat
+
+- name: Check for the private Compose overlay
+  ansible.builtin.stat:
+    path: "{{ infra_root }}/targets/{{ target_name }}/compose/compose.private.yaml"
+  register: compose_host_private_stat
+
+- name: Check mounted config files
+  ansible.builtin.stat:
+    path: "{{ infra_root }}/{{ item }}"
+  loop: "{{ compose_host_config_mounts[target_name] | default([]) }}"
+  register: compose_host_mount_stats
+
+- name: Generate the machine-fact Compose env file
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ infra_root }}/targets/{{ target_name }}/compose/.env"
+    owner: "{{ compose_host_owner_id }}"
+    group: "{{ compose_host_owner_id }}"
+    mode: "0600"
+  when: compose_host_file_stat.stat.exists
+
+- name: Create this target's Compose state directories
+  ansible.builtin.file:
+    path: "{{ compose_host_compose_state_dir }}/{{ item }}"
+    state: directory
+    owner: "{{ compose_host_owner_id }}"
+    group: "{{ compose_host_owner_id }}"
+    mode: "0755"
+  loop: "{{ compose_host_state_dirs[target_name] | default([]) }}"
+
+- name: Keep the private Compose overlay owner-only
+  ansible.builtin.file:
+    path: "{{ infra_root }}/targets/{{ target_name }}/compose/compose.private.yaml"
+    state: file
+    owner: "{{ compose_host_owner_id }}"
+    group: "{{ compose_host_owner_id }}"
+    mode: "0600"
+  when:
+    - compose_host_file_stat.stat.exists
+    - compose_host_private_stat.stat.exists
+
+- name: Make mounted config files readable by the deployment UID
+  ansible.builtin.file:
+    path: "{{ infra_root }}/{{ item.item }}"
+    state: file
+    owner: "{{ compose_host_owner_id }}"
+    group: "{{ compose_host_owner_id }}"
+    mode: "0640"
+  loop: "{{ compose_host_mount_stats.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when:
+    - compose_host_file_stat.stat.exists
+    - item.stat.exists
+    - not item.item.endswith('/.')
+
+- name: Seed the vps0 Traefik ACME file
+  ansible.builtin.copy:
+    content: "{}"
+    dest: "{{ compose_host_compose_state_dir }}/traefik/acme/acme.json"
+    owner: "{{ compose_host_owner_id }}"
+    group: "{{ compose_host_owner_id }}"
+    mode: "0600"
+    force: false
+  when:
+    - compose_host_file_stat.stat.exists
+    - target_name == 'vps0'

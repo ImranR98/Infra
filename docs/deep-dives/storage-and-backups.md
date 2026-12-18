@@ -134,7 +134,7 @@ Paths come from `targets/srv0/k3s-common/templates/_paths.tpl`:
 restores use the deploy user's tree, not root's `HOME`. `scripts/common.sh`
 exports `STATE_ROOT` (default `INFRA_STATE_DIR`), `COMPOSE_STATE_DIR`
 (`$STATE_ROOT/compose_live_state`), and `K3S_STATE_DIR`
-(`$STATE_ROOT/k3s_live_state`). `ansible/playbooks/site.yml` creates the state dirs
+(`$STATE_ROOT/k3s_live_state`). `ansible/k3s-host.yml` / `ansible/compose-host.yml` create the state dirs
 (`compose_live_state`, `k3s_live_state`, `k3s_live_state/app-data`) and installs
 NFS client packages (`nfs-utils`/`nfs-common`).
 
@@ -166,10 +166,10 @@ use `storageClassName: hostpath`, `local.path`, `Retain`, and `nodeAffinity`
 for `infra.local/hostpath-main=true` or `infra.local/external-exposed=true`.
 Despite the name they are Kubernetes `local` PVs pre-bound with `volumeName`.
 One PV binds one PVC, so sharing a tree with another namespace needs a second
-pair. `ansible/roles/k3s` sets both node labels;
-`ansible/roles/k3s --hostpath-main` labels the joining node; it does not
-remove the label from the old node. Keep one `hostpath-main` node; the NFS
-server and static PVs belong there.
+pair. `ansible/roles/k3s_host` sets both labels via
+`k3s_host_hostpath_main`/`k3s_host_external_exposed` (default true for a server,
+false for an agent); it does not remove labels from an old node. Keep one
+`hostpath-main` node; the NFS server and static PVs belong there.
 
 | PV/PVC base | Host path | Namespace |
 |---|---|---|
@@ -222,8 +222,9 @@ state (the D4TA agent also mounts the whole `${COMPOSE_STATE_DIR}` read-only at
 `/data/state`); `bigpc` has D4TA agent state and `rpi` go2rtc
 config/password. `srv0`'s
 Compose file is only the public-exposure sidecar with read-only config/script
-binds (no state bind today), though restore supports `srv0`. the Ansible site playbook
-creates `$STATE_ROOT/` bind dirs owned by `<MY_UID>`, chowns mounted secret
+binds (no state bind today), though restore supports `srv0`. `ansible/compose-host.yml`
+(or `ansible/k3s-host.yml` on srv0) creates `$STATE_ROOT/` bind dirs owned by
+`<MY_UID>`, chowns mounted secret
 files so containers running as `<MY_UID>` can read them, and seeds
 `traefik/acme/acme.json` (0600) for the vps0 `/acme` mount. Docker-created root
 bind dirs are a common permission failure. Binds outside the state tree (Syncthing homes, llama
@@ -383,7 +384,7 @@ risk AR-12).
 `vps0`'s Traefik mounts `${COMPOSE_STATE_DIR}/traefik/acme` at `/acme` and logs
 at `/var/log/traefik/`. The container sees `/acme/acme.json`; the host sees
 `<INFRA_STATE_DIR>/compose_live_state/traefik/acme/acme.json` (under the
-checkout owner's `~/infra_state`). the Ansible site playbook creates the bind dir owned by
+checkout owner's `~/infra_state`). `ansible/compose-host.yml` creates the bind dir owned by
 `<MY_UID>` and seeds `traefik/acme/acme.json` (0600). A root-created dir breaks
 writes until fixed.
 
@@ -651,7 +652,7 @@ deploy flags.
 7. **Capacity/restore drill**: check root disk free and snapshot growth (sizes
    advisory; two snapshots kept), and after schema/data changes stage a
    snapshot and rehearse a scratch-DB restore plus sequence check.
-8. **Compose**: rerun `ansible/playbooks/site.yml` after adding bind dirs or secret
+8. **Compose**: rerun `ansible/compose-host.yml` (or `k3s-host.yml` on srv0) after adding bind dirs or secret
    mounts; verify `<MY_UID>` ownership; stop the stack before live restore.
 
 ---
@@ -672,7 +673,7 @@ deploy flags.
 | D4TA chart (FL0W/RBAC/schedules/mounts) | `targets/srv0/k3s-apps/charts/d4ta-0.1.9.tgz` |
 | Config template comments/paths | `targets/srv0/config_template/values.yaml` |
 | Restore/env/prereqs/UID scripts | `scripts/{state-restore,common,prereqs,init-config}.sh` |
-| K3s node labels | `ansible/roles/k3s`, `ansible/roles/k3s` |
+| K3s node labels | `ansible/roles/k3s_host` |
 | Storage/backup alerts | `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml` |
 | Syncthing ignore/Compose services | `.stignore`, `targets/{pc,bigpc,deck}/compose/compose.yaml` |
 | Compose state bind mounts | `targets/vps0/compose/compose.yaml`, `targets/{bigpc,rpi}/compose/compose.yaml` |

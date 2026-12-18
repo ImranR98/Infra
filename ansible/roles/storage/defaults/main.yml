@@ -1,6 +1,0 @@
----
-storage_state_dir: "{{ ansible_facts['env']['HOME'] }}/infra_state"
-storage_compose_dir: "{{ storage_state_dir }}/compose_live_state"
-storage_k3s_dir: "{{ storage_state_dir }}/k3s_live_state"
-storage_k3s_app_data_dir: "{{ storage_k3s_dir }}/app-data"
-storage_owner_id: "{{ my_uid | default(1000) }}"

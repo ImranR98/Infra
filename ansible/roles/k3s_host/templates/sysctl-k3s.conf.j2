@@ -1,0 +1,9 @@
+# K3s node tuning — managed by Ansible (ansible/roles/k3s_host).
+fs.inotify.max_user_watches = 6000000
+fs.inotify.max_user_instances = 512
+user.max_user_namespaces = 28633
+
+# Bound dirty writeback so backup/image bursts do not queue gigabytes behind
+# etcd fsyncs. 64M/16M keeps commit latency bounded.
+vm.dirty_bytes = 67108864
+vm.dirty_background_bytes = 16777216

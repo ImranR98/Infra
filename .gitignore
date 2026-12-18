@@ -1,5 +1,4 @@
 /config/
-/ansible/inventory/*.local.ini
 targets/*/compose/compose.private.yaml
 targets/*/compose/.env
 ~*

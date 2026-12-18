@@ -2,26 +2,31 @@
 
 ## Decision
 
-Host provisioning is owned by Ansible playbooks and roles under `ansible/`:
-base packages, Docker, state directories, Compose facts, K3s server/agent
-setup, node prep and firewall, Kata runtime installation, vps0 hardening and
-the Docker prune timer. Host-local bootstrap scripts were retired. Key
-generation, kubeconfig unlock, runtime rendering and deployment helpers remain
-operational tools.
+Host provisioning is two local Ansible roles under `ansible/`: `compose_host`
+(base packages, Docker, state directories, Compose facts, vps0 hardening and
+the Docker prune timer) and `k3s_host` (K3s server/agent setup, node prep,
+firewall, labels, and the Kata runtime helper). `k3s_host` depends on
+`compose_host` because srv0 also runs the Compose sidecar.
+
+Each host is provisioned by SSH'ing in and running the matching playbook
+locally: `ansible-playbook k3s-host.yml --ask-become-pass` on K3s hosts or
+`ansible-playbook compose-host.yml --ask-become-pass` on Compose hosts. There
+is no inventory, no remote controller connection, and no SSH target config.
+The playbooks derive the repo root from their own location and the target name
+from the hostname; `-e target_name=...`/`-e my_uid=...`/`-e home_dir=...` can
+override defaults. Host-local bootstrap scripts were retired; key generation,
+kubeconfig unlock, runtime rendering and deployment helpers remain operational
+tools.
 
 The admin kubeconfig stays root-only; Ansible uses `become` and never
 persists a user kubeconfig. Secrets remain in the target's gitignored config.
 
 ## Why
 
-Shell installers duplicated host facts and made multi-host drift likely.
-Standard Ansible modules and templates give idempotent convergence and a
-single inventory/playbook entrypoint. The committed inventory contains only
-logical `srv0` and `vps0` over SSH; real addresses/users, optional hosts
-(`bigpc`, `rpi`), and non-default paths belong in a gitignored
-`inventory/hosts.local.ini`. `pc`, `deck`, and local-only srv0 execution use
-separate local inventories (`local-pc.ini`, `local-deck.ini`,
-`local-srv0.ini`) because those connections do not use SSH.
+This homelab is small and mostly single-host per role; a two-role local-run
+setup is simpler and more suitable than maintaining inventories, SSH config,
+or a central controller. Standard Ansible modules still provide idempotent
+convergence.
 
 ## Revisit trigger
 

@@ -1,0 +1,41 @@
+---
+- name: Check whether Docker is installed
+  ansible.builtin.command:
+    cmd: docker --version
+  register: compose_host_docker_version
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check whether the Docker Compose plugin is installed
+  ansible.builtin.command:
+    cmd: docker compose version
+  register: compose_host_docker_compose_version
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Download the official Docker bootstrap script
+  ansible.builtin.get_url:
+    url: https://get.docker.com
+    dest: /tmp/get-docker.sh
+    mode: "0700"
+    timeout: 300
+  when: compose_host_docker_version.rc != 0 or compose_host_docker_compose_version.rc != 0
+
+- name: Install Docker and the Compose plugin
+  ansible.builtin.command:
+    cmd: sh /tmp/get-docker.sh
+  changed_when: true
+  when: compose_host_docker_version.rc != 0 or compose_host_docker_compose_version.rc != 0
+
+- name: Remove the temporary Docker bootstrap script
+  ansible.builtin.file:
+    path: /tmp/get-docker.sh
+    state: absent
+
+- name: Enable Docker
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true
+    state: started

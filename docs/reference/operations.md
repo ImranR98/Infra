@@ -8,36 +8,30 @@ Configuration and secret layout live in
 
 ## First boot
 
-Host provisioning is Ansible. From the repo root:
+Host provisioning is Ansible, run locally on each host after SSH'ing in. There
+is no inventory or controller connection setup:
 
 ```bash
 # shellcheck disable=SC1091
 source versions.env
 ansible-galaxy collection install -r ansible/requirements.yml
-(cd ansible && ansible-playbook playbooks/site.yml --check --diff)
-(cd ansible && ansible-playbook playbooks/site.yml)
-```
 
-The default inventory lives in `ansible/inventory/hosts.ini` and requires only
-the logical `srv0` and `vps0` hosts, contacted over SSH aliases. Put real
-addresses, SSH users, optional `bigpc`/`rpi`, or non-default checkout paths in a
-gitignored `ansible/inventory/hosts.local.ini` and pass it alongside the default
-inventory, or define SSH aliases in `~/.ssh/config`. `pc` and `deck` have no SSH
-server; run `playbooks/site.yml` on those hosts using
-`-i inventory/local-pc.ini` or `-i inventory/local-deck.ini`. To run locally on
-srv0 instead of over SSH, use `-i inventory/local-srv0.ini`. Example:
-
-```bash
+# On srv0 or any K3s host
 cd ansible
-# from pc or another controller, targeting srv0/vps0 (SSH aliases or local overrides)
-ansible-playbook playbooks/site.yml --limit srv0 --ask-become-pass
-ansible-playbook -i inventory/hosts.ini -i inventory/hosts.local.ini \
-  playbooks/site.yml --limit vps0 --ask-become-pass
-# locally on srv0 / pc / deck
-ansible-playbook -i inventory/local-srv0.ini playbooks/site.yml --limit srv0 --ask-become-pass
-ansible-playbook -i inventory/local-pc.ini playbooks/site.yml --limit pc --ask-become-pass
-ansible-playbook -i inventory/local-deck.ini playbooks/site.yml --limit deck --ask-become-pass
+ansible-playbook k3s-host.yml --ask-become-pass
+# optional: skip Kata reinstall if already installed
+ansible-playbook k3s-host.yml --ask-become-pass -e k3s_host_kata_enabled=false
+
+# On vps0, bigpc, rpi, pc, or deck
+cd ansible
+ansible-playbook compose-host.yml --ask-become-pass
 ```
+
+The playbooks target the current host, derive the repo root from the playbook
+location, and use the hostname (`srv0`, `vps0`, etc.) to select target-specific
+tasks. Override `-e target_name=...`, `-e my_uid=...`, or `-e home_dir=...` when
+needed. `k3s-host.yml` also provisions Docker/state-dir/Compose facts before
+K3s because srv0 runs the public-exposure Compose sidecar.
 
 Fill `config/<target>/` from its
 template with `scripts/init-config.sh` (see
@@ -136,13 +130,9 @@ see [Edge routing and authentication](../deep-dives/edge-and-auth.md).
 
 ### Compose targets
 
-Ansible can converge the stacks from the local checkout:
-
-```bash
-(cd ansible && ansible-playbook playbooks/compose.yml -e compose_deploy=true)
-```
-
-Or run from the repo root, on the target, with sudo:
+First converge the host with `ansible-playbook compose-host.yml --ask-become-pass`
+(on srv0 use `k3s-host.yml`). Then deploy from the repo root, on the target, with
+sudo:
 
 ```bash
 # vps0
@@ -293,7 +283,7 @@ externally.
 - **Node IP change**: `sudo bash scripts/update-node-ip.sh [--ip X] [--force]`.
   It updates the K3s node-ip config, etcd member peer URLs, flannel annotation, and
   waits for the cluster. Normal provisioning and node configuration come from
-  Ansible (`ansible/playbooks/site.yml`).
+  Ansible (`ansible/k3s-host.yml`).
 - **LUKS preboot**: `bash scripts/preboot.sh public-exposure|crypt-ssh` installs
   the initramfs unlock module. `public-exposure` uses the `pre0` tunnel key;
   `crypt-ssh` opens dropbear on the LAN.
@@ -327,7 +317,7 @@ externally.
 - **Falco exceptions**: use the `falco-exception-triage` skill (Falco runs in
   `platform`); scope exceptions narrowly and never suppress a high-signal rule
   globally. See [Observability and alerting](../deep-dives/observability-and-alerting.md#7-detection).
-- **Docker cleanup**: the Ansible `vps0_hardening` role installs the monthly
+- **Docker cleanup**: the Ansible `compose_host` role installs the monthly
   `docker-image-prune.timer` on vps0; pinned digests leave old images behind.
 - **vps0 external watchdog**: Prometheus + blackbox-exporter + Alertmanager run
   in the vps0 Compose stack and post to `ntfy.sh/${NTFY_FALLBACK_PREFIX}external_watchdog`.
@@ -429,5 +419,5 @@ remains an accepted gap.
 | `apply-traefik-crds.sh` | any machine with Helm | Re-render and apply pinned Traefik CRDs |
 | `render-vps0-authelia.sh` | any machine | Render vps0 Authelia config from `config/` |
 
-Host provisioning and Compose convergence live under `ansible/`; see
-`ansible/playbooks/site.yml` and `ansible/playbooks/compose.yml`.
+Host provisioning lives under `ansible/`; run `ansible/k3s-host.yml` locally on
+K3s hosts and `ansible/compose-host.yml` locally on Compose hosts.

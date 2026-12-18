@@ -1,7 +1,8 @@
 # Deploy and configuration flow
 
 > **Current entrypoints:** host provisioning is Ansible
-> (`ansible/playbooks/site.yml`); srv0 deployment is local-push Helmfile
+> (`ansible/k3s-host.yml` on K3s hosts, `ansible/compose-host.yml` on Compose
+> hosts); srv0 deployment is local-push Helmfile
 > (`scripts/deploy.sh diff|apply`); policy-as-code is Kyverno + Helm schema/unit
 > tests; backups are Velero + RustFS. The lower-level details below describe the
 > chart/config model and retain some historical script references; use
@@ -111,11 +112,11 @@ There is **no encryption or substitution step**. Filled files are final YAML/dot
 
 ### 2.2 Machine facts and Compose env files
 
-Machine facts are generated, not hand-edited. The Ansible `compose` role writes `targets/<t>/compose/.env` (mode `0600`) with `MY_UID` (root defaults to 1000), `DOCKER_GID`, `MY_USERNAME`, `INFRA_STATE_DIR` (normally `~/infra_state`, resolved from the checkout owner's home even under sudo), `STATE_ROOT` (defaults to `INFRA_STATE_DIR`), `COMPOSE_STATE_DIR` (`$STATE_ROOT/compose_live_state`), and `K3S_STATE_DIR` (`$STATE_ROOT/k3s_live_state`). `COMPOSE_PROFILES` is not generated there; it lives in `config/vps0/compose.env`, where Compose reads it to enable the optional `d4ta-agent` profile without `--profile`. Leave `~/infra_state` alone.
+Machine facts are generated, not hand-edited. The Ansible `compose_host` role writes `targets/<t>/compose/.env` (mode `0600`) with `MY_UID` (defaults to 1000), `DOCKER_GID`, `MY_USERNAME`, `INFRA_STATE_DIR` (normally `~/infra_state`, derived from the checkout owner's home), `STATE_ROOT` (defaults to `INFRA_STATE_DIR`), `COMPOSE_STATE_DIR` (`$STATE_ROOT/compose_live_state`), and `K3S_STATE_DIR` (`$STATE_ROOT/k3s_live_state`). `COMPOSE_PROFILES` is not generated there; it lives in `config/vps0/compose.env`, where Compose reads it to enable the optional `d4ta-agent` profile without `--profile`. Leave `~/infra_state` alone.
 
-Compose always needs **both** env files: deployment values `--env-file config/<t>/compose.env` (where a template exists) and machine facts `--env-file targets/<t>/compose/.env` (facts last so they win collisions). Passing any `--env-file` disables automatic `.env` discovery, and the repo-root `.env` is not the target's `.env`; omitting facts interpolates `${MY_UID}`, `${COMPOSE_STATE_DIR}`, etc. as empty. `vps0`'s deploy command also passes `-f targets/vps0/compose/compose.private.yaml`, a gitignored local overlay that the Ansible site playbook chmods to `0600` only if it exists and `validate.sh` includes only when present; a checkout without the file fails the hard-coded deploy command. `pc`/`deck`/`rpi` have no config env.
+Compose always needs **both** env files: deployment values `--env-file config/<t>/compose.env` (where a template exists) and machine facts `--env-file targets/<t>/compose/.env` (facts last so they win collisions). Passing any `--env-file` disables automatic `.env` discovery, and the repo-root `.env` is not the target's `.env`; omitting facts interpolates `${MY_UID}`, `${COMPOSE_STATE_DIR}`, etc. as empty. `vps0`'s deploy command also passes `-f targets/vps0/compose/compose.private.yaml`, a gitignored local overlay that `compose-host.yml` chmods to `0600` only if it exists and `validate.sh` includes only when present; a checkout without the file fails the hard-coded deploy command. `pc`/`deck`/`rpi` have no config env.
 
-Ansible installs packages, Docker, state dirs, Compose bind dirs and machine-fact env files, makes mounted config files readable by the deployment UID, and seeds `${COMPOSE_STATE_DIR}/traefik/acme/acme.json` for vps0. Re-run the Ansible playbook after adding state bind dirs.
+Ansible installs packages, Docker, state dirs, Compose bind dirs and machine-fact env files, makes mounted config files readable by the deployment UID, and seeds `${COMPOSE_STATE_DIR}/traefik/acme/acme.json` for vps0. Re-run `compose-host.yml` (or `k3s-host.yml` on srv0) after adding state bind dirs.
 
 ### 2.3 Real files under `config/<t>/`
 
@@ -185,13 +186,13 @@ Targets: `srv0` gets K3s/Helm + config + compose checks; `vps0` config + compose
 
 ### 4.1 Control plane, node scripts, labels, kubeconfig
 
-One control plane with embedded etcd (`cluster-init: true`), kept multi-node-capable. Shared settings are rendered by the Ansible `k3s` role: `flannel-backend: wireguard-native`; `disable: [traefik]` (self-managed Traefik in `edge`); `selinux: true`; `write-kubeconfig-mode: "0600"` (root-only admin kubeconfig); `secrets-encryption: true`; API audit policy/log args (host-local `/var/lib/rancher/k3s/server/logs/audit.log`, 7 days/7 files/100 MiB, not shipped to Loki); stretched leader-election lease tolerances.
+One control plane with embedded etcd (`cluster-init: true`), kept multi-node-capable. Shared settings are rendered by the Ansible `k3s_host` role: `flannel-backend: wireguard-native`; `disable: [traefik]` (self-managed Traefik in `edge`); `selinux: true`; `write-kubeconfig-mode: "0600"` (root-only admin kubeconfig); `secrets-encryption: true`; API audit policy/log args (host-local `/var/lib/rancher/k3s/server/logs/audit.log`, 7 days/7 files/100 MiB, not shipped to Loki); stretched leader-election lease tolerances.
 
 | Script | Role |
 |---|---|
-| `ansible/roles/k3s` | Host prep (sysctls/firewall), idempotent K3s install, server/agent config + audit policy, node labels, Kata helper. See `ansible/playbooks/site.yml`. |
+| `ansible/roles/k3s_host` | Host prep (sysctls/firewall), idempotent K3s install, server/agent config + audit policy, node labels, Kata helper. See `ansible/k3s-host.yml`. |
 
-Labels: `infra.local/hostpath-main=true` pins local `hostpath` PVs, NFS server, `local-apps` storage, Main-tree workloads; it must be a singleton. Ansible sets labels from inventory; remove the old node's label manually when replacing that node. `infra.local/external-exposed=true` selects the node for Traefik and edge-facing workloads. The installer only runs when `k3s` is missing so it never fights `system-upgrade-controller` (SUC), which owns upgrades via `Plan` CRs in `k3s-base/templates/system-upgrade.yaml` (`server-plan`/`agent-plan`, currently `v1.37.4+k3s1`; `rancher/k3s-upgrade` is intentionally tagless). The SUC controller is installed from the pinned official Rancher release (`SUC_VERSION=v0.21.1`), and its `system-upgrade` namespace is labeled privileged before base deploy.
+Labels: `infra.local/hostpath-main=true` pins local `hostpath` PVs, NFS server, `local-apps` storage, Main-tree workloads; it must be a singleton. Ansible sets labels from role variables; remove the old node's label manually when replacing that node. `infra.local/external-exposed=true` selects the node for Traefik and edge-facing workloads. The installer only runs when `k3s` is missing so it never fights `system-upgrade-controller` (SUC), which owns upgrades via `Plan` CRs in `k3s-base/templates/system-upgrade.yaml` (`server-plan`/`agent-plan`, currently `v1.37.4+k3s1`; `rancher/k3s-upgrade` is intentionally tagless). The SUC controller is installed from the pinned official Rancher release (`SUC_VERSION=v0.21.1`), and its `system-upgrade` namespace is labeled privileged before base deploy.
 
 Kubeconfig: `/etc/rancher/k3s/k3s.yaml` stays root-only (`0600`). Run `bash scripts/kubeconfig-unlock.sh` as your user in a long-lived terminal: it grants a named-user read ACL (explicit mask `m::r` so k3s's `chmod 0600` does not nullify it), symlinks `~/.kube/config` to it, and holds until Ctrl-C (removing the symlink only if it still targets the k3s file, and the ACL). It refuses to overwrite a regular `~/.kube/config`, warns if `KUBECONFIG` is set, refuses root, and self-heals every 15s if k3s rewrites the kubeconfig, exiting loudly if sudo credentials expire. `--lock` cleans a leftover unlock after a crash. Never restore group/world access or create a permanent `KUBECONFIG`.
 
@@ -488,7 +489,7 @@ datasource); Plan k3s versions via `k3s-io/k3s` GitHub releases; Traefik
 plugin pins in K3s templates and vps0 Compose; Home Assistant integration/card
 versions; dotdc and Grafana.com dashboards in the native Grafana provisioning
 script; `KATA_VERSION` in `scripts/kata-runtime.sh`; `HELM_VERSION` in
-the Ansible site playbook; `SUC_VERSION` in `docs/reference/operations.md`; D4TA images
+`versions.env`; `SUC_VERSION` in `docs/reference/operations.md`; D4TA images
 (`repository`/`tag`/`digest`) in committed `k3s-apps/values.yaml`. Package
 rules: a single `docker digests` rule (no `matchDatasources` filter) groups Docker-tool digest/pinDigest updates; isolate
 `nfs source deps` (`automerge: false`); pin floating tags; disable majors for
@@ -501,8 +502,8 @@ tags/digests, D4TA committed digests, K3s Plan version, plugin/dashboard pins,
 `KATA_VERSION`, `HELM_VERSION`, and `SUC_VERSION` in docs. It does **not** manage anything
 under `config/`, `compose.private.yaml`, secrets, generated tunnel/VPN files,
 or the NFS image rebuild (merge Dockerfile bump, workflow publishes, later
-Renovate run pins the digest). Tooling pins apply only after the Ansible site playbook runs
-on each machine; K3s Plan bumps are maintenance-window work after `srv0-base`
+Renovate run pins the digest). Tooling pins apply only after `compose-host.yml`
+(or `k3s-host.yml` on K3s hosts) runs on each machine; K3s Plan bumps are maintenance-window work after `srv0-base`
 deploy and SUC rollout (verify the Plans and chart `HelmChart` CR values
 afterward; the repo has no `HelmChartConfig` resources).
 
@@ -531,7 +532,7 @@ afterward; the repo has no `HelmChartConfig` resources).
   kube-state-metrics `kubectl auth can-i` after every base deploy.
 - **Compose env omission:** any `--env-file` disables auto `.env`; pass both
   config and machine facts (facts last), plus vps0's private overlay. Don't
-  edit generated `.env`; rerun the Ansible site playbook for bind-dir/UID changes.
+  edit generated `.env`; rerun `compose-host.yml` (or `k3s-host.yml` on srv0) for bind-dir/UID changes.
   Clean-checkout validation skips Compose rendering.
 - **Hostname mismatch warning:** `require_target` only warns so cross-target
   validation works; you are on the wrong host for host-local actions/deploy.
@@ -617,8 +618,8 @@ which can expose environment secrets.
 | Config/secrets layout, first boot | `docs/deep-dives/deploy-and-config-flow.md` sections 1–2, `AGENTS.md` |
 | Validation/preflight/CI | `scripts/validate.sh`, `scripts/check-images.sh`, `.github/workflows/validate.yml` |
 | Config init, shared env/readers | `scripts/init-config.sh`, `scripts/common.sh`, `scripts/config.sh`, `scripts/repos.sh` |
-| Machine prerequisites/tools | `ansible/roles/{base,docker,storage,compose}` |
-| K3s bootstrap/node config | `ansible/roles/k3s`, `ansible/playbooks/site.yml` |
+| Machine prerequisites/tools | `ansible/roles/compose_host`, `ansible/compose-host.yml` |
+| K3s bootstrap/node config | `ansible/roles/k3s_host`, `ansible/k3s-host.yml` |
 | Kubeconfig unlock/lock | `scripts/kubeconfig-unlock.sh` |
 | Base chart | `targets/srv0/k3s-base/` |
 | Apps chart | `targets/srv0/k3s-apps/` |
