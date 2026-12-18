@@ -9,7 +9,7 @@ set -euo pipefail
 # shellcheck source=scripts/common.sh
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
-KATA_VERSION="4.4.0"
+KATA_VERSION="4.5.0"
 KATA_CHART="oci://ghcr.io/kata-containers/kata-deploy-charts/kata-deploy"
 KATA_NAMESPACE="${KATA_NAMESPACE:-kube-system}"
 KATA_NODE_LABEL="katacontainers.io/kata-runtime=true"
