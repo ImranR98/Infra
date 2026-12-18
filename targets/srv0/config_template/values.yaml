@@ -462,35 +462,13 @@ d4ta:
 # copy the `backup:` block into config/srv0/values.yaml and fill the secrets.
 # The Velero/RustFS charts and schedules live in targets/srv0/k3s-backup.
 # No backup encryption passwords are managed: Velero uses its built-in Kopia
-# repository credential, and Compose restic runs with --insecure-no-password.
-# The RustFS S3 credentials below are storage API credentials, not backup
-# encryption keys. Compose backups are pull-based CronJobs from srv0 to each
-# Compose target (SSH key and known_hosts are stored only in the cluster Secret).
+# repository credential. The RustFS S3 credentials below are storage API
+# credentials, not backup encryption keys.
 # backup:
 #   enabled: true
 #   rustfs:
 #     accessKey: "change_me"
 #     secretKey: "change_me"
-#   compose:
-#     enabled: true
-#     sshPrivateKey: |
-#       -----BEGIN OPENSSH PRIVATE KEY-----
-#       ...
-#       -----END OPENSSH PRIVATE KEY-----
-#     knownHosts: |
-#       vps0 ssh-ed25519 AAAA...
-#     sshEgressCidrs:
-#       - "203.0.113.10/32"
-#       - "<LAN_CIDR>"
-#     targets:
-#       - name: vps0
-#         host: "<vps0-host>"
-#         user: "<ssh-user>"
-#         path: "<HOME_DIR>/infra_state/compose_live_state"
-#       - name: bigpc
-#         host: "<bigpc-host>"
-#         user: "<target-username>"
-#         path: "<HOME_DIR>/infra_state/compose_live_state"
 
 # ====== Infra paths (k3s-chart-only, machine/env layout) ======
 # Repo path. Defaults to <MAIN_PARENT_DIR>/Main/Infra. Drives the infra

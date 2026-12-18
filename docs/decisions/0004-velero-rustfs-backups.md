@@ -10,23 +10,24 @@ retention. Postgres pods produce a logical dump before their volume copy.
 
 The RustFS repository lives on `srv0`'s local disk. Off-machine copying is
 handled outside this repo by the existing Syncthing/rustic arrangement. Compose
-state is backed up by in-cluster pull CronJobs using pinned rsync/SSH and
-restic images to per-target paths in RustFS.
+state is out of scope for this chart; the legacy external D4TA State Backups
+task remains the interim path until a simpler Compose backup is added.
 
 No user-managed backup encryption keys are required: Velero uses its built-in
 Kopia repository credential (the `velero-repo-credentials` Secret is left to
-Velero), and Compose restic runs with `--insecure-no-password`. Kopia/restic
-still perform their internal encryption with the default/empty key; data at
-rest is protected by the separately encrypted destination. RustFS access
-keys/secret are storage API credentials only, kept in gitignored config and a
-cluster Secret. Restic restore commands must include `--insecure-no-password`.
+Velero). Kopia still performs its internal encryption with the default/empty
+key; data at rest is protected by the separately encrypted destination. RustFS
+access keys/secret are storage API credentials only, kept in gitignored config
+and a cluster Secret.
 
 ## Why
 
 The previous D4TA State Backups task lived outside this repo, wrote plain
 `state_backups` snapshots, and exposed broad pod-exec RBAC solely for dumps.
 Velero gives standard schedules, retention, restore tooling and file-level
-backups. Explicit labels prevent silent gaps.
+backups for Kubernetes PVCs. Explicit labels prevent silent gaps. Compose state
+remains on the legacy external path until a simpler host-local approach is
+chosen.
 
 Velero 1.19 does not implement filesystem path exclusions in volume policies,
 so the old `backup.infra/exclude` annotations were removed; rebuildable caches

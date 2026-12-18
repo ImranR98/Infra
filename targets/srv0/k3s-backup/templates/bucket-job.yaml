@@ -32,12 +32,10 @@ spec:
             - >-
               until aws --endpoint-url http://rustfs-svc.{{ .Release.Namespace }}.svc.cluster.local:9000
               s3api list-buckets >/dev/null 2>&1; do sleep 3; done;
-              for bucket in velero {{ .Values.backup.compose.bucket }}; do
-                aws --endpoint-url http://rustfs-svc.{{ .Release.Namespace }}.svc.cluster.local:9000
-                  s3api head-bucket --bucket "$bucket" >/dev/null 2>&1 ||
-                aws --endpoint-url http://rustfs-svc.{{ .Release.Namespace }}.svc.cluster.local:9000
-                  s3api create-bucket --bucket "$bucket" >/dev/null;
-              done
+              aws --endpoint-url http://rustfs-svc.{{ .Release.Namespace }}.svc.cluster.local:9000
+                s3api head-bucket --bucket velero >/dev/null 2>&1 ||
+              aws --endpoint-url http://rustfs-svc.{{ .Release.Namespace }}.svc.cluster.local:9000
+                s3api create-bucket --bucket velero >/dev/null;
           env:
             - name: AWS_ACCESS_KEY_ID
               valueFrom:

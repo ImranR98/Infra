@@ -262,10 +262,9 @@ until the optional `backup:` block is filled in `config/srv0/values.yaml`; the
 commented example is in `targets/srv0/config_template/values.yaml`. Velero
 schedules select PVCs by label (`auto-backup=true`), and every PVC carries an
 explicit true/false decision. There is no user-managed backup repository
-password: Velero uses its built-in Kopia credential, and Compose restic uses
-`--insecure-no-password`; RustFS S3 credentials remain storage API auth. See
-`docs/decisions/0004-velero-rustfs-backups.md` and
-[Storage and backups](../deep-dives/storage-and-backups.md).
+password: Velero uses its built-in Kopia credential; RustFS S3 credentials
+remain storage API auth. See `docs/decisions/0004-velero-rustfs-backups.md`
+and [Storage and backups](../deep-dives/storage-and-backups.md).
 
 ```bash
 # Status and schedules
@@ -282,9 +281,9 @@ Postgres pods run a Velero pre-backup hook that writes a logical dump into the
 database volume before the file-system copy. Do restore drills into scratch
 databases/namespaces, never directly over live data. Restoring after a cluster
 loss is GitOps-first (Ansible + Helmfile recreate the cluster) followed by
-Velero volume-data restore. Compose state is backed up by the
-`compose-backup-*` CronJobs to per-target paths in RustFS and restored with
-`restic --insecure-no-password`; RustFS data replication off srv0 is handled
+Velero volume-data restore. Compose state is not covered by Velero; the legacy
+D4TA State Backups task remains the interim Compose-state backup until a
+simpler replacement is added. RustFS data replication off srv0 is handled
 externally.
 
 ## Maintenance

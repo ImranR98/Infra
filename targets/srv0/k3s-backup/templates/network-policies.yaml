@@ -109,27 +109,4 @@ spec:
       ports:
         - protocol: TCP
           port: 8085
-{{- if and .Values.backup.compose.enabled (gt (len .Values.backup.compose.sshEgressCidrs) 0) }}
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-compose-ssh-egress
-  namespace: {{ .Release.Namespace }}
-spec:
-  podSelector:
-    matchLabels:
-      backup.infra/component: compose-backup
-  policyTypes:
-    - Egress
-  egress:
-    {{- range .Values.backup.compose.sshEgressCidrs }}
-    - to:
-        - ipBlock:
-            cidr: {{ . }}
-      ports:
-        - protocol: TCP
-          port: 22
-    {{- end }}
-{{- end }}
 {{- end }}

@@ -7,11 +7,12 @@ Back to [docs index](../README.md).
 > `config/srv0/values.yaml`, documented in `targets/srv0/config_template/values.yaml`).
 > PVCs opt in with `auto-backup: "true"` and explicit `"false"` otherwise;
 > path-level `backup.infra/exclude` annotations are obsolete. Postgres pods dump
-> logically before backup. Compose state is pulled by `backup/compose-backup-*`
-> CronJobs into RustFS; off-machine replication is external. See
-> [ADR 0004](../decisions/0004-velero-rustfs-backups.md). The D4TA State Backups
-> and `state_backups` sections below are legacy and are only retained while old
-> snapshots are archived.
+> logically before backup. Compose state is not covered by Velero; the legacy
+> D4TA State Backups task remains the interim Compose-state backup until a
+> simpler replacement is added. Off-machine replication of RustFS is external.
+> See [ADR 0004](../decisions/0004-velero-rustfs-backups.md). The D4TA State
+> Backups and `state_backups` sections below describe that legacy path and the
+> old snapshots.
 
 This page explains where persistent data physically lives in this homelab, how
 Kubernetes and Compose expose it to containers, how the in-cluster NFS server
@@ -22,9 +23,8 @@ restores fit together.
 
 Most durable state is a directory on `srv0`'s host filesystem exposed as a
 Kubernetes PersistentVolume (or a Compose bind mount); labelled Kubernetes
-volumes are backed up by Velero to in-cluster RustFS, Compose state is backed
-up by restic pull CronJobs, and legacy `state_backups` snapshots are
-Syncthing-replicated until retired.
+volumes are backed up by Velero to in-cluster RustFS, while Compose state
+remains on the legacy Syncthing-replicated `state_backups` path until replaced.
 
 ```text
 srv0 host filesystem (LUKS root)

@@ -62,7 +62,8 @@ stated re-review trigger.
   `backup.infra/skip: "true"`); path-level `backup.infra/exclude` annotations are
   obsolete because Velero volume policies do not support them. RustFS data is
   local to srv0; off-machine replication is external to this repo. Velero
-  volume schedules and Compose backup CronJobs are declared in git. See
+  volume schedules are declared in git; Compose state remains on the legacy
+  D4TA State Backups path until a simpler replacement is added. See
   `docs/decisions/0004-velero-rustfs-backups.md`.
 - **External watchdog** — vps0 runs Prometheus + blackbox-exporter +
   Alertmanager with config in `targets/vps0/compose/compose.yaml` and alerts to

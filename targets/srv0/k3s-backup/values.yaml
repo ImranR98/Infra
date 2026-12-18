@@ -11,16 +11,6 @@ backup:
     enabled: true
     dailyTTL: 336h
     monthlyTTL: 4320h
-  compose:
-    enabled: false
-    schedule: "15 3 * * *"
-    bucket: compose-backups
-    sshPrivateKey: ""
-    knownHosts: ""
-    sshEgressCidrs: []
-    targets: []
-    resticImage: "docker.io/restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510"
-    rsyncImage: "docker.io/instrumentisto/rsync-ssh:alpine3.23-r3-linux-amd64@sha256:ee4e9665a70742d526cea53d5d5b012990a39fbb4f87b7f094250e44ab93db5f"
   bucketImage: "public.ecr.aws/aws-cli/aws-cli:2.36.33@sha256:4a48238a344c36bdb37922c00f5364941c9decc6efe9cef70fa45c260278024b"
 
 # The upstream charts are rendered with these committed defaults when backup is
