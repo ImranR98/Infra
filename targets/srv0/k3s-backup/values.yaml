@@ -7,8 +7,6 @@ backup:
   rustfs:
     accessKey: ""
     secretKey: ""
-  velero:
-    repositoryPassword: ""
   schedules:
     enabled: true
     dailyTTL: 336h
@@ -17,7 +15,6 @@ backup:
     enabled: false
     schedule: "15 3 * * *"
     bucket: compose-backups
-    resticPassword: ""
     sshPrivateKey: ""
     knownHosts: ""
     sshEgressCidrs: []

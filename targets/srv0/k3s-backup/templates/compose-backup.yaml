@@ -58,8 +58,8 @@ spec:
               command: ["/bin/sh", "-c"]
               args:
                 - >-
-                  restic backup /stage --tag compose --host {{ $name }} &&
-                  restic forget --prune --keep-daily 14 --keep-weekly 4 --keep-monthly 6
+                  restic --insecure-no-password backup /stage --tag compose --host {{ $name }} &&
+                  restic --insecure-no-password forget --prune --keep-daily 14 --keep-weekly 4 --keep-monthly 6
               env:
                 - name: RESTIC_REPOSITORY
                   value: s3:http://rustfs-svc.{{ $.Release.Namespace }}.svc.cluster.local:9000/{{ $.Values.backup.compose.bucket }}/{{ $name }}
@@ -67,11 +67,6 @@ spec:
                   value: /tmp/restic-cache
                 - name: AWS_DEFAULT_REGION
                   value: us-east-1
-                - name: RESTIC_PASSWORD
-                  valueFrom:
-                    secretKeyRef:
-                      name: compose-backup-credentials
-                      key: RESTIC_PASSWORD
                 - name: AWS_ACCESS_KEY_ID
                   valueFrom:
                     secretKeyRef:

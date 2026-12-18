@@ -13,6 +13,14 @@ handled outside this repo by the existing Syncthing/rustic arrangement. Compose
 state is backed up by in-cluster pull CronJobs using pinned rsync/SSH and
 restic images to per-target paths in RustFS.
 
+No user-managed backup encryption keys are required: Velero uses its built-in
+Kopia repository credential (the `velero-repo-credentials` Secret is left to
+Velero), and Compose restic runs with `--insecure-no-password`. Kopia/restic
+still perform their internal encryption with the default/empty key; data at
+rest is protected by the separately encrypted destination. RustFS access
+keys/secret are storage API credentials only, kept in gitignored config and a
+cluster Secret. Restic restore commands must include `--insecure-no-password`.
+
 ## Why
 
 The previous D4TA State Backups task lived outside this repo, wrote plain
