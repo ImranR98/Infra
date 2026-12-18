@@ -56,7 +56,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: nextcloud
-          image: nextcloud:35.0.4@sha256:f5c16074b7ddf0b82f2a66083470067198480dfdf20eb3026b832cb0b70922f0
+          image: nextcloud:35.0.4@sha256:96cdc543cdb9f211d6fbd68fc0fdc81e002fe796f053f20b4b36d8d89591be60
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -252,7 +252,7 @@ spec:
       # A first boot on a fresh claim can create its data directory directly.
       containers:
         - name: postgresql
-          image: postgres:17.12-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
+          image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
           securityContext:
             runAsUser: 999
             runAsGroup: 999
