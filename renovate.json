@@ -170,12 +170,63 @@
     },
     {
       "customType": "regex",
+      "description": "Backup stack image tags (RustFS, Velero, init images) in k3s-backup values",
+      "managerFilePatterns": [
+        "/targets\\/srv0\\/k3s-backup\\/values\\.yaml$/"
+      ],
+      "matchStrings": [
+        "repository:\\s*(?<depName>[^\\s]+)\\s*\\n\\s*tag:\\s*\"?(?<currentValue>[^\\s\"]+)\"?"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Pinned Helm unittest plugin version in versions.env",
+      "managerFilePatterns": [
+        "/^versions\\.env$/"
+      ],
+      "matchStrings": [
+        "HELM_UNITTEST_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "helm-unittest/helm-unittest",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "Pinned ansible-core version in versions.env",
+      "managerFilePatterns": [
+        "/^versions\\.env$/"
+      ],
+      "matchStrings": [
+        "ANSIBLE_CORE_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "ansible/ansible",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "Pinned ansible-lint version in versions.env",
+      "managerFilePatterns": [
+        "/^versions\\.env$/"
+      ],
+      "matchStrings": [
+        "ANSIBLE_LINT_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "ansible/ansible-lint",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
       "description": "Pinned Helm version in versions.env",
       "managerFilePatterns": [
         "/^versions\\.env$/"
       ],
       "matchStrings": [
-        "^HELM_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)$"
+        "HELM_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)$"
       ],
       "depNameTemplate": "helm/helm",
       "datasourceTemplate": "github-releases",
@@ -188,7 +239,7 @@
         "/^versions\\.env$/"
       ],
       "matchStrings": [
-        "^HELMFILE_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)$"
+        "HELMFILE_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)$"
       ],
       "depNameTemplate": "helmfile/helmfile",
       "datasourceTemplate": "github-releases",
@@ -201,7 +252,7 @@
         "/^versions\\.env$/"
       ],
       "matchStrings": [
-        "^KYVERNO_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)$"
+        "KYVERNO_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
       "depNameTemplate": "kyverno/kyverno",
       "datasourceTemplate": "github-releases",
@@ -214,7 +265,7 @@
         "/^versions\\.env$/"
       ],
       "matchStrings": [
-        "^KUBECONFORM_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)$"
+        "KUBECONFORM_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
       "depNameTemplate": "yannh/kubeconform",
       "datasourceTemplate": "github-releases",
@@ -227,7 +278,7 @@
         "/^versions\\.env$/"
       ],
       "matchStrings": [
-        "^YQ_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)$"
+        "YQ_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
       "depNameTemplate": "mikefarah/yq",
       "datasourceTemplate": "github-releases",
@@ -240,7 +291,7 @@
         "/^versions\\.env$/"
       ],
       "matchStrings": [
-        "^ACTIONLINT_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)$"
+        "ACTIONLINT_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
       "depNameTemplate": "rhysd/actionlint",
       "datasourceTemplate": "github-releases",
