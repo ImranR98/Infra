@@ -279,7 +279,7 @@ spec:
   failurePolicy: abort
   targetNamespace: base
   createNamespace: false
-  version: 15.2.0
+  version: 15.4.0
   valuesContent: |-
     image:
       registry: docker.io
