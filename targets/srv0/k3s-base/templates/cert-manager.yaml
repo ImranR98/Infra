@@ -20,7 +20,7 @@ spec:
     cainjector:
       image:
         repository: quay.io/jetstack/cert-manager-cainjector
-        tag: v1.21.3
+        tag: v1.22.0
       {{- include "infra.resources" (dict "tier" "small") | nindent 6 }}
     webhook:
       image:
