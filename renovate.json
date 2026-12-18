@@ -158,30 +158,6 @@
     },
     {
       "customType": "regex",
-      "description": "Digest-pinned backup helper images in k3s-backup values",
-      "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-backup\\/values\\.yaml$/"
-      ],
-      "matchStrings": [
-        "(?:Image|image):\\s*\"?(?<depName>[^\\s\"@]+):(?<currentValue>[^@\\s\"]+)@(?<currentDigest>sha256:[a-f0-9]{64})\"?"
-      ],
-      "datasourceTemplate": "docker",
-      "versioningTemplate": "docker"
-    },
-    {
-      "customType": "regex",
-      "description": "Backup stack image tags (RustFS, Velero, init images) in k3s-backup values",
-      "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-backup\\/values\\.yaml$/"
-      ],
-      "matchStrings": [
-        "repository:\\s*(?<depName>[^\\s]+)\\s*\\n\\s*tag:\\s*\"?(?<currentValue>[^\\s\"]+)\"?"
-      ],
-      "datasourceTemplate": "docker",
-      "versioningTemplate": "docker"
-    },
-    {
-      "customType": "regex",
       "description": "Pinned Helm unittest plugin version in versions.env",
       "managerFilePatterns": [
         "/^versions\\.env$/"

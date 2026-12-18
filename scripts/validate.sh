@@ -277,7 +277,7 @@ check_psa_namespaces() {
     local rendered="$1" ok=1 name enforce warn audit
     while IFS=$'\t' read -r name enforce warn audit; do
         case "$name" in
-            platform | apps-privileged | edge | system-upgrade | backup)
+            platform | apps-privileged | edge | system-upgrade)
                 if [ "$enforce" != "privileged" ]; then
                     _err "ERROR: $name PSA enforce is '$enforce' (expected privileged)"
                     ok=0
@@ -544,21 +544,22 @@ check_helm() {
         done
     fi
 
-    local extra_chart extra_ns
-    for extra_chart in k3s-kyverno k3s-backup; do
-        [ -d "$target_dir/$extra_chart" ] || continue
-        extra_ns="${extra_chart#k3s-}"
-        ensure_chart_deps "$target_dir/$extra_chart" || { ok=0; continue; }
-        if ! helm lint "$target_dir/$extra_chart" -f "$target_dir/$extra_chart/values.yaml" >/dev/null 2>&1; then
-            _err "ERROR: helm lint failed ($extra_chart)"
+    local extra_chart="k3s-kyverno" extra_ns="kyverno"
+    if [ -d "$target_dir/$extra_chart" ]; then
+        if ensure_chart_deps "$target_dir/$extra_chart"; then
+            if ! helm lint "$target_dir/$extra_chart" -f "$target_dir/$extra_chart/values.yaml" >/dev/null 2>&1; then
+                _err "ERROR: helm lint failed ($extra_chart)"
+                ok=0
+            fi
+            if ! helm template "$TARGET-$extra_ns" "$target_dir/$extra_chart" \
+                -n "$extra_ns" -f "$target_dir/$extra_chart/values.yaml" >/dev/null 2>&1; then
+                _err "ERROR: helm template failed ($extra_chart)"
+                ok=0
+            fi
+        else
             ok=0
         fi
-        if ! helm template "$TARGET-$extra_ns" "$target_dir/$extra_chart" \
-            -n "$extra_ns" -f "$target_dir/$extra_chart/values.yaml" >/dev/null 2>&1; then
-            _err "ERROR: helm template failed ($extra_chart)"
-            ok=0
-        fi
-    done
+    fi
 
     [ "$ok" = 1 ]
 }
@@ -582,8 +583,6 @@ check_chart_repos() {
         "https://blog.pavelsklenar.com/home-assistant-helm-chart"
         "oci://ghcr.io/imranr98/charts"
         "oci://ghcr.io/rancher/local-path-provisioner/charts/local-path-provisioner"
-        "https://charts.rustfs.com"
-        "https://velero-io.github.io/helm-chart"
         "https://kyverno.github.io/kyverno"
     )
     local ok=1 f repo chart chart_file
@@ -667,8 +666,6 @@ check_shell_yaml() {
             "$INFRA_ROOT"/targets/srv0/k3s-common/Chart.yaml \
             "$INFRA_ROOT"/targets/srv0/k3s-kyverno/Chart.yaml \
             "$INFRA_ROOT"/targets/srv0/k3s-kyverno/values.yaml \
-            "$INFRA_ROOT"/targets/srv0/k3s-backup/Chart.yaml \
-            "$INFRA_ROOT"/targets/srv0/k3s-backup/values.yaml \
             "$INFRA_ROOT"/targets/srv0/k3s-deploy-meta/Chart.yaml \
             "$INFRA_ROOT"/targets/srv0/k3s-deploy-meta/values.yaml \
             "$INFRA_ROOT"/ansible 2>&1); then

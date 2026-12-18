@@ -501,12 +501,6 @@ spec:
         app: immich-postgresql
       annotations:
         checksum/immich-db-credentials: {{ .Values.IMMICH_DB_PASSWORD | sha256sum }}
-        pre.hook.backup.velero.io/container: postgresql
-        pre.hook.backup.velero.io/command: '["/bin/sh", "-c", "pg_dump -U $POSTGRES_USER -d $POSTGRES_DB -Fc -f /var/lib/postgresql/data/.velero.dump && sync"]'
-        pre.hook.backup.velero.io/on-error: Continue
-        pre.hook.backup.velero.io/timeout: 15m
-        post.hook.backup.velero.io/container: postgresql
-        post.hook.backup.velero.io/command: '["/bin/rm", "-f", "/var/lib/postgresql/data/.velero.dump"]'
     spec:
       automountServiceAccountToken: false
       securityContext:

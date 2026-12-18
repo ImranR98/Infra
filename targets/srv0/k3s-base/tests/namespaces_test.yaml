@@ -5,7 +5,7 @@ tests:
   - it: renders all namespace objects with the documented PSA split
     asserts:
       - hasDocuments:
-          count: 8
+          count: 7
       - isKind:
           of: Namespace
         documentIndex: 0
@@ -19,17 +19,9 @@ tests:
         documentIndex: 1
       - equal:
           path: metadata.name
-          value: backup
-        documentIndex: 6
-      - equal:
-          path: metadata.labels["pod-security.kubernetes.io/enforce"]
-          value: privileged
-        documentIndex: 6
-      - equal:
-          path: metadata.name
           value: kyverno
-        documentIndex: 7
+        documentIndex: 6
       - equal:
           path: metadata.labels["pod-security.kubernetes.io/enforce"]
           value: baseline
-        documentIndex: 7
+        documentIndex: 6

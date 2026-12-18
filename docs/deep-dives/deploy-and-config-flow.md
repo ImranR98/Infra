@@ -4,7 +4,8 @@
 > (`ansible/k3s-host.yml` on K3s hosts, `ansible/compose-host.yml` on Compose
 > hosts); srv0 deployment is local-push Helmfile
 > (`scripts/deploy.sh diff|apply`); policy-as-code is Kyverno + Helm schema/unit
-> tests; backups are Velero + RustFS. The lower-level details below describe the
+> tests; backups are external D4TA State Backups snapshots under `state_backups/`.
+> The lower-level details below describe the
 > chart/config model and retain some historical script references; use
 > [Operations](../reference/operations.md) and the ADRs under
 > `docs/decisions/` for commands.

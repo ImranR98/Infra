@@ -20,12 +20,6 @@ spec:
         app: linkwarden
       annotations:
         checksum/linkwarden-secrets: {{ printf "%s|%s|%s|%s" .Values.LINKWARDEN_NEXTAUTH_SECRET .Values.AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHABLE .Values.LINKWARDEN_DB_PASSWORD .Values.LINKWARDEN_MEILI_MASTER_KEY | sha256sum }}
-        pre.hook.backup.velero.io/container: postgresql
-        pre.hook.backup.velero.io/command: '["/bin/sh", "-c", "pg_dump -U $POSTGRES_USER -d $POSTGRES_DB -Fc -f /var/lib/postgresql/data/.velero.dump && sync"]'
-        pre.hook.backup.velero.io/on-error: Continue
-        pre.hook.backup.velero.io/timeout: 15m
-        post.hook.backup.velero.io/container: postgresql
-        post.hook.backup.velero.io/command: '["/bin/rm", "-f", "/var/lib/postgresql/data/.velero.dump"]'
     spec:
       runtimeClassName: kata-qemu-runtime-rs
       automountServiceAccountToken: false

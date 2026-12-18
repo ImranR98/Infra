@@ -8,10 +8,6 @@ repositories:
     url: https://grafana.github.io/helm-charts
   - name: kyverno
     url: https://kyverno.github.io/kyverno/
-  - name: velero
-    url: https://velero-io.github.io/helm-chart/
-  - name: rustfs
-    url: https://charts.rustfs.com
 
 releases:
   - name: srv0-base
@@ -38,15 +34,6 @@ releases:
       - targets/srv0/k3s-kyverno/values.yaml
     needs:
       - kyverno/srv0-kyverno
-
-  - name: srv0-backup
-    namespace: backup
-    chart: targets/srv0/k3s-backup
-    values:
-      - targets/srv0/k3s-backup/values.yaml
-      - config/srv0/values.yaml
-    needs:
-      - base/srv0-base
 
   - name: srv0-apps
     namespace: apps

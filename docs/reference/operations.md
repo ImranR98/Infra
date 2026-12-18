@@ -77,7 +77,7 @@ bash scripts/deploy.sh apply    # Helmfile apply + verify-srv0 health gate
 `deploy.sh` requires a clean tree, validates the repo, records the Git revision
 in `srv0-deploy-info`, applies `helmfile.yaml.gotmpl` in dependency order, and
 waits for workloads and K3s HelmChart Jobs. `helmfile.yaml.gotmpl` owns
-`srv0-base`, `srv0-kyverno`, `srv0-backup`, `srv0-apps`, `srv0-edge` and
+`srv0-base`, `srv0-kyverno`, `srv0-apps`, `srv0-edge` and
 `srv0-deploy-meta`. See `docs/decisions/0001-local-push-deployment.md`.
 
 One-time bootstrap before the first Helmfile deploy (or when SUC changes):
@@ -257,34 +257,25 @@ See the `renovate-pr-ops` skill for the full PR/deploy workflow.
 
 ## Backups
 
-Backups use Velero + RustFS (`targets/srv0/k3s-backup`). The stack stays disabled
-until the optional `backup:` block is filled in `config/srv0/values.yaml`; the
-commented example is in `targets/srv0/config_template/values.yaml`. Velero
-schedules select PVCs by label (`auto-backup=true`), and every PVC carries an
-explicit true/false decision. There is no user-managed backup repository
-password: Velero uses its built-in Kopia credential; RustFS S3 credentials
-remain storage API auth. See `docs/decisions/0004-velero-rustfs-backups.md`
-and [Storage and backups](../deep-dives/storage-and-backups.md).
+The backup task keeps the newest two snapshots under
+`state_backups/snapshots/<UTC timestamp>/` (`latest` points at the newest).
+Layout, labels/exclusions, Syncthing replication, and restore semantics are in
+[Storage and backups](../deep-dives/storage-and-backups.md).
 
 ```bash
-# Status and schedules
-kubectl -n backup get backupstoragelocation,schedule,backup
-kubectl -n backup get podvolumebackup
-
-# On-demand backup and restore into scratch
-velero backup create manual-check --from-schedule daily-state --wait
-velero backup describe manual-check --details
-velero restore create --from-backup manual-check --include-namespaces apps
+bash scripts/state-restore.sh list
+bash scripts/state-restore.sh restore [snapshot] [--live]
+bash scripts/state-restore.sh db <ns/pvc> [snapshot]
+bash scripts/state-restore.sh compose srv0|vps0 [snapshot] [--live]
 ```
 
-Postgres pods run a Velero pre-backup hook that writes a logical dump into the
-database volume before the file-system copy. Do restore drills into scratch
-databases/namespaces, never directly over live data. Restoring after a cluster
-loss is GitOps-first (Ansible + Helmfile recreate the cluster) followed by
-Velero volume-data restore. Compose state is not covered by Velero; the legacy
-D4TA State Backups task remains the interim Compose-state backup until a
-simpler replacement is added. RustFS data replication off srv0 is handled
-externally.
+`restore` and `compose` stage by default; `--live` replaces data, may require
+root, and `restore --live` expects the apps stopped. `compose vps0` uses
+`VPS0_HOST` (defaults to `PUBLIC_EXPOSURE_HOST` from `config/srv0/compose.env`)
+and `SSH_KEY_FILE` (defaults to `~/.ssh/id_ed25519`). For a Postgres restore
+drill, stage the snapshot and restore the dump into a scratch database, not the
+live one; use `pg_restore --clean --if-exists` with the owning app stopped, then
+verify app startup, login, a write, and sequence health.
 
 ## Maintenance
 

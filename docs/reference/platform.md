@@ -294,10 +294,10 @@ exports (`linkwarden-db` and `nextcloud-db` with `anonuid/anongid=999`;
 `LAN_CIDR` plus `10.42.0.0/16`; no wildcard client. New `nfs-apps` PVs carry
 `mountPermissions: "0777"`; do not add another `no_root_squash` export without
 reviewing the entrypoint and documenting it in
-[Security review](security.md#accepted-risks). Every PVC carries an explicit
-`auto-backup: "true"` or `"false"` label; Velero backs up only `true` volumes.
-Path-level exclusions are not supported by Velero volume policies; split
-rebuildable caches into separate unlabelled PVCs if they should not be copied.
+[Security review](security.md#accepted-risks). PVCs labelled
+`auto-backup: "true"` are copied by the backup task; use
+`backup.infra/exclude` for rebuildable caches and leave replaceable bulk data
+unlabelled (explicit `false` labels are also accepted).
 
 ## Helm
 
@@ -307,9 +307,8 @@ allowlist, validates values schemas, runs Helm unit tests, renders app-template
 HelmChart CRs, and runs Kyverno CLI policies. Pin
 `image.repository`/`image.tag` on app-version-sensitive charts so Renovate
 tracks the app, not just the chart. CRD-bearing infrastructure charts
-(Kyverno/Velero/RustFS) are direct Helmfile releases under
-`targets/srv0/k3s-kyverno` and `targets/srv0/k3s-backup` with committed
-`Chart.lock` files; srv0 deployment is `scripts/deploy.sh`.
+(Kyverno) are direct Helmfile releases under `targets/srv0/k3s-kyverno` with
+committed `Chart.lock` files; srv0 deployment is `scripts/deploy.sh`.
 
 ## Compose targets
 

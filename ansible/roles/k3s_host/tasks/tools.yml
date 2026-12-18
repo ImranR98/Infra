@@ -325,7 +325,5 @@
   loop:
     - {name: grafana, url: https://grafana.github.io/helm-charts}
     - {name: kyverno, url: https://kyverno.github.io/kyverno/}
-    - {name: velero, url: https://velero-io.github.io/helm-chart/}
-    - {name: rustfs, url: https://charts.rustfs.com}
   when: item.name not in (k3s_host_helm_repos.stdout | from_json | map(attribute='name') | list)
   changed_when: true

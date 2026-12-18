@@ -200,8 +200,8 @@ CIDR `10.42.0.0/16`, never `*`) backed by
 state tree; keygen writes as root while `/exports/apps` uses `root_squash`, so
 do not widen this exception or add another without review. Keygen uses
 `umask 077`, `chmod 700 /wg`, and `chmod 600` on key/profile files. The chart
-comment calls the PVC auto-backup, but the PVC manifest has no
-`auto-backup: "true"` label; verify backup coverage if you rely on it.
+PVC is labelled `auto-backup: "true"`; keep that label when changing the
+claim.
 
 ### Pod shape
 

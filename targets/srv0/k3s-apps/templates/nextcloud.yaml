@@ -30,12 +30,6 @@ spec:
         egress-proxy: "true"
       annotations:
         checksum/nextcloud-secrets: {{ printf "%s|%s|%s" .Values.NEXTCLOUD_ADMIN_USER .Values.NEXTCLOUD_ADMIN_PASSWORD .Values.NEXTCLOUD_DB_PASSWORD | sha256sum }}
-        pre.hook.backup.velero.io/container: postgresql
-        pre.hook.backup.velero.io/command: '["/bin/sh", "-c", "pg_dump -U $POSTGRES_USER -d $POSTGRES_DB -Fc -f /var/lib/postgresql/data/.velero.dump && sync"]'
-        pre.hook.backup.velero.io/on-error: Continue
-        pre.hook.backup.velero.io/timeout: 15m
-        post.hook.backup.velero.io/container: postgresql
-        post.hook.backup.velero.io/command: '["/bin/rm", "-f", "/var/lib/postgresql/data/.velero.dump"]'
     spec:
       runtimeClassName: kata-qemu-runtime-rs
       automountServiceAccountToken: false
@@ -223,6 +217,8 @@ metadata:
   namespace: apps
   labels:
     auto-backup: "true"
+  annotations:
+    backup.infra/exclude: "apps core dist 3rdparty lib custom_apps"
 spec:
   accessModes:
     - ReadWriteMany

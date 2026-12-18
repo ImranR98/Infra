@@ -57,14 +57,12 @@ stated re-review trigger.
   `targets/srv0/k3s-kyverno` and are tested with the same Kyverno CLI applied in
   validation/CI. Use `policies.kyverno.io/v1` `ValidatingPolicy` resources, not
   legacy `ClusterPolicy`. Pod Security Admission remains the namespace baseline.
-- **Backups** — Velero + RustFS live in `targets/srv0/k3s-backup`. Every PVC
-  must carry an explicit `auto-backup: "true"` or `"false"` decision (or
-  `backup.infra/skip: "true"`); path-level `backup.infra/exclude` annotations are
-  obsolete because Velero volume policies do not support them. RustFS data is
-  local to srv0; off-machine replication is external to this repo. Velero
-  volume schedules are declared in git; Compose state remains on the legacy
-  D4TA State Backups path until a simpler replacement is added. See
-  `docs/decisions/0004-velero-rustfs-backups.md`.
+- **Backups** — scheduled D4TA State Backups write snapshots under
+  `state_backups/` (Syncthing-replicated). Label PVCs `auto-backup: "true"` for
+  snapshot discovery and use `backup.infra/exclude` for rebuildable caches;
+  replaceable bulk data stays unlabelled. Keep the `d4ta-flow-backup` RBAC in
+  `srv0-base`/`srv0-apps` scoped to Postgres dumps. See
+  `docs/decisions/0004-state-backups.md`.
 - **External watchdog** — vps0 runs Prometheus + blackbox-exporter +
   Alertmanager with config in `targets/vps0/compose/compose.yaml` and alerts to
   the external ntfy.sh fallback topic. Uptime Kuma was retired; do not add
@@ -118,9 +116,8 @@ stated re-review trigger.
   chart's `crds/` installs them on first install, and
   `scripts/apply-traefik-crds.sh` re-renders the pinned version and applies CRDs
   server-side on upgrades. Do not re-enable the addon or add a Traefik ClusterRole.
-- **PSA split** — `platform`, `apps-privileged` and `backup` (Velero
-  node-agent hostPath) are the workload exception namespaces; `edge` is
-  privileged because Traefik needs hostPorts, and
+- **PSA split** — `platform` and `apps-privileged` are the workload exception
+  namespaces; `edge` is privileged because Traefik needs hostPorts, and
   `system-upgrade`/`kube-system` are system exceptions. `base`, `apps` and
   `kyverno` enforce `baseline`. Put new
   hostNetwork/hostPath/hostPort/added-capability/`spc_t`/root workloads in the

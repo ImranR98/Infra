@@ -303,8 +303,8 @@ groups:
                 uid: prometheus
               editorMode: code
               expr: |
-                absent(d4ta_jobs_task_last_run_ok{task=~"YTMusic.*|Wine Game Saves"})
-                or d4ta_jobs_task_last_run_ok{task=~"YTMusic.*|Wine Game Saves"} < bool 1
+                absent(d4ta_jobs_task_last_run_ok{task=~"State Backups|YTMusic.*|Wine Game Saves"})
+                or d4ta_jobs_task_last_run_ok{task=~"State Backups|YTMusic.*|Wine Game Saves"} < bool 1
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -338,6 +338,7 @@ groups:
                 uid: prometheus
               editorMode: code
               expr: |
+                (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="State Backups"} > bool 172800)
                 or (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="YTMusic Downloads"} > bool 172800)
                 or (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="Wine Game Saves"} > bool 691200)
               instant: true

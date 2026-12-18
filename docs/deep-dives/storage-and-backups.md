@@ -2,18 +2,6 @@
 
 Back to [docs index](../README.md).
 
-> **Current backup implementation:** Velero + RustFS in
-> `targets/srv0/k3s-backup` (enable via the optional `backup:` block in
-> `config/srv0/values.yaml`, documented in `targets/srv0/config_template/values.yaml`).
-> PVCs opt in with `auto-backup: "true"` and explicit `"false"` otherwise;
-> path-level `backup.infra/exclude` annotations are obsolete. Postgres pods dump
-> logically before backup. Compose state is not covered by Velero; the legacy
-> D4TA State Backups task remains the interim Compose-state backup until a
-> simpler replacement is added. Off-machine replication of RustFS is external.
-> See [ADR 0004](../decisions/0004-velero-rustfs-backups.md). The D4TA State
-> Backups and `state_backups` sections below describe that legacy path and the
-> old snapshots.
-
 This page explains where persistent data physically lives in this homelab, how
 Kubernetes and Compose expose it to containers, how the in-cluster NFS server
 and its permission rules work, and how snapshots, Syncthing, and manual
@@ -22,9 +10,9 @@ restores fit together.
 ## The one-sentence version
 
 Most durable state is a directory on `srv0`'s host filesystem exposed as a
-Kubernetes PersistentVolume (or a Compose bind mount); labelled Kubernetes
-volumes are backed up by Velero to in-cluster RustFS, while Compose state
-remains on the legacy Syncthing-replicated `state_backups` path until replaced.
+Kubernetes PersistentVolume (or a Compose bind mount); the pieces that need
+protecting are snapshotted by a scheduled D4TA FL0W task into
+`state_backups/`, which Syncthing replicates to the other trusted machines.
 
 ```text
 srv0 host filesystem (LUKS root)
@@ -399,11 +387,13 @@ listed in `backup.infra/exclude` (documented as tokens/globs of rebuildable cach
 `logs MediaCover Backups logs.db`, `cache favicons`, `metadata log`,
 `model_cache backup.db`, `index-*.db index-v2`, `backups wyoming-piper-data
 wyoming-whisper-data`). Both `nfs-apps` and `local-apps` PVCs are labelled in
-the templates (nextcloud DB/data, Linkwarden data/DB/Meili, Immich DB,
-qBittorrent config, Syncthing config, Home Assistant config, Frigate config,
-Jellyfin config, Radarr/Sonarr/Prowlarr configs, FreshRSS data/extensions,
-ntfy, Seerr, OpenPodSync, FMD, FMD Stats, D4TA TAG5). Charts that cannot label
-an inline PVC get a separately created PVC (e.g. `seerr-config` in `arr-apps.yaml`). Also
+the templates (nextcloud DB/data, Linkwarden data/DB, Immich DB, Authelia DB,
+Grafana, qBittorrent config, Syncthing config, Home Assistant config, Frigate
+config, Jellyfin config, Radarr/Sonarr/Prowlarr configs, FreshRSS
+data/extensions, ntfy, Seerr, OpenPodSync, FMD, FMD Stats, FileBrowser,
+Navidrome data, Mosquitto, Open WebUI data, remote-access VPN, D4TA TAG5).
+Charts that cannot label an inline PVC get a separately created PVC (e.g.
+`seerr-config` in `arr-apps.yaml`). Also
 captured:
 
 - **DB dumps** under `db-dumps/<ns>/<pvc>/`: `postgres.dump` for Postgres,
@@ -419,11 +409,12 @@ captured:
 
 ### What is not backed up
 
-- **Unlabelled PVCs.** The documented discovery mechanism is the PVC label. Unlabelled
-  examples include bulk media/recordings (`jellyfin-tv`, `jellyfin-youtube`,
-  `arrstack-media`, `frigate-media`), Immich library/ML cache, Prometheus/Loki,
-  Authelia DB/session, Open WebUI, FileBrowser, Navidrome, Mosquitto,
-  CrowdSec, and D4TA's hostPath config/ledger/WATXT claims. Bulk media,
+- **Unlabelled or `auto-backup: "false"` PVCs.** The documented discovery
+  mechanism is the PVC label. Examples include bulk media/recordings
+  (`jellyfin-tv`, `jellyfin-youtube`, `arrstack-media`, `frigate-media`),
+  Immich library/ML cache, Prometheus/Loki, Authelia session, Open WebUI
+  pipelines, Linkwarden Meilisearch, Navidrome music, CrowdSec, D4TA
+  helper/home claims, and the static hostPath Main-tree claims. Bulk media,
   recordings, and rebuildable caches are deliberately left out.
 - **HostPath Main-tree data** (documents, media, backups, D4TA config/ledger,
   etc.) is not copied by the PVC-label task; accepted-risk Syncthing sync

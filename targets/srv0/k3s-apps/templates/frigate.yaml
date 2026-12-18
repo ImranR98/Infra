@@ -358,6 +358,8 @@ metadata:
   namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   labels:
     auto-backup: "true"
+  annotations:
+    backup.infra/exclude: "model_cache backup.db"
 spec:
   accessModes:
     - ReadWriteOnce

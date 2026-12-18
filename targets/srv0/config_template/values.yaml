@@ -457,19 +457,6 @@ d4ta:
     tokenSecretName: d4ta-ntfy-token
     tokenKey: token
 
-# ====== Backups (Velero + RustFS) ======
-# Optional. Leave commented/absent to keep the backup stack disabled. To enable,
-# copy the `backup:` block into config/srv0/values.yaml and fill the secrets.
-# The Velero/RustFS charts and schedules live in targets/srv0/k3s-backup.
-# No backup encryption passwords are managed: Velero uses its built-in Kopia
-# repository credential. The RustFS S3 credentials below are storage API
-# credentials, not backup encryption keys.
-# backup:
-#   enabled: true
-#   rustfs:
-#     accessKey: "change_me"
-#     secretKey: "change_me"
-
 # ====== Infra paths (k3s-chart-only, machine/env layout) ======
 # Repo path. Defaults to <MAIN_PARENT_DIR>/Main/Infra. Drives the infra
 # hostpath PV (Renovate + FL0W) and state_backups; the PV claim, not a

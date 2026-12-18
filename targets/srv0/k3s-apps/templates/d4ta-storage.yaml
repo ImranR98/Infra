@@ -53,8 +53,8 @@ spec:
 {{- end }}
 ---
 # TAG5 media index and generated assets. SQLite needs a real local filesystem;
-# the chart mounts this claim at /data. Velero copies the whole labelled claim;
-# Velero 1.18 volume policies do not support path-level exclusions.
+# the chart mounts this claim at /data. The backup task copies the claim, with
+# the rebuildable caches excluded by the annotation.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -62,6 +62,8 @@ metadata:
   namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   labels:
     auto-backup: "true"
+  annotations:
+    backup.infra/exclude: "thumbs,previews,face-thumbs,models"
 spec:
   accessModes:
     - ReadWriteOnce

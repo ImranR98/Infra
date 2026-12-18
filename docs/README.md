@@ -79,10 +79,8 @@ without a forward-auth filter where they provide their own authentication.
 
 - **Renovate** runs as the `renovate-daily` CronJob in `base`; app repos auto-merge
   non-major updates after `test`, Infra PRs are a manual gate.
-- **Backups** use Velero + in-cluster RustFS (`backup` namespace, disabled until
-  the optional `backup:` config block is filled) with explicit PVC labels and
-  Velero schedules. Compose state is pulled by in-cluster backup CronJobs to
-  RustFS; off-machine replication of the RustFS data is handled externally.
+- **Backup/archive jobs** run on a schedule in `apps` and write snapshots under
+  `state_backups/`.
 - **External watchdog** on `vps0`: Prometheus + blackbox-exporter + Alertmanager
   probe srv0 health endpoints and notify through the `ntfy.sh` fallback topic.
 - **Syncthing** on `srv0`, `pc`, `bigpc`, and `deck` replicates selected data.
