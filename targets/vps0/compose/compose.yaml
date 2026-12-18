@@ -440,7 +440,7 @@ services:
             - "--experimental.plugins.geoblock.modulename=github.com/PascalMinder/geoblock"
             - "--experimental.plugins.geoblock.version=v0.3.9"
             - "--experimental.plugins.crowdsec-bouncer-traefik-plugin.modulename=github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin"
-            - "--experimental.plugins.crowdsec-bouncer-traefik-plugin.version=v1.8.4"
+            - "--experimental.plugins.crowdsec-bouncer-traefik-plugin.version=v1.8.5"
             - "--providers.docker.endpoint=unix:///socket/docker.sock"
             - "--providers.docker.network=traefik"
         ports:
