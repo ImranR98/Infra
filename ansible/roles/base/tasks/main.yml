@@ -10,6 +10,17 @@
     name: "{{ base_common_packages + base_distro_packages }}"
     state: present
 
+- name: Check for existing Node.js and npm
+  ansible.builtin.command:
+    cmd: "{{ item }} --version"
+  loop:
+    - node
+    - npm
+  register: base_node_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
 - name: Install Node packages for the local Renovate helper
   ansible.builtin.package:
     name:
@@ -18,4 +29,5 @@
     state: present
   when:
     - base_install_node_packages | bool
-    - ansible_facts['os_family'] == 'RedHat' or ansible_facts['os_family'] == 'Debian'
+    - ansible_facts['os_family'] in ['RedHat', 'Debian']
+    - base_node_check.results | selectattr('rc', 'ne', 0) | list | length > 0
