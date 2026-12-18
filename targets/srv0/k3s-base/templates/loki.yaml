@@ -11,7 +11,7 @@ spec:
   failurePolicy: abort
   targetNamespace: base
   createNamespace: false
-  version: 22.4.0
+  version: 22.5.0
   valuesContent: |-
     deploymentMode: SingleBinary
     # Loki only needs configmap/secret access for the optional rules sidecar.
