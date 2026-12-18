@@ -40,15 +40,15 @@
       {{ ['docker', 'compose', '-p', inventory_hostname,
           '-f', 'targets/' ~ inventory_hostname ~ '/compose/compose.yaml']
          + (['-f', 'targets/' ~ inventory_hostname ~ '/compose/compose.private.yaml']
-            if compose_deploy_private.stat.exists else [])
+            if compose_deploy_private.exists else [])
          + (['--env-file', 'config/' ~ inventory_hostname ~ '/compose.env']
-            if compose_deploy_env.stat.exists else [])
+            if compose_deploy_env.exists else [])
          + ['--env-file', 'targets/' ~ inventory_hostname ~ '/compose/.env',
             'up', '-d', '--remove-orphans'] }}
     chdir: "{{ infra_root }}"
   when:
     - compose_deploy_file.stat.exists
-    - (not compose_deploy_config_dir.stat.exists) or compose_deploy_env.stat.exists
+    - (not compose_deploy_config_dir.exists) or compose_deploy_env.exists
   register: compose_deploy_result
   changed_when: >-
     'Started' in compose_deploy_result.stdout or
