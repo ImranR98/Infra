@@ -1,0 +1,110 @@
+# Prometheus chart CR and data PVC.
+---
+# Prometheus is the metrics store: Alloy remote-writes the scraped samples and
+# Grafana queries it as the alerting datasource. The upstream chart keeps the
+# existing 200Gi NFS PVC; there is no custom Deployment/Service to maintain.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: prometheus-data-pvc
+  namespace: base
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 200Gi
+  storageClassName: nfs-apps
+---
+{{- $promResources := include "infra.resources" (dict "tier" "xlarge" "cpuLimit" "1") | fromYaml }}
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: prometheus
+  namespace: base
+spec:
+  chart: prometheus
+  repo: https://prometheus-community.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: base
+  createNamespace: false
+  version: 31.3.1
+  valuesContent: |-
+    rbac:
+      create: false
+    serviceAccounts:
+      server:
+        create: false
+        name: default
+    alertmanager:
+      enabled: false
+    kube-state-metrics:
+      enabled: false
+    prometheus-node-exporter:
+      enabled: false
+    prometheus-pushgateway:
+      enabled: false
+    networkPolicy:
+      enabled: false
+    # Alloy is the only scraper; disable the chart's built-in discovery jobs
+    # so Prometheus needs no Kubernetes API credentials.
+    scrapeConfigs:
+      prometheus:
+        enabled: false
+      kubernetes-api-servers:
+        enabled: false
+      kubernetes-nodes:
+        enabled: false
+      kubernetes-nodes-cadvisor:
+        enabled: false
+      kubernetes-service-endpoints:
+        enabled: false
+      kubernetes-service-endpoints-slow:
+        enabled: false
+      prometheus-pushgateway:
+        enabled: false
+      kubernetes-services:
+        enabled: false
+      kubernetes-pods:
+        enabled: false
+      kubernetes-pods-slow:
+        enabled: false
+    configmapReload:
+      prometheus:
+        image:
+          repository: quay.io/prometheus-operator/prometheus-config-reloader
+          tag: v0.96.0
+          digest: sha256:02d6d5a3370df886addab82bc6c117c7b103899964e886d919a12bdd3a775a2d
+    server:
+      fullnameOverride: prometheus
+      podLabels:
+        app: prometheus
+      automountServiceAccountToken: false
+      image:
+        repository: docker.io/prom/prometheus
+        tag: v3.17.0
+        digest: sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+      persistentVolume:
+        existingClaim: prometheus-data-pvc
+        mountPath: /data
+      retention: 180d
+      extraFlags:
+        - web.enable-lifecycle
+        - web.enable-remote-write-receiver
+      service:
+        servicePort: 9090
+      resources:
+{{ toYaml $promResources.resources | indent 10 }}
+      securityContext:
+        runAsUser: 65534
+        runAsNonRoot: true
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+        seLinuxOptions:
+          level: s0
+      containerSecurityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+        readOnlyRootFilesystem: true

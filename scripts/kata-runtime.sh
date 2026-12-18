@@ -6,11 +6,8 @@
 # changed. RuntimeClass and workload opt-in live in the base/apps charts.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 KATA_VERSION="4.4.0"
 KATA_CHART="oci://ghcr.io/kata-containers/kata-deploy-charts/kata-deploy"
@@ -28,16 +25,16 @@ Usage: $(basename "$0") <install|uninstall> [node]
 Runs with the caller's kubectl access. Requires helm, kubectl, python3 + PyYAML.
 The base chart owns the RuntimeClass; apps opt in with a runtimeClassName.
 EOF
-    exit 1
+    exit "${1:-1}"
 }
 
 action="${1:-}"
 case "$action" in
     install | uninstall) ;;
-    -h | --help) usage ;;
-    *) usage ;;
+    -h | --help) usage 0 ;;
+    *) usage 1 ;;
 esac
-[ $# -le 2 ] || usage
+[ $# -le 2 ] || usage 2
 
 for tool in kubectl helm python3; do
     command -v "$tool" >/dev/null 2>&1 || {

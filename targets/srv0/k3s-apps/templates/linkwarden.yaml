@@ -1,5 +1,4 @@
 ---
----
 # Linkwarden app + PostgreSQL + Meilisearch share one Kata microVM. The app
 # talks to its private dependencies over localhost; no database Services or
 # app-to-DB NetworkPolicies are needed.

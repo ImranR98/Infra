@@ -35,14 +35,14 @@
         },
         {
             "module": "traefik_geoblock_allowed_requests_k8s",
-            "loggerArg": "kube-system",
+            "loggerArg": "edge",
             "ntfyTopic": "traefik",
             "defaultPriority": "1",
             "enabled": true
         },
         {
             "module": "traefik_accesslogs_custom_k8s",
-            "loggerArg": "kube-system",
+            "loggerArg": "edge",
             "ntfyTopic": "logtfy",
             "parserArg": "DownstreamStatus\":200,.*fmd.*requestAccess",
             "enabled": true
@@ -51,15 +51,15 @@
 }
 {{- end -}}
 # RBAC for pod log reading — namespaced Roles instead of a ClusterRole:
-# logtfy only tailes pods in apps (its own targets), base (authelia logins),
-# and kube-system (traefik geoblock/access logs). See logtfy.json
-# loggerArg values for the authoritative list.
+# logtfy only reads pods in apps (its own targets), base (Authelia logins),
+# and edge (Traefik geoblock/access logs). See logtfy.json loggerArg values
+# for the authoritative list.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: logtfy-service-account
   namespace: apps
-{{- range $ns := list "apps" "base" "kube-system" }}
+{{- range $ns := list "apps" "base" "edge" }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

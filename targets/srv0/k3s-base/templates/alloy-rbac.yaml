@@ -1,7 +1,8 @@
 # Static Alloy collector identity and RBAC.
 #
-# The collectors are installed from the upstream `alloy` chart by
-# templates/alloy-charts.yaml. Keep the identity and the read-only discovery
+# The collectors are installed from the upstream `alloy` chart dependency
+# declared in k3s-base/Chart.yaml and rendered by the Alloy chart values in
+# k3s-base/values.yaml. Keep the identity and the read-only discovery
 # rules here so no operator-owned child release can recreate the upstream
 # chart's default Secret-reading ClusterRole.
 apiVersion: v1

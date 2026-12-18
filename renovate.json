@@ -279,26 +279,6 @@
       "overridePackageName": "ghcr.io/authelia/authelia"
     },
     {
-      "description": "Headlamp charts use the ghcr.io registry; track the actual image",
-      "matchDatasources": [
-        "docker"
-      ],
-      "matchPackageNames": [
-        "headlamp-k8s/headlamp"
-      ],
-      "overridePackageName": "ghcr.io/headlamp-k8s/headlamp"
-    },
-    {
-      "description": "Seerr charts use the ghcr.io registry; track the actual image",
-      "matchDatasources": [
-        "docker"
-      ],
-      "matchPackageNames": [
-        "seerr-team/seerr"
-      ],
-      "overridePackageName": "ghcr.io/seerr-team/seerr"
-    },
-    {
       "description": "immich postgres: same-shape tags only (major-vectorchordX.Y.Z-pgvectorA.B.C), locked to the current postgres major via the compatibility group so pg-major jumps stay manual",
       "matchPackageNames": [
         "ghcr.io/immich-app/postgres"

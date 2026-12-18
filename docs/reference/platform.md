@@ -169,13 +169,15 @@ policy model, Squid ACLs, exceptions, `NO_PROXY` quirks, and
 
 ## Pod security baseline
 
-Native app workloads set `automountServiceAccountToken: false` (except Logtfy,
-which reads pod logs through the API), `allowPrivilegeEscalation: false`, drop
-`ALL` capabilities with explicit adds, and use `RuntimeDefault` seccomp. `base`
+Native app workloads set `automountServiceAccountToken: false` (except Logtfy
+for pod logs through the API, D4TA FL0W for pod exec/backups, and Headlamp for
+the Kubernetes API), `allowPrivilegeEscalation: false`, drop `ALL` capabilities
+with explicit adds, and use `RuntimeDefault` seccomp. `base`
 and `apps` enforce PSA `baseline` with `audit`/`warn: restricted`; privileged
 holdouts live in the exception namespaces. `validate.sh` checks the baseline on
-rendered native app workloads. Helm chart apps carry the same fields through
-their chart values.
+rendered native workloads in `apps` (including rendered app-template CRs);
+upstream Helm chart apps carry the same fields through their chart values and
+are verified after rollout.
 
 ## Edge and routing
 

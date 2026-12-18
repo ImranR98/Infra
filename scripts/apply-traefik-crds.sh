@@ -6,11 +6,20 @@
 # chart and applies only its CustomResourceDefinitions server-side.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
+
+usage() {
+    echo "Usage: $(basename "$0")" >&2
+    echo "Re-renders and applies the Traefik CRDs for the pinned chart version." >&2
+    exit "${1:-1}"
+}
+case "${1:-}" in
+    -h | --help) usage 0 ;;
+    "") ;;
+    *) echo "Error: unexpected argument '$1'" >&2; usage 2 ;;
+esac
+[ $# -le 1 ] || { echo "Error: unexpected arguments: $*" >&2; usage 2; }
 
 base_chart="$INFRA_ROOT/targets/srv0/k3s-base"
 values="$base_chart/values.yaml"

@@ -1,14 +1,14 @@
 {{/*
 Shared egress-proxy settings for srv0.
 
-The proxy lives in base and is an explicit HTTP(S) forward proxy. During the
-log-only phase, apps keep direct egress as a fallback; apps that honor the
-standard proxy env vars show up in the Squid access log. The NO_PROXY list
-covers cluster, LAN, and the public home domain so app-to-app and ingress
-traffic stays direct. It also lists the public-exposure hub IP (10.99.0.1) and
-BIGPC_HOST exactly: Node's EnvHttpProxyAgent does not treat CIDR entries as host
-bypasses, and D4TA FL0W reaches the archive agents on 10.99.0.1:8788 and
-BIGPC_HOST:8788.
+The proxy lives in base and is an explicit HTTP(S) forward proxy. In enforce
+mode, labelled apps lose direct internet egress and use the strict (:3128) or
+broad (:3129) listener according to their ConfigMap. The NO_PROXY list covers
+cluster and LAN names/ranges so app-to-app and ingress traffic stays direct;
+public home-domain hosts are intentionally reached through the proxy. It also
+lists the public-exposure hub IP (10.99.0.1) and BIGPC_HOST exactly: Node's
+EnvHttpProxyAgent does not treat CIDR entries as host bypasses, and D4TA FL0W
+reaches the archive agents on 10.99.0.1:8788 and BIGPC_HOST:8788.
 */}}
 {{- define "infra.proxyUrl" -}}
 http://egress-proxy.base.svc.cluster.local:3128

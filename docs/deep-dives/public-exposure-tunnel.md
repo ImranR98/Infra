@@ -426,7 +426,7 @@ for the hub peer), destination `10.99.0.2`, and injects it as arriving on
   Traefik pod, which is why the `FORWARD` accepts matter too.
 
 Before Traefik sees it, the Kubernetes NetworkPolicy in
-`targets/srv0/k3s-base/templates/namespaces.yaml` applies:
+`targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` applies:
 
 ```yaml
 - from:
@@ -643,7 +643,7 @@ and `traefik` topic names on srv0's `NTFY_FALLBACK_PREFIX`).
 | srv0 host firewall + startup | `targets/srv0/compose/files/public-exposure/client-entrypoint.sh` |
 | CGNAT path watchdog | `targets/srv0/compose/files/public-exposure/tunnel-watch.sh` |
 | srv0 Traefik `websecure-proxy` + PROXY trust | `targets/srv0/k3s-base/templates/traefik.yaml` |
-| srv0 K8s NetworkPolicy allowing hub → Traefik | `targets/srv0/k3s-base/templates/namespaces.yaml` |
+| srv0 K8s NetworkPolicy allowing hub → Traefik | `targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` |
 | qBittorrent pod peer config | `targets/srv0/k3s-apps/templates/qbittorrent.yaml` |
 | Design docs | `docs/README.md#tunnels-and-remote-access`, `docs/reference/platform.md#edge-and-routing`, `docs/reference/security.md` |
 

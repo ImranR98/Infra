@@ -182,7 +182,6 @@ spec:
         externalSecret:
           name: crowdsec-secrets
 ---
----
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

@@ -212,12 +212,9 @@ config/password. `srv0`'s
 Compose file is only the public-exposure sidecar with read-only config/script
 binds (no state bind today), though restore supports `srv0`. `prereqs.sh`
 creates `$STATE_ROOT/` bind dirs owned by `<MY_UID>`, chowns mounted secret
-files so containers running as `<MY_UID>` can read them, and tries to seed
-`traefik/acme.json` (0600). Note a discrepancy: `vps0` mounts the directory
-`${COMPOSE_STATE_DIR}/traefik/acme` at `/acme` (Traefik actually writes
-`traefik/acme/acme.json`), while `prereqs.sh` writes the sibling
-`traefik/acme.json`; verify the live path. Docker-created root bind dirs are a
-common permission failure. Binds outside the state tree (Syncthing homes, llama
+files so containers running as `<MY_UID>` can read them, and seeds
+`traefik/acme/acme.json` (0600) for the vps0 `/acme` mount. Docker-created root
+bind dirs are a common permission failure. Binds outside the state tree (Syncthing homes, llama
 model trees) are not part of Compose state restore.
 
 ---
@@ -375,9 +372,8 @@ risk AR-12).
 at `/var/log/traefik/`. The container sees `/acme/acme.json`; the host sees
 `<INFRA_STATE_DIR>/compose_live_state/traefik/acme/acme.json` (under the
 checkout owner's `~/infra_state`). `prereqs.sh` creates the bind dir owned by
-`<MY_UID>`, but seeds a sibling `traefik/acme.json` rather than
-`traefik/acme/acme.json`; verify/fix ownership at the directory the container
-actually writes. A root-created dir breaks writes until fixed.
+`<MY_UID>` and seeds `traefik/acme/acme.json` (0600). A root-created dir breaks
+writes until fixed.
 
 ---
 ## 5. Backups
@@ -394,7 +390,7 @@ the templates (nextcloud DB/data, Linkwarden data/DB/Meili, Immich DB,
 qBittorrent config, Syncthing config, Home Assistant config, Frigate config,
 Jellyfin config, Radarr/Sonarr/Prowlarr configs, FreshRSS data/extensions,
 ntfy, Seerr, OpenPodSync, FMD, FMD Stats, D4TA TAG5). Charts that cannot label
-an inline PVC get a separately created PVC (e.g. `seerr-config` in `seerr.yaml`). Also
+an inline PVC get a separately created PVC (e.g. `seerr-config` in `arr-apps.yaml`). Also
 captured:
 
 - **DB dumps** under `db-dumps/<ns>/<pvc>/`: `postgres.dump` for Postgres,

@@ -47,7 +47,7 @@ python3 .../falco-events.py --loki-url http://127.0.0.1:13107 --since 6h
 ```
 
 The Loki stream is
-`{namespace="base", app="falco", container="falco"}`. The top-level Falco JSON
+`{namespace="platform", app="falco", container="falco"}`. The top-level Falco JSON
 fields are `priority`, `rule`, `hostname`, `output`, `output_fields`. The
 script looks at `k8s.ns.name`, `k8s.pod.name`, `container.name`,
 `container.image.repository`, `proc.name`, `proc.exename`, `proc.pname`,

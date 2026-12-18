@@ -4,23 +4,21 @@
 # defined exactly once. The values live in config/srv0/values.yaml — the same
 # values the scheduled renovate-daily CronJob renders into its secret
 # (gitignored; template: targets/srv0/config_template/values.yaml).
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 _values_file="$INFRA_ROOT/config/srv0/values.yaml"
 if [ -f "$_values_file" ]; then
-    APP_REPOS="$(yq -r '.APP_REPOS // ""' "$_values_file")"
-    INFRA_REPO="$(yq -r '.INFRA_REPO // ""' "$_values_file")"
+    APP_REPOS="$(config_yaml srv0 .APP_REPOS || true)"
+    INFRA_REPO="$(config_yaml srv0 .INFRA_REPO || true)"
     if [ -z "${RENOVATE_GITHUB_TOKEN:-}" ]; then
-        RENOVATE_GITHUB_TOKEN="$(yq -r '.RENOVATE_GITHUB_TOKEN // ""' "$_values_file")"
+        RENOVATE_GITHUB_TOKEN="$(config_yaml srv0 .RENOVATE_GITHUB_TOKEN || true)"
     fi
     if [ -z "${DOCKERHUB_USER:-}" ]; then
-        DOCKERHUB_USER="$(yq -r '.DOCKERHUB_USER // ""' "$_values_file")"
+        DOCKERHUB_USER="$(config_yaml srv0 .DOCKERHUB_USER || true)"
     fi
     if [ -z "${DOCKERHUB_TOKEN:-}" ]; then
-        DOCKERHUB_TOKEN="$(yq -r '.DOCKERHUB_TOKEN // ""' "$_values_file")"
+        DOCKERHUB_TOKEN="$(config_yaml srv0 .DOCKERHUB_TOKEN || true)"
     fi
 fi
 

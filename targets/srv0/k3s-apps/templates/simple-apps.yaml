@@ -242,17 +242,27 @@ spec:
     {{- include "simple.app" (dict
         "name" "opodsync"
         "runtimeClassName" "kata-qemu-runtime-rs"
-        "image" (dict "repository" "ganeshlab/opodsync" "tag" "0.6.0.1-amd64@sha256:cfff2f4811222840efd14975c5a475030065558b7c93f38c7454862ecc2bc0ec")
+        "image" (dict
+            "repository" "ganeshlab/opodsync"
+            "tag" "0.6.0.1-amd64@sha256:cfff2f4811222840efd14975c5a475030065558b7c93f38c7454862ecc2bc0ec")
         "port" 8080
         "host" (printf "opodsync.%s" .Values.SERVICES_DOMAIN)
         "authelia" false
         "envFrom" (list (dict "configMapRef" (dict "name" "egress-proxy-broad-env")))
         "capabilities" (list)
         "runAsUser" .Values.MY_UID
-        "podSecurityContext" (dict "seLinuxOptions" (dict "level" "s0") "seccompProfile" (dict "type" "RuntimeDefault"))
+        "podSecurityContext" (dict
+            "seLinuxOptions" (dict "level" "s0")
+            "seccompProfile" (dict "type" "RuntimeDefault"))
         "nodeSelector" (dict "kubernetes.io/arch" "amd64")
-        "persistence" (list (dict "name" "data" "claim" "opodsync-pvc" "mount" "/var/www/server/data"))
-        "probes" (dict "readiness" (dict "enabled" true "type" "TCP" "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
+        "persistence" (list (dict
+            "name" "data"
+            "claim" "opodsync-pvc"
+            "mount" "/var/www/server/data"))
+        "probes" (dict "readiness" (dict
+            "enabled" true
+            "type" "TCP"
+            "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
         "resources" (include "infra.resources" (dict "tier" "tiny") | fromYaml).resources) | nindent 6 }}
 ---
 apiVersion: helm.cattle.io/v1
@@ -271,18 +281,32 @@ spec:
     {{- include "simple.app" (dict
         "name" "fmd"
         "runtimeClassName" "kata-qemu-runtime-rs"
-        "image" (dict "repository" "registry.gitlab.com/fmd-foss/fmd-server" "tag" "0.17.1@sha256:0946db6326f1bb1f2ee50f47518c842e7a8a9e3246e0f554149536f60d7bb27b")
+        "image" (dict
+            "repository" "registry.gitlab.com/fmd-foss/fmd-server"
+            "tag" "0.17.1@sha256:0946db6326f1bb1f2ee50f47518c842e7a8a9e3246e0f554149536f60d7bb27b")
         "port" 8080
         "host" (printf "fmd.%s" .Values.SERVICES_DOMAIN)
         "authelia" false
         "exposeProxy" true
-        "env" (dict "FMD_REGISTRATIONTOKEN" (dict "valueFrom" (dict "secretKeyRef" (dict "name" "fmd-secret" "key" "FMD_REGISTRATIONTOKEN"))))
+        "env" (dict "FMD_REGISTRATIONTOKEN" (dict
+            "valueFrom" (dict
+                "secretKeyRef" (dict "name" "fmd-secret" "key" "FMD_REGISTRATIONTOKEN"))))
         "envFrom" (list (dict "configMapRef" (dict "name" "egress-proxy-env")))
         "capabilities" (list)
         "runAsUser" .Values.MY_UID
-        "podSecurityContext" (dict "fsGroup" .Values.MY_UID "fsGroupChangePolicy" "OnRootMismatch" "seLinuxOptions" (dict "level" "s0") "seccompProfile" (dict "type" "RuntimeDefault"))
-        "persistence" (list (dict "name" "data" "claim" "fmd-pvc" "mount" "/var/lib/fmd-server/db/"))
-        "probes" (dict "readiness" (dict "enabled" true "type" "TCP" "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
+        "podSecurityContext" (dict
+            "fsGroup" .Values.MY_UID
+            "fsGroupChangePolicy" "OnRootMismatch"
+            "seLinuxOptions" (dict "level" "s0")
+            "seccompProfile" (dict "type" "RuntimeDefault"))
+        "persistence" (list (dict
+            "name" "data"
+            "claim" "fmd-pvc"
+            "mount" "/var/lib/fmd-server/db/"))
+        "probes" (dict "readiness" (dict
+            "enabled" true
+            "type" "TCP"
+            "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
         "resources" (include "infra.resources" (dict "tier" "tiny") | fromYaml).resources) | nindent 6 }}
 ---
 apiVersion: helm.cattle.io/v1
@@ -300,7 +324,9 @@ spec:
   valuesContent: |-
     {{- include "simple.app" (dict
         "name" "fmd-stats"
-        "image" (dict "repository" "ghcr.io/imranr98/fmd-stats" "tag" "latest@sha256:64f38448e629ee658b58d73aa5797319fd9fe20b4bd0ce8be21ad592cc344aad")
+        "image" (dict
+            "repository" "ghcr.io/imranr98/fmd-stats"
+            "tag" "latest@sha256:64f38448e629ee658b58d73aa5797319fd9fe20b4bd0ce8be21ad592cc344aad")
         "port" 3000
         "host" (printf "fmdstats.%s" .Values.SERVICES_DOMAIN)
         "authelia" true
@@ -313,15 +339,29 @@ spec:
             "SYNC_INTERVAL_MINUTES" "15"
             "VAPID_SUBJECT" (printf "https://fmdstats.%s" .Values.SERVICES_DOMAIN)
             "LOG_LEVEL" "info"
-            "ADMIN_TOKEN" (dict "valueFrom" (dict "secretKeyRef" (dict "name" "fmd-stats-secret" "key" "ADMIN_TOKEN"))))
+            "ADMIN_TOKEN" (dict
+                "valueFrom" (dict
+                    "secretKeyRef" (dict "name" "fmd-stats-secret" "key" "ADMIN_TOKEN"))))
         "envFrom" (list (dict "configMapRef" (dict "name" "egress-proxy-env")))
         "capabilities" (list)
         "runAsUser" .Values.MY_UID
-        "podSecurityContext" (dict "fsGroup" .Values.MY_UID "fsGroupChangePolicy" "OnRootMismatch" "seLinuxOptions" (dict "level" "s0") "seccompProfile" (dict "type" "RuntimeDefault"))
+        "podSecurityContext" (dict
+            "fsGroup" .Values.MY_UID
+            "fsGroupChangePolicy" "OnRootMismatch"
+            "seLinuxOptions" (dict "level" "s0")
+            "seccompProfile" (dict "type" "RuntimeDefault"))
         "persistence" (list (dict "name" "data" "claim" "fmd-stats-pvc" "mount" "/data"))
         "probes" (dict
-            "liveness" (dict "enabled" true "type" "HTTP" "path" "/healthz" "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3))
-            "readiness" (dict "enabled" true "type" "HTTP" "path" "/readyz" "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
+            "liveness" (dict
+                "enabled" true
+                "type" "HTTP"
+                "path" "/healthz"
+                "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3))
+            "readiness" (dict
+                "enabled" true
+                "type" "HTTP"
+                "path" "/readyz"
+                "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
         "resources" (include "infra.resources" (dict "tier" "medium") | fromYaml).resources) | nindent 6 }}
 ---
 apiVersion: helm.cattle.io/v1
@@ -337,10 +377,14 @@ spec:
   createNamespace: false
   version: 5.4.0
   valuesContent: |-
+    {{- $freshrssInstall := printf "--api-enabled\n--base-url https://rss.%s\n--default-user admin\n--language en" .Values.SERVICES_DOMAIN -}}
+    {{- $freshrssUser := printf "--api-password $FRESHRSS_PASSWORD\n--email %s\n--language en\n--password $FRESHRSS_PASSWORD\n--user admin" .Values.DOMAIN_OWNER_EMAIL -}}
     {{- include "simple.app" (dict
         "name" "freshrss"
         "runtimeClassName" "kata-qemu-runtime-rs"
-        "image" (dict "repository" "freshrss/freshrss" "tag" "1.31.0@sha256:31b0acfcb8e11600aa6ce697ff8d9d7ea620c85d766e5e764f487b433d20d066")
+        "image" (dict
+            "repository" "freshrss/freshrss"
+            "tag" "1.31.0@sha256:31b0acfcb8e11600aa6ce697ff8d9d7ea620c85d766e5e764f487b433d20d066")
         "port" 80
         "host" (printf "rss.%s" .Values.SERVICES_DOMAIN)
         "authelia" false
@@ -348,16 +392,22 @@ spec:
         "env" (list
             (dict "name" "TZ" "value" .Values.TZ)
             (dict "name" "CRON_MIN" "value" "2,32")
-            (dict "name" "FRESHRSS_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" "freshrss-user-credentials" "key" "password")))
+            (dict "name" "FRESHRSS_PASSWORD" "valueFrom" (dict
+                "secretKeyRef" (dict "name" "freshrss-user-credentials" "key" "password")))
             (dict "name" "FRESHRSS_ENV" "value" "production")
             (dict "name" "TRUSTED_PROXIES" "value" "10.42.0.0/16, 10.43.0.0/16")
-            (dict "name" "FRESHRSS_INSTALL" "value" (printf "--api-enabled\n--base-url https://rss.%s\n--default-user admin\n--language en" .Values.SERVICES_DOMAIN))
-            (dict "name" "FRESHRSS_USER" "value" (printf "--api-password $FRESHRSS_PASSWORD\n--email %s\n--language en\n--password $FRESHRSS_PASSWORD\n--user admin" .Values.DOMAIN_OWNER_EMAIL)))
+            (dict "name" "FRESHRSS_INSTALL" "value" $freshrssInstall)
+            (dict "name" "FRESHRSS_USER" "value" $freshrssUser))
         "envFrom" (list (dict "configMapRef" (dict "name" "egress-proxy-broad-env")))
         "capabilities" (list "CHOWN" "DAC_OVERRIDE" "FOWNER" "SETGID" "SETUID" "NET_BIND_SERVICE")
-        "podSecurityContext" (dict "seLinuxOptions" (dict "level" "s0") "seccompProfile" (dict "type" "RuntimeDefault"))
+        "podSecurityContext" (dict
+            "seLinuxOptions" (dict "level" "s0")
+            "seccompProfile" (dict "type" "RuntimeDefault"))
         "persistence" (list
             (dict "name" "data" "claim" "freshrss-data-pvc" "mount" "/var/www/FreshRSS/data")
             (dict "name" "extensions" "claim" "freshrss-extensions-pvc" "mount" "/var/www/FreshRSS/extensions"))
-        "probes" (dict "readiness" (dict "enabled" true "type" "TCP" "spec" (dict "initialDelaySeconds" 10 "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
+        "probes" (dict "readiness" (dict
+            "enabled" true
+            "type" "TCP"
+            "spec" (dict "initialDelaySeconds" 10 "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
         "resources" (include "infra.resources" (dict "tier" "small") | fromYaml).resources) | nindent 6 }}

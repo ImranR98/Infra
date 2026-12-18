@@ -14,7 +14,6 @@ auth-tokens: "service:{{ .Values.NTFY_WRITE_ONLY_ACCOUNT_TOKEN }}"
 auth-access: "service:*:write-only"
 {{- end -}}
 ---
----
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -26,9 +25,14 @@ spec:
       app: ntfy
   ingress:
     - from:
-        - podSelector:
+        # CrowdSec LAPI in platform (egress: allow-crowdsec-ntfy-egress).
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.PLATFORM_NAMESPACE }}
+          podSelector:
             matchLabels:
               k8s-app: crowdsec
+              type: lapi
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: apps
@@ -39,16 +43,10 @@ spec:
         # never to ntfy directly).
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: apps
+              kubernetes.io/metadata.name: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
           podSelector:
             matchLabels:
               app: d4ta-home
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: apps
-          podSelector:
-            matchLabels:
-              app: opencanary
         # Grafana alert notifications (webhook contact point).
         - podSelector:
             matchLabels:
@@ -57,15 +55,18 @@ spec:
         - podSelector:
             matchLabels:
               app: renovate
-        # AmneziaWG client-connect notifications (remote-access-amneziawg pod sidecar).
-        - podSelector:
+        # AmneziaWG client-connect notifications in platform (hostNetwork pod;
+        # kept explicit so the intended publisher is documented in policy).
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.PLATFORM_NAMESPACE }}
+          podSelector:
             matchLabels:
               app: remote-access-amneziawg
       ports:
         - port: 3000
   policyTypes:
     - Ingress
----
 ---
 apiVersion: apps/v1
 kind: Deployment

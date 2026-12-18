@@ -41,26 +41,31 @@ lives only in `config/srv0/values.yaml`.
 
 ## Deployment digest rule
 
-`renovate.json` at the Infra repo root already has:
+`renovate.json` at the Infra repo root tracks deployment images with custom
+regex managers rather than Renovate's built-in `kubernetes` manager. The built-in
+manager is intentionally not scoped here because it also extracts Deployment and
+NetworkPolicy API versions and duplicate image dependencies.
 
-- a `kubernetes` manager scoped to `targets/srv0/k3s-(base|apps)/**`;
-- custom regex managers for chart/image/ARG pins;
-- a global `pinDigests` rule for floating tags;
-- a global `docker digests` group for third-party digest/pin refreshes;
-- one `app image digests` group for every first-party image:
+The custom managers cover:
 
-```json
-{
-  "description": "One PR for every first-party image digest pin; one rollout covers the apps and nfs-server",
-  "matchDatasources": ["docker"],
-  "matchUpdateTypes": ["digest", "pinDigest"],
-  "matchPackageNames": ["/^ghcr\\.io\\/imranr98\\//"],
-  "groupName": "app image digests"
-}
-```
+- `targets/srv0/k3s-(base|apps)/templates/*.yaml` image refs (multi-line
+  `repository`/`tag` with optional separate `digest`, single-line `image:` refs,
+  and app-template inline image dicts);
+- Immich machine-learning and Frigate variant-aware releases (the generic Docker
+  dependency is disabled for those packages);
+- HelmChart CR chart versions (OCI via the Docker datasource, classic via Helm),
+  Plan K3s versions, Traefik plugin pins, Home Assistant integration/card
+  versions, dotdc/Grafana.com dashboards, `HELM_VERSION` in `scripts/prereqs.sh`,
+  `KATA_VERSION` in `scripts/kata-runtime.sh`, D4TA images in committed
+  `k3s-apps/values.yaml`, and `SUC_VERSION` in `docs/reference/operations.md`.
 
-A new `ghcr.io/imranr98/*` image is covered automatically; do not add a per-app
-digest group. Third-party images stay in the `docker digests` batch.
+Package rules group all Docker digest/pinDigest updates into `docker digests`
+(this currently includes first-party `ghcr.io/imranr98/*` images; there is no
+separate `app image digests` rule), isolate `nfs source deps`, pin floating tags,
+disable majors for postgres/clickhouse/fedora/helm, override the Authelia image
+to `ghcr.io/authelia/authelia`, and label digest updates `infra-digest-pin`.
+Headlamp and Seerr are native manifests that already reference full GHCR image
+names, so they need no registry-override package rule.
 
 The Infra repo's `automerge` is `false`; do not change that policy without
 consent. Image digest pins get the `infra-digest-pin` label, and every Infra PR

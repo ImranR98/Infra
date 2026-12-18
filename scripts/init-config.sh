@@ -7,19 +7,18 @@
 #   charts; no profile values are written.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-# shellcheck disable=SC1091
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 usage() {
     echo "Usage: $(basename "$0") <target> [--detect]" >&2
     echo "Targets: $(find "$INFRA_ROOT/targets" -mindepth 1 -maxdepth 1 -type d -printf '%f ')" >&2
-    exit 1
+    exit "${1:-1}"
 }
 
+case "${1:-}" in
+    -h | --help) usage 0 ;;
+esac
 [ $# -ge 1 ] || usage
 target="$1"
 shift
@@ -27,8 +26,8 @@ detect=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --detect) detect=1 ;;
-        -h | --help) usage ;;
-        *) usage ;;
+        -h | --help) usage 0 ;;
+        *) usage 2 ;;
     esac
     shift
 done

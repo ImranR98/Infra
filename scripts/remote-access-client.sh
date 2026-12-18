@@ -6,30 +6,29 @@
 # prints it.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 usage() {
     echo "Usage: $(basename "$0") <client> [out-file | --stdout]"
     echo
-    echo "Fetches /wg/<client>.conf from the base/remote-access-amneziawg pod"
-    echo "(generated on the remote-access-amneziawg-pvc) and writes"
+    echo "Fetches /wg/<client>.conf from deploy/remote-access-amneziawg"
+    echo "(namespace: PLATFORM_NAMESPACE, default platform) and writes"
     echo "config/$(hostname)/remote-access/<client>.conf (0600) by default."
     echo "Requires an unlocked kubeconfig (scripts/kubeconfig-unlock.sh)."
-    exit 1
+    exit "${1:-1}"
 }
 
 client="${1:-}"
 out="${2:-$INFRA_ROOT/config/$(hostname)/remote-access/$client.conf}"
 case "$client" in
-    ""|-h|--help) usage ;;
+    -h|--help) usage 0 ;;
+    "") usage 1 ;;
 esac
 
-conf="$(kubectl -n base exec -c amneziawg deploy/remote-access-amneziawg -- cat "/wg/$client.conf" 2>/dev/null)" || {
-    echo "Error: no profile /wg/$client.conf in the remote-access-amneziawg pod (unlocked kubeconfig? client name?)" >&2
+namespace="${PLATFORM_NAMESPACE:-platform}"
+conf="$(kubectl -n "$namespace" exec -c amneziawg deploy/remote-access-amneziawg -- cat "/wg/$client.conf" 2>/dev/null)" || {
+    echo "Error: no profile /wg/$client.conf in $namespace/remote-access-amneziawg (unlocked kubeconfig? client name? namespace?)" >&2
     exit 1
 }
 grep -q '^\[Interface\]' <<<"$conf" || {

@@ -23,7 +23,6 @@ spec:
     externalSnapshotter:
       enabled: true
 ---
----
 # Default storage class for application PVCs. The NFS server exports the
 # app-data tree from ~/infra_state/k3s_live_state/app-data; the CSI driver
 # creates a subdirectory per PVC. Sizes are advisory (NFS has no quota).
@@ -52,4 +51,3 @@ mountOptions:
 reclaimPolicy: Retain
 volumeBindingMode: Immediate
 allowVolumeExpansion: false
----

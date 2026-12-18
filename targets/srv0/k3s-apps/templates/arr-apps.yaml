@@ -398,3 +398,19 @@ spec:
               app: arr-stack
   policyTypes:
     - Ingress
+---
+# Seerr state lives inside the arr-stack PVC set.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: seerr-config
+  namespace: apps
+  labels:
+    auto-backup: "true"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps

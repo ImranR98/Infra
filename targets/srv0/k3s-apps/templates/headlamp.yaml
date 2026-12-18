@@ -16,7 +16,6 @@ stringData:
   OIDC_CALLBACK_URL: "https://k8s.{{ .Values.SERVICES_DOMAIN }}/oidc-callback"
   OIDC_USE_PKCE: "true"
 ---
----
 # Read-only ClusterRole for Headlamp's ServiceAccount.
 # Aggregates the built-in 'view' role (read-only on most resources, NO Secrets)
 # plus any roles labeled rbac.authorization.k8s.io/aggregate-to-view (e.g.

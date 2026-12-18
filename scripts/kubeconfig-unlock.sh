@@ -8,11 +8,8 @@
 # (e.g. after a SIGKILL). Machine-local, run as the user.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 SU="sudo"
 K3S_KUBECONFIG="/etc/rancher/k3s/k3s.yaml"
@@ -26,7 +23,7 @@ Usage: $(basename "$0") [--lock]   (run as your user, no target)
              then wait until Ctrl-C removes both (self-heals k3s rewrites)
   --lock     remove a leftover unlock (e.g. after the script was killed)
 EOF
-    exit 1
+    exit "${1:-1}"
 }
 
 # k3s's bundled kubectl ignores ~/.kube/config and reads the k3s default path,
@@ -45,9 +42,9 @@ case "${1:-}" in
         echo "kubeconfig locked."
         exit 0
         ;;
-    -h | --help) usage ;;
+    -h | --help) usage 0 ;;
     "") ;;
-    *) usage ;;
+    *) usage 2 ;;
 esac
 
 [ "$(id -u)" -ne 0 ] || { echo "Error: run as your user — root doesn't need the unlock." >&2; exit 1; }

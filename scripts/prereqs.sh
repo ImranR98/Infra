@@ -8,11 +8,8 @@
 # bump the pinned tooling versions.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 set_my_uid
 
 SU="sudo"
@@ -25,10 +22,15 @@ usage() {
     echo "client deps), helm, Docker, then prepares the compose state for this"
     echo "machine's target (hostname-matched): machine-fact .env, host bind dirs"
     echo "owned by \$MY_UID, and the traefik acme.json seed."
-    exit 1
+    exit "${1:-1}"
 }
 
-[ $# -ge 1 ] && { [ "$1" = "-h" ] || [ "$1" = "--help" ]; } && usage
+case "${1:-}" in
+    -h | --help) usage 0 ;;
+    "") ;;
+    *) echo "Error: unexpected argument '$1'" >&2; usage 2 ;;
+esac
+[ $# -le 1 ] || { echo "Error: unexpected arguments: $*" >&2; usage 2; }
 
 # Node only backs the manual Renovate run (scripts/renovate.sh), so prefer
 # whatever is already there: installing the distro packages on top of a version
@@ -181,7 +183,7 @@ if [ -d "$target_dir/compose" ] && [ -f "$target_dir/compose/compose.yaml" ]; th
         done
 
     if grep -q 'traefik/acme' "$target_dir/compose/compose.yaml"; then
-        acme_dir="$COMPOSE_STATE_DIR/traefik"
+        acme_dir="$COMPOSE_STATE_DIR/traefik/acme"
         $SU mkdir -p "$acme_dir"
         if [ ! -f "$acme_dir/acme.json" ]; then
             $SU bash -c "printf '{}' > '$acme_dir/acme.json'"

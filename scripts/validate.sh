@@ -8,11 +8,8 @@
 # the host does not need it.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 usage() {
     echo "Usage: $(basename "$0") <target>"
@@ -24,7 +21,7 @@ usage() {
     echo "  - PSA labels, app pod security, resource tiers and Helm chart allowlist"
     echo "  - image policy, shellcheck and yamllint"
     echo "  - kubeconform schema validation when the binary is installed (CI)"
-    exit 1
+    exit "${1:-1}"
 }
 
 _err() { echo "validate: $*" >&2; }
@@ -406,22 +403,8 @@ check_kata_runtime() {
         ok=0
     fi
 
-    while IFS=$'\t' read -r kind name ns rc hostnet hostpid hostpath privileged device hostport selinux; do
-        [ -n "$name" ] || continue
-        if [ "$rc" != "kata-qemu-runtime-rs" ]; then
-            _err "ERROR: $kind $name uses disallowed RuntimeClass '$rc'"
-            ok=0
-        fi
-        if [ "$hostnet" = "true" ] || [ "$hostpid" = "true" ] || [ "$privileged" = "true" ] ||
-            [ "$device" = "true" ] || [ "$hostport" = "true" ] || [ "$selinux" = "true" ]; then
-            _err "ERROR: microVM workload $kind $name uses host integration (hostNetwork=$hostnet hostPID=$hostpid privileged=$privileged device=$device hostPort=$hostport spc_t=$selinux)"
-            ok=0
-        fi
-        if [ "$hostpath" = "true" ]; then
-            _err "ERROR: microVM workload $kind $name uses hostPath"
-            ok=0
-        fi
-    done < <(yq -N -o=json '
+    local rows
+    if ! rows=$(yq -N -o=json '
         select((.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet") and
                (.spec.template.spec.runtimeClassName // "") != "") |
         {"kind": .kind, "name": .metadata.name, "ns": (.metadata.namespace // ""),
@@ -439,7 +422,27 @@ check_kata_runtime() {
               (($cs | any((.ports // []) | any(.hostPort != null))) | tostring),
               (((($p.securityContext.seLinuxOptions.type // "") == "spc_t") or
                 ($cs | any(((.securityContext.seLinuxOptions.type // "") == "spc_t")))) | tostring)
-            ] | @tsv' 2>/dev/null || true)
+            ] | @tsv'); then
+        _err "ERROR: failed to evaluate microVM workload security fields"
+        return 1
+    fi
+
+    while IFS=$'\t' read -r kind name ns rc hostnet hostpid hostpath privileged device hostport selinux; do
+        [ -n "$name" ] || continue
+        if [ "$rc" != "kata-qemu-runtime-rs" ]; then
+            _err "ERROR: $kind $name uses disallowed RuntimeClass '$rc'"
+            ok=0
+        fi
+        if [ "$hostnet" = "true" ] || [ "$hostpid" = "true" ] || [ "$privileged" = "true" ] ||
+            [ "$device" = "true" ] || [ "$hostport" = "true" ] || [ "$selinux" = "true" ]; then
+            _err "ERROR: microVM workload $kind $name uses host integration (hostNetwork=$hostnet hostPID=$hostpid privileged=$privileged device=$device hostPort=$hostport spc_t=$selinux)"
+            ok=0
+        fi
+        if [ "$hostpath" = "true" ]; then
+            _err "ERROR: microVM workload $kind $name uses hostPath"
+            ok=0
+        fi
+    done <<<"$rows"
 
     [ "$ok" = 1 ]
 }
@@ -650,6 +653,9 @@ check_shell_yaml() {
     [ "$ok" = 1 ]
 }
 
+case "${1:-}" in
+    -h | --help) usage 0 ;;
+esac
 [ $# -ge 1 ] || usage
 require_target "$1"
 target_dir="$INFRA_ROOT/targets/$TARGET"

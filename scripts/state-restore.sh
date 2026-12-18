@@ -17,11 +17,8 @@
 # Postgres/SQLite restore command.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 STATE_BACKUP_DIR="${STATE_BACKUP_DIR:-$INFRA_ROOT/state_backups}"
 SNAP_ROOT="$STATE_BACKUP_DIR/snapshots"
@@ -33,7 +30,24 @@ VPS0_USER="${VPS0_USER:-root}"
 VPS0_STATE_DIR="${VPS0_STATE_DIR:-/root/infra_state/compose_live_state}"
 
 usage() {
-    sed -n '2,15p' "$0" | sed 's/^# //'
+    cat <<'EOF'
+state-restore.sh — manual restore for the D4TA state snapshots.
+
+Snapshots live under state_backups/snapshots/<UTC timestamp>/ and contain
+app-data, db-dumps, compose, and a manifest. Run this on srv0 with the
+state_backups tree present (it is Syncthing-replicated).
+
+Usage:
+  state-restore.sh list
+  state-restore.sh restore [snapshot] [--live] [--yes]
+  state-restore.sh db <ns/pvc> [snapshot]
+  state-restore.sh compose <srv0|vps0> [snapshot] [--live] [--yes]
+
+`restore` and `compose` default to a staging directory. `--live` replaces
+the live app-data or Compose state; `restore --live` requires root and the
+apps should be stopped first. `db` only stages the dump and prints the
+Postgres/SQLite restore command.
+EOF
     exit "${1:-1}"
 }
 

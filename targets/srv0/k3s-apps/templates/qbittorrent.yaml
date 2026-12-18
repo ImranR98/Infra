@@ -1,5 +1,4 @@
 ---
----
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -43,7 +42,6 @@ spec:
     requests:
       storage: 5Gi
   storageClassName: nfs-apps
----
 ---
 # Declarative first-boot qBittorrent config: the initContainer copies it into
 # the PVC only when no config exists yet, so later UI changes keep persisting. The WebUI password is adminadmin by design

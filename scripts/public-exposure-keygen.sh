@@ -7,25 +7,22 @@
 # keys into config/srv0/values.yaml. Never prints private keys. Run on srv0.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 usage() {
     echo "Usage: $(basename "$0") [--force]"
     echo
     echo "  --force  regenerate every key (invalidates all public-exposure clients)"
-    exit 1
+    exit "${1:-1}"
 }
 
 force=false
 case "${1:-}" in
     "") ;;
     --force) force=true ;;
-    -h | --help) usage ;;
-    *) usage ;;
+    -h | --help) usage 0 ;;
+    *) usage 2 ;;
 esac
 
 command -v wg >/dev/null 2>&1 ||

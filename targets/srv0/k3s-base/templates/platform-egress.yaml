@@ -103,7 +103,7 @@ spec:
           port: 6443
 ---
 # Alloy (platform) remote-writes metrics and logs to the base stores. The
-# destination ingress policies in monitoring.yaml allow the platform namespace.
+# destination ingress policies in monitoring-network-policies.yaml allow the platform namespace.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

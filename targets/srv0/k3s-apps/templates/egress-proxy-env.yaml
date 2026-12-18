@@ -1,64 +1,35 @@
-# Shared proxy environment for app containers.
+# Shared proxy environment for app containers, copied to both app namespaces.
 #
-# Native Deployments consume this with envFrom (include "infra.proxyEnvFrom").
-# Helm chart apps inject the same values through their env/extraEnv fields.
-# During the log-only observation phase the proxy allows every destination, so
-# this cannot break an app's internet access; apps that ignore the variables
-# simply keep using direct egress.
+# Native Deployments consume these with envFrom (include "infra.proxyEnvFrom");
+# Helm chart apps inject the same values through env/extraEnv fields. Strict
+# apps use egress-proxy-env (:3128 allowlist); apps that fetch arbitrary
+# destinations use egress-proxy-broad-env (:3129).
+{{- $root := . -}}
+{{- range $ns := list "apps" $root.Values.APPS_PRIVILEGED_NAMESPACE }}
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: egress-proxy-env
-  namespace: apps
+  namespace: {{ $ns }}
 data:
-  HTTP_PROXY: {{ include "infra.proxyUrl" . | quote }}
-  HTTPS_PROXY: {{ include "infra.proxyUrl" . | quote }}
-  http_proxy: {{ include "infra.proxyUrl" . | quote }}
-  https_proxy: {{ include "infra.proxyUrl" . | quote }}
-  NO_PROXY: {{ include "infra.noProxy" . | quote }}
-  no_proxy: {{ include "infra.noProxy" . | quote }}
----
-# Broad apps (arbitrary links, feeds, indexers, integrations) use the second
-# Squid listener, which allows any HTTP/HTTPS destination but still logs it.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: egress-proxy-broad-env
-  namespace: apps
-data:
-  HTTP_PROXY: {{ include "infra.proxyBroadUrl" . | quote }}
-  HTTPS_PROXY: {{ include "infra.proxyBroadUrl" . | quote }}
-  http_proxy: {{ include "infra.proxyBroadUrl" . | quote }}
-  https_proxy: {{ include "infra.proxyBroadUrl" . | quote }}
-  NO_PROXY: {{ include "infra.noProxy" . | quote }}
-  no_proxy: {{ include "infra.noProxy" . | quote }}
-
----
-# Home Assistant runs in apps-privileged and mounts the strict proxy env by
-# name, so the ConfigMap needs a copy in its own namespace. The values are the
-# same as the apps copy.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: egress-proxy-env
-  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
-data:
-  HTTP_PROXY: {{ include "infra.proxyUrl" . | quote }}
-  HTTPS_PROXY: {{ include "infra.proxyUrl" . | quote }}
-  http_proxy: {{ include "infra.proxyUrl" . | quote }}
-  https_proxy: {{ include "infra.proxyUrl" . | quote }}
-  NO_PROXY: {{ include "infra.noProxy" . | quote }}
-  no_proxy: {{ include "infra.noProxy" . | quote }}
+  HTTP_PROXY: {{ include "infra.proxyUrl" $root | quote }}
+  HTTPS_PROXY: {{ include "infra.proxyUrl" $root | quote }}
+  http_proxy: {{ include "infra.proxyUrl" $root | quote }}
+  https_proxy: {{ include "infra.proxyUrl" $root | quote }}
+  NO_PROXY: {{ include "infra.noProxy" $root | quote }}
+  no_proxy: {{ include "infra.noProxy" $root | quote }}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: egress-proxy-broad-env
-  namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+  namespace: {{ $ns }}
 data:
-  HTTP_PROXY: {{ include "infra.proxyBroadUrl" . | quote }}
-  HTTPS_PROXY: {{ include "infra.proxyBroadUrl" . | quote }}
-  http_proxy: {{ include "infra.proxyBroadUrl" . | quote }}
-  https_proxy: {{ include "infra.proxyBroadUrl" . | quote }}
-  NO_PROXY: {{ include "infra.noProxy" . | quote }}
-  no_proxy: {{ include "infra.noProxy" . | quote }}
+  HTTP_PROXY: {{ include "infra.proxyBroadUrl" $root | quote }}
+  HTTPS_PROXY: {{ include "infra.proxyBroadUrl" $root | quote }}
+  http_proxy: {{ include "infra.proxyBroadUrl" $root | quote }}
+  https_proxy: {{ include "infra.proxyBroadUrl" $root | quote }}
+  NO_PROXY: {{ include "infra.noProxy" $root | quote }}
+  no_proxy: {{ include "infra.noProxy" $root | quote }}
+{{- end }}

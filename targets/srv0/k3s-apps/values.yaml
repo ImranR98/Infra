@@ -11,6 +11,9 @@ HOME_DIR: ""
 INFRA_STATE_DIR: ""
 LAN_CIDR: ""
 
+# Egress-proxy enforcement must match k3s-base (app-egress-privileged reads it).
+EGRESS_PROXY_MODE: "enforce"
+
 # PSA exception namespace for apps that need hostPath/hostNetwork/hostPorts/
 # added capabilities/root (D4TA, HA, Frigate, qBittorrent, Syncthing,
 # FileBrowser, Mosquitto, OpenCanary). Keep `apps` on baseline.

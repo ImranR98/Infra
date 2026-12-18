@@ -1,0 +1,119 @@
+# Loki chart CR and storage.
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: loki
+  namespace: base
+spec:
+  chart: loki
+  repo: https://grafana-community.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: base
+  createNamespace: false
+  version: 22.4.0
+  valuesContent: |-
+    deploymentMode: SingleBinary
+    # Loki only needs configmap/secret access for the optional rules sidecar.
+    # No Loki rules are used here, so disable that sidecar and all API access.
+    rbac:
+      namespaced: true
+    serviceAccount:
+      automountServiceAccountToken: false
+    sidecar:
+      rules:
+        enabled: false
+      resources:
+        {{- $sidecarResources := include "infra.resources" (dict "tier" "small") | fromYaml }}
+        {{- toYaml $sidecarResources.resources | nindent 8 }}
+    singleBinary:
+      replicas: 1
+      {{- include "infra.resources" (dict "tier" "large") | nindent 6 }}
+      podSecurityContext:
+        # Shared with the migration/backup pods: pod-level s0 (container-level
+        # is ignored) keeps the filesystem-storage files readable across pods.
+        seLinuxOptions:
+          level: s0
+      persistence:
+        # Never auto-delete the chunks PVC on scale-down/uninstall.
+        whenScaled: Retain
+        whenDeleted: Retain
+        storageClass: nfs-apps
+        accessModes:
+          - ReadWriteMany
+    # Chart validation: scalable targets must stay at 0 replicas while
+    # singleBinary.replicas > 0 (the defaults are non-zero).
+    backend:
+      replicas: 0
+    read:
+      replicas: 0
+    write:
+      replicas: 0
+    # No canary/gateway: the k8s-monitoring log collector and Grafana talk to
+    # the loki Service directly.
+    lokiCanary:
+      enabled: false
+    test:
+      enabled: false
+    gateway:
+      enabled: false
+    loki:
+      image:
+        registry: docker.io
+        repository: grafana/loki
+        tag: 3.7.11
+      auth_enabled: false
+      ingester:
+        lifecycler:
+          ring:
+            # SingleBinary single replica: one ingester is the whole write path.
+            replication_factor: 1
+      schemaConfig:
+        configs:
+          - from: "2026-01-01"
+            store: tsdb
+            object_store: filesystem
+            schema: v13
+            index:
+              prefix: loki_index_
+              period: 24h
+      storage:
+        type: filesystem
+        filesystem:
+          chunks_directory: /var/loki/chunks
+          rules_directory: /var/loki/rules
+      compactor:
+        working_directory: /var/loki/compactor
+        retention_enabled: true
+        retention_delete_delay: 2h
+        delete_request_store: filesystem
+      limits_config:
+        # 180 days of logs, matching Prometheus; the compactor enforces this
+        # against the object store. The 10Gi volume holds ~4GiB at this rate.
+        retention_period: 4320h
+        # Bound query work: a 180-day, 600s query can read the whole chunk
+        # store and saturate the shared disk. 24h is enough for triage; the
+        # 120s timeout is enforced server-side even if the client disconnects.
+        max_query_length: 24h
+        query_timeout: 120s
+        # One subquery at a time per query; this is the burst control.
+        max_query_parallelism: 1
+        # Keep reject_old_samples at its default (true): disabling it lets
+        # old docker logs flood the log store and saturate node storage.
+      querier:
+        # Two concurrent queries at most; Grafana + the triage script queue.
+        max_concurrent: 2
+    chunksCache:
+      enabled: false
+    resultsCache:
+      enabled: false
+    # Chart-bundled mixin dashboards/SM/PrometheusRules are disabled: the
+    # minimal stack keeps no ServiceMonitor/PrometheusRule CRs anywhere, logs
+    # are browsed in Grafana Explore and the kubernetes-logs dashboard.
+    monitoring:
+      dashboards:
+        enabled: false
+      serviceMonitor:
+        enabled: false
+      rules:
+        enabled: false

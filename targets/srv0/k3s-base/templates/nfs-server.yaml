@@ -208,7 +208,6 @@ spec:
             type: DirectoryOrCreate
 
 ---
----
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -217,7 +216,6 @@ metadata:
 data:
   etab: |
 {{ include "nfs.etab" . | indent 4 }}
----
 ---
 # NFS clients are exclusively the csi-nfs-node plugin (hostNetwork: true —
 # mounts originate from node IPs) and its kernel mounts. All shares use
@@ -246,7 +244,6 @@ spec:
           port: 2049
   policyTypes:
     - Ingress
----
 ---
 apiVersion: v1
 kind: Service

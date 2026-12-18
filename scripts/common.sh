@@ -1,6 +1,6 @@
 #!/bin/bash
-# scripts/common.sh — env bootstrap + shared helpers
-# (get_node_ip/wait_for_k3s_cluster) for the retained bash scripts.
+# scripts/common.sh — env bootstrap + shared helpers for repo shell scripts.
+# Owns INFRA_ROOT/state paths and get_node_ip, machine-env, target, config helpers.
 [[ "${INFRA_LIB_LOADED:-}" = true ]] && return 0
 INFRA_LIB_LOADED=true
 

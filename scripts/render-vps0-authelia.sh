@@ -5,12 +5,8 @@
 # up`; --check renders to a temp file and fails if the live config is stale.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-# shellcheck disable=SC1091
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 usage() {
     echo "Usage: $(basename "$0") [--check]"
@@ -19,14 +15,15 @@ usage() {
     echo "config/vps0/authelia/access_control.yml into"
     echo "$HOME/infra_state/compose_live_state/authelia/config/configuration.yml."
     echo "Run on vps0 before docker compose up; --check does not write."
-    exit 1
+    exit "${1:-1}"
 }
 
 check_only=0
 case "${1:-}" in
     "") ;;
     --check) check_only=1 ;;
-    *) usage ;;
+    -h | --help) usage 0 ;;
+    *) usage 2 ;;
 esac
 
 require_target vps0

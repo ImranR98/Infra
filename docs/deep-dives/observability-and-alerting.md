@@ -59,9 +59,9 @@ Glossary: **scrape** = periodically fetch a `/metrics` text endpoint (default ca
 
 ### 2.1 k8s-monitoring and static Alloy collectors
 
-`targets/srv0/k3s-base/templates/monitoring.yaml` installs upstream `k8s-monitoring` `4.6.3` as a `HelmChart` CR in `platform`: destinations `http://prometheus.base.svc.cluster.local:9090/api/v1/write` and `http://loki.base.svc.cluster.local:3100/loki/api/v1/push`; cluster metrics (kubelet/cAdvisor, KSM, API server, CoreDNS), host metrics, pod logs, self-reporting, `prometheusOperatorObjects`; `telemetryServices` deploys `kube-state-metrics` and `node-exporter`.
+`targets/srv0/k3s-base/templates/k8s-monitoring.yaml` installs upstream `k8s-monitoring` `4.6.4` as a `HelmChart` CR in `platform`: destinations `http://prometheus.base.svc.cluster.local:9090/api/v1/write` and `http://loki.base.svc.cluster.local:3100/loki/api/v1/push`; cluster metrics (kubelet/cAdvisor, KSM, API server, CoreDNS), host metrics, pod logs, self-reporting, `prometheusOperatorObjects`; `telemetryServices` deploys `kube-state-metrics` and `node-exporter`.
 
-**The Alloy operator is disabled** (`alloy-operator.deploy: false`, RBAC creation off) so an operator upgrade cannot recreate the upstream chart's cluster-wide Secret-reading ClusterRole. `k3s-base/Chart.yaml` instead depends on the upstream `alloy` chart twice, aliases `alloy-metrics`/`alloy-logs` (`1.16.1`, image tag `v1.22.0`). Both are DaemonSets in `platform`, share ServiceAccount `srv0-alloy` with token automount, bind discovery-only ClusterRole `srv0-alloy-collector` (`templates/alloy-rbac.yaml`: pods/services/endpoints/endpointslices/ingresses/namespaces/events/replicasets/nodes, `pods/log`, ServiceMonitor/PodMonitor CRs, `/metrics`; **no Secrets, no RBAC writes**), consume generated ConfigMaps `k8s-monitoring-alloy-metrics` and `k8s-monitoring-alloy-logs` (`alloy.configMap.create: false`), and enable clustering. A config-reloader sidecar reloads config changes (AR-7).
+**The Alloy operator is disabled** (`alloy-operator.deploy: false`, RBAC creation off) so an operator upgrade cannot recreate the upstream chart's cluster-wide Secret-reading ClusterRole. `k3s-base/Chart.yaml` instead depends on the upstream `alloy` chart twice, aliases `alloy-metrics`/`alloy-logs` (`1.17.0`, image tag `v1.22.0`). Both are DaemonSets in `platform`, share ServiceAccount `srv0-alloy` with token automount, bind discovery-only ClusterRole `srv0-alloy-collector` (`templates/alloy-rbac.yaml`: pods/services/endpoints/endpointslices/ingresses/namespaces/events/replicasets/nodes, `pods/log`, ServiceMonitor/PodMonitor CRs, `/metrics`; **no Secrets, no RBAC writes**), consume generated ConfigMaps `k8s-monitoring-alloy-metrics` and `k8s-monitoring-alloy-logs` (`alloy.configMap.create: false`), and enable clustering. A config-reloader sidecar reloads config changes (AR-7).
 
 `alloy-logs` mounts host `/var/log` read-only with SELinux `spc_t` because `container_t` cannot read host container logs even as root. `node-exporter` runs on the pod network (not hostNetwork), root + `spc_t` + `SYS_PTRACE` with read-only root/host mounts so its filesystem collector reads `/host/proc/1/mountinfo`; otherwise `node_filesystem_*` vanishes. `kube-state-metrics` uses `/readyz` liveness (its `/livez` probes the API server and causes restart storms) and drops the duplicate `:8081` target. NetworkPolicies: Alloy → node-exporter `:9100`, platform → KSM `:8080`; platform egress allows Alloy → Prometheus `:9090`, Loki `:3100`, kubelet `:10250` over `<LAN_CIDR>`, CoreDNS `:9153`, and app namespaces; `allow-alloy-cluster` allows memberlist TCP `12345` between Alloy pods (without it clustering cannot join and Prometheus rejects duplicate samples); `base`/`platform` ingress policies allow Prometheus/Loki from both.
 
@@ -89,7 +89,7 @@ What is scraped/tailed:
 
 **Loki** — upstream chart `22.4.0` (app `3.7.11`) in `SingleBinary` mode (1 replica; scale-out components forced to 0), `auth_enabled: false`, filesystem storage on an `nfs-apps` PVC (PVC retained), `retention_period: 4320h` (180d, compactor-enforced, 2h delay), `max_query_length: 24h`, `query_timeout: 120s`, `max_query_parallelism: 1`, `querier.max_concurrent: 2` (comment estimates ~4GiB in the 10Gi volume at this rate). No Loki rules sidecar, ServiceMonitor, dashboards, or rules; gateway/canary/test off; ServiceAccount automount off. Service `loki.base.svc.cluster.local:3100`; `allow-loki-ingress` allows 3100 only from `base`/`platform`. Grafana's Loki datasource UID is pinned to `P8E80F9AEF21F6940` so provisioned rules keep resolving.
 
-**Grafana** — native Deployment `grafana` in `monitoring.yaml` (image `grafana/grafana:13.4.0`, digest-pinned; the old `grafana` Helm release has been retired): ConfigMap `grafana` holds `grafana.ini`, datasources, and dashboard provisioning; admin Secret `grafana-admin-secret`; OIDC Secret `grafana-oidc-secret`; `disable_login_form: true` (OIDC-only UI; break-glass `grafana-cli admin reset-admin-password` in the pod); `skip_org_role_sync: true`; 5Gi `local-apps` RWO PVC, tier `xlarge`, SELinux `s0`, init containers fixing `grafana.db` mode `0640` and downloading dashboards; unified alerting enabled. Datasources: Prometheus `uid: prometheus` (default, `timeInterval: 1m`, matching the default 60s scrape cadence; some PodMonitors override it, e.g. `infra-health-exporter` at 30s) and Loki `uid: P8E80F9AEF21F6940`. Dashboards: dotdc Kubernetes v3.3.0, Loki Kubernetes Logs Grafana.com 15141, Falco drill-down Grafana.com 24355 (Prometheus; an older overview stays unmanaged due to an ID collision). Pod checksum annotations cover admin/OIDC secrets, alerting files, and ntfy contact-point inputs. Public route `grafana.<SERVICES_DOMAIN>` has `admin-ratelimit, crowdsec-bouncer, forwardauth-authelia, geoblock`; Authelia has one bypass for `^/api/health$` for Uptime Kuma.
+**Grafana** — native Deployment `grafana` in `grafana.yaml` (image `grafana/grafana:13.4.0`, digest-pinned; the old `grafana` Helm release has been retired): ConfigMap `grafana` holds `grafana.ini`, datasources, and dashboard provisioning; admin Secret `grafana-admin-secret`; OIDC Secret `grafana-oidc-secret`; `disable_login_form: true` (OIDC-only UI; break-glass `grafana-cli admin reset-admin-password` in the pod); `skip_org_role_sync: true`; 5Gi `local-apps` RWO PVC, tier `xlarge`, SELinux `s0`, init containers fixing `grafana.db` mode `0640` and downloading dashboards; unified alerting enabled. Datasources: Prometheus `uid: prometheus` (default, `timeInterval: 1m`, matching the default 60s scrape cadence; some PodMonitors override it, e.g. `infra-health-exporter` at 30s) and Loki `uid: P8E80F9AEF21F6940`. Dashboards: dotdc Kubernetes v3.3.0, Loki Kubernetes Logs Grafana.com 15141, Falco drill-down Grafana.com 24355 (Prometheus; an older overview stays unmanaged due to an ID collision). Pod checksum annotations cover admin/OIDC secrets, alerting files, and ntfy contact-point inputs. Public route `grafana.<SERVICES_DOMAIN>` has `admin-ratelimit, crowdsec-bouncer, forwardauth-authelia, geoblock`; Authelia has one bypass for `^/api/health$` for Uptime Kuma.
 
 ---
 
@@ -103,7 +103,7 @@ Three files mount into `/etc/grafana/provisioning/alerting/`:
 |---|---|---|
 | `rules.yaml` | ConfigMap `grafana-alerting-rules` from `files/alerting/grafana-rules.yaml` | Mounted as a file so Helm never interprets Grafana `$labels` templates. |
 | `policies.yaml` | ConfigMap `grafana-alerting-policies` from `files/alerting/grafana-policies.yaml` | Notification policy tree. |
-| `contactpoints.yaml` | Secret `grafana-alerting-contactpoints` in `monitoring.yaml` | Carries the ntfy write-only token; keeps it out of ConfigMaps. |
+| `contactpoints.yaml` | Secret `grafana-alerting-contactpoints` in `grafana.yaml` | Carries the ntfy write-only token; keeps it out of ConfigMaps. |
 
 Contact point `ntfy` is a webhook POST to `http://ntfy.base.svc.cluster.local:3000/{{ .Values.TARGET }}_services_grafana?template=grafana` → `.../srv0_services_grafana?template=grafana`, with `authorization_scheme: Bearer`, `authorization_credentials: <NTFY_WRITE_ONLY_ACCOUNT_TOKEN>`, `disableResolveMessage: false` (resolution notices sent). ntfy's built-in `grafana` template formats the webhook payload into title/message.
 
@@ -212,19 +212,7 @@ auth-access: "service:*:write-only"
 
 `targets/srv0/k3s-edge/values.yaml` routes `ntfy` public to `base/ntfy:3000` with `[crowdsec-bouncer, geoblock, ntfy-ratelimit]`. Public `https://ntfy.<SERVICES_DOMAIN>` thus has CrowdSec + geoblock + rate limit (20/s burst 50) and **no Authelia forward-auth** because ntfy has its own auth (AR-14). `base` `allow-traefik-ingress` lets Traefik reach the pod.
 
-Internal publishers also need ntfy's ingress policy `allow-notification-ingress` (port 3000), allowing: (1) `base` pod `k8s-app: crowdsec`; (2) `apps` pod `app: logtfy`; (3) `apps` pod `app: d4ta-home`; (4) `apps` pod `app: opencanary`; (5) `base` pod `app.kubernetes.io/name: grafana`; (6) `base` pod `app: renovate`; (7) `base` pod `app: remote-access-amneziawg`. A `podSelector` without a `namespaceSelector` matches only the policy's own namespace (`base`). Source discrepancies (verify live; do not assume behavior):
-
-- **CrowdSec** on srv0 runs in `platform`, not `base`; `platform-egress.yaml`
-  has `allow-crowdsec-ntfy-egress` LAPI→ntfy:3000, but the ingress selector
-  lacks a `platform` namespaceSelector.
-- **`remote-access-amneziawg`** runs in `platform` and is `hostNetwork: true`;
-  the policy selects a `base` pod (hostNetwork CNI policy semantics are
-  special). `docs/deep-dives/remote-access-vpn.md` describes the intended allow;
-  `docs/deep-dives/network-policies-and-egress.md` flags it for live verification.
-- **`d4ta-home`** and **OpenCanary** actually run in `apps-privileged`, not
-  `apps`; OpenCanary also posts to `ntfy.sh`, not self-hosted ntfy.
-- **`grafana`** and **Renovate** are in `base` and match their selectors.
-- **`logtfy`** is in `apps` with `app: logtfy` and matches.
+Internal publishers also need ntfy's ingress policy `allow-notification-ingress` (port 3000), allowing: (1) CrowdSec LAPI in `platform` (`k8s-app: crowdsec`, `type: lapi`); (2) `apps` pod `app: logtfy`; (3) `apps-privileged` pod `app: d4ta-home`; (4) `base` pod `app.kubernetes.io/name: grafana`; (5) `base` pod `app: renovate`; (6) `platform` pod `app: remote-access-amneziawg`. A `podSelector` without a `namespaceSelector` matches only the policy's own namespace (`base`). OpenCanary posts only to external `ntfy.sh`, so it has no self-hosted ntfy rule. The remote-access pod is `hostNetwork: true`, so check host/CNI behavior if VPN notifications are missing.
 
 ### 4.3 Topics and the ntfy.sh fallback
 
@@ -255,7 +243,7 @@ From `targets/srv0/k3s-apps/templates/logtfy.yaml`:
 - ServiceAccount `logtfy-service-account` with token automount on (baseline
   exception: reads pod logs through the API).
 - Namespaced `Role`/`RoleBinding` `pod-log-reader`/`pod-log-reader-binding` in
-  `apps`, `base`, `kube-system`: only `pods` and `pods/log` `get/list/watch`;
+  `apps`, `base`, `edge`: only `pods` and `pods/log` `get/list/watch`;
   no ClusterRole, no Secret access.
 - Secret `logtfy-config` key `logtfy.json` mounted `/logtfy/config.json`;
   JSON rendered by Helm define `logtfy.config` (token in `authHeader`);
@@ -300,15 +288,13 @@ From `targets/vps0/compose/compose.yaml`:
 |---|---|---|---|---|
 | srv0 | `ssh_logins` | omitted | `logtfy` | Host journal SSH login alerts. |
 | srv0 | `authelia_logins_k8s` | `base` | `logtfy` | Authelia pod logs in namespace `base` via Kubernetes API; srv0 Authelia sets `log.level: debug`. |
-| srv0 | `traefik_geoblock_allowed_requests_k8s` | `kube-system` | `traefik` | `defaultPriority: "1"`; allowed geoblock decisions. |
-| srv0 | `traefik_accesslogs_custom_k8s` | `kube-system` | `logtfy` | `parserArg: "DownstreamStatus\":200,.*fmd.*requestAccess"` over JSON access logs. |
+| srv0 | `traefik_geoblock_allowed_requests_k8s` | `edge` | `traefik` | `defaultPriority: "1"`; allowed geoblock decisions. |
+| srv0 | `traefik_accesslogs_custom_k8s` | `edge` | `logtfy` | `parserArg: "DownstreamStatus\":200,.*fmd.*requestAccess"` over JSON access logs. |
 | vps0 | `ssh_logins` | `ssh` | `logtfy` | Journal unit `ssh` from mounted `/var/log/journal`. |
 | vps0 | `authelia_logins` | omitted | `logtfy` | Docker-oriented Authelia login reader (vps0 Authelia debug). |
 | vps0 | `generic_logs` instance `public_exposure_preboot` | `public-exposure-watch stderr2stdout` | `logtfy` | Watches `public-exposure-watch`; parserArg JSON regex `PREBOOT handshake`, title `Public exposure: preboot client online`, message `The LUKS-unlock tunnel just handshaked:`. |
 
-The exact parsing of `loggerArg` and defaults when omitted live inside the logtfy image (logtfy source/docs are not vendored here), so treat the pattern descriptions above as inferred from the configured arguments rather than repo-verified behavior: the repo only supplies opaque strings such as `ssh`, `base`, `kube-system`, and `public-exposure-watch stderr2stdout`.
-
-**Discrepancy:** srv0's Traefik modules use `loggerArg: "kube-system"` and RBAC includes `kube-system`, while the Traefik HelmChart targets `targetNamespace: edge` (`templates/traefik.yaml`). As written they look in the wrong namespace and lack a Role in `edge`; verify live and align config/ RBAC/comment. vps0 does not enable Traefik geoblock/accesslog modules at all.
+The exact parsing of `loggerArg` and defaults when omitted live inside the logtfy image (logtfy source/docs are not vendored here), so treat the pattern descriptions above as inferred from the configured arguments rather than repo-verified behavior: the repo supplies opaque strings such as `ssh`, `base`, `edge`, and `public-exposure-watch stderr2stdout`. vps0 does not enable Traefik geoblock/accesslog modules at all.
 
 ### 5.4 Adding a module and debugging
 
@@ -369,11 +355,11 @@ Path: Falco writes JSON events to pod stdout → Alloy logs tails node `/var/log
 
 Custom rules/exceptions: rules can override `output` and append scoped `exceptions` (`name`, `fields`, `comps`, `values` rows, `override: {exceptions: append}`). The first rule replaces `Contact K8S API Server From Container` output to omit `command=%proc.cmdline` because command lines can carry bearer tokens/passwords (one logtfy curl invocation exposed a service-account token); it also appends an exception for `apps/logtfy-`. Existing exceptions are narrow by namespace/pod-prefix/process (and file path for file rules) for logtfy API polling, Immich postgres pg_isready/pg_dump/ pg_restore reading `/etc/shadow`, FlareSolverr chromedriver, legitimate API callers (Headlamp, Immich seed, CrowdSec cert-roll, helm-install, alloy-operator), FreshRSS cron shell, Home Assistant packet socket, Renovate containerbase node/helm, host dnf/dnf5 log rotation, system-upgrade apply binaries, `infra-health-exporter` httpd, host GDM/dnf5daemon/pkexec PAM reads. Added hostile-action WARNING rules: `Interactive Shell in Container` (execve shell with TTY in apps/base) and `Service Account Token Read` (open of projected SA token in apps, except expected API consumers). The custom-rules comment says Loki retains command lines 90 days, but Loki retention is 180 days (`4320h`), making redaction even more important.
 
-Exception triage (`falco-exception-triage` skill; note its example commands still say `-n base`, but Falco runs in `platform`): preflight (`git status`, cluster, `kubectl -n platform get ds falco`) → collect from Loki via `.agents/skills/falco-exception-triage/scripts/falco-events.py` (redacts command lines, marks test pods, respects Loki's 24h query limit) → classify TEST/HOST/APP/INFRA/TRUE POSITIVE → propose narrow exception blocks and show them → apply only with consent, run `scripts/validate.sh srv0`, deploy with go-ahead → verify `schema validation: ok` in Falco logs, re-query the window for zero new excluded events, verify a true positive in a fresh pod. Never add global/tag-wide exceptions, never auto-suppress high-signal rules (reverse shell, miner, release_agent, memfd/fileless, kernel module, unexpected drop-and-execute), never suppress test pods automatically, never dump raw `output_fields`, never deploy without explicit go-ahead. Do not suppress rules to hide real activity; use the skill's scoped exception workflow only for reviewed false alarms.
+Exception triage (`falco-exception-triage` skill): preflight (`git status`, cluster, `kubectl -n platform get ds falco`) → collect from Loki via `.agents/skills/falco-exception-triage/scripts/falco-events.py` (redacts command lines, marks test pods, respects Loki's 24h query limit) → classify TEST/HOST/APP/INFRA/TRUE POSITIVE → propose narrow exception blocks and show them → apply only with consent, run `scripts/validate.sh srv0`, deploy with go-ahead → verify `schema validation: ok` in Falco logs, re-query the window for zero new excluded events, verify a true positive in a fresh pod. Never add global/tag-wide exceptions, never auto-suppress high-signal rules (reverse shell, miner, release_agent, memfd/fileless, kernel module, unexpected drop-and-execute), never suppress test pods automatically, never dump raw `output_fields`, never deploy without explicit go-ahead. Do not suppress rules to hide real activity; use the skill's scoped exception workflow only for reviewed false alarms.
 
 ### 7.2 CrowdSec and logtfy edge events
 
-vps0's CrowdSec container tails `/var/log/traefik/access.log` and listens for AppSec on `0.0.0.0:7422`; Traefik's `crowdsec-bouncer` runs stream mode with AppSec. srv0's HelmChart runs LAPI/agent/AppSec in `platform`; the agent acquires `edge/traefik-*` pod logs; Traefik uses TLS LAPI `crowdsec-service.platform.svc.cluster.local:8080` and AppSec `crowdsec-appsec-service...:7422`. Web UIs are `crowdsec.<SERVICES_DOMAIN>` (srv0) and `crowdsec.<CLOUD_SERVICES_DOMAIN>` (vps0), behind the full edge stack; Web UI metrics ingress is explicitly allowed for agent/AppSec `:6060` and LAPI `:8080`/`:6060`. logtfy surfaces selected Traefik events only via its Traefik modules (section 5.3); remember the `kube-system` vs `edge` discrepancy. See `docs/deep-dives/edge-and-auth.md`.
+vps0's CrowdSec container tails `/var/log/traefik/access.log` and listens for AppSec on `0.0.0.0:7422`; Traefik's `crowdsec-bouncer` runs stream mode with AppSec. srv0's HelmChart runs LAPI/agent/AppSec in `platform`; the agent acquires `edge/traefik-*` pod logs; Traefik uses TLS LAPI `crowdsec-service.platform.svc.cluster.local:8080` and AppSec `crowdsec-appsec-service...:7422`. Web UIs are `crowdsec.<SERVICES_DOMAIN>` (srv0) and `crowdsec.<CLOUD_SERVICES_DOMAIN>` (vps0), behind the full edge stack; Web UI metrics ingress is explicitly allowed for agent/AppSec `:6060` and LAPI `:8080`/`:6060`. logtfy surfaces selected Traefik events via its Traefik modules (section 5.3). See `docs/deep-dives/edge-and-auth.md`.
 
 ---
 
@@ -477,7 +463,7 @@ Example: `CertificateUnhealthy` or `KubeContainerProblem`.
    token, Secret mounted, no 401/403 in Grafana logs; use Test button.
 6. **ntfy accepted/delivered?** Pod ready + `/v1/health`; startup-read
    auth/config mounted (token change needs ntfy roll); publisher allowed by
-   `allow-notification-ingress` (namespace/selector caveats); ntfy logs show
+   `allow-notification-ingress`; ntfy logs show
    publish or auth rejection; phone connected to right server/topic with read
    access (write-only cannot read). Check `ntfy.sh` fallback prefix trailing
    `_` and subscription.
@@ -565,7 +551,11 @@ Do not run `docker compose config` or print container env/`/logtfy/config.json` 
 
 | Concern | File |
 |---|---|
-| k8s-monitoring, Prometheus, Loki, Grafana, alert ConfigMaps/Secret, NetworkPolicies | `targets/srv0/k3s-base/templates/monitoring.yaml` |
+| k8s-monitoring chart CR | `targets/srv0/k3s-base/templates/k8s-monitoring.yaml` |
+| Prometheus chart CR + data PVC | `targets/srv0/k3s-base/templates/prometheus.yaml` |
+| Loki chart CR + storage | `targets/srv0/k3s-base/templates/loki.yaml` |
+| Grafana native resources, alert ConfigMaps/Secret, dashboard download script | `targets/srv0/k3s-base/templates/grafana.yaml`, `targets/srv0/k3s-base/files/grafana/download-dashboards.sh` |
+| Observability NetworkPolicies | `targets/srv0/k3s-base/templates/monitoring-network-policies.yaml` |
 | Alloy dependencies/static DaemonSet values | `targets/srv0/k3s-base/Chart.yaml`, `values.yaml` |
 | Shared Alloy ServiceAccount/ClusterRole/Binding | `targets/srv0/k3s-base/templates/alloy-rbac.yaml` |
 | Grafana rules/policies | `targets/srv0/k3s-base/files/alerting/grafana-{rules,policies}.yaml` |
@@ -608,9 +598,9 @@ Things that silently break observability if changed accidentally:
   moves fallback alerts away from subscribers; repairing
   `allow-notification-ingress` requires matching publisher labels/namespaces on
   both egress and ingress.
-- **logtfy:** aligning or breaking Traefik module `loggerArg: kube-system` vs
-  actual `edge` namespace, removing journal PVC/affinity/`/var/log/journal`
-  mount, changing root-UID image assumptions, or breaking
+- **logtfy:** changing Traefik module `loggerArg: edge` or its RBAC, removing
+  journal PVC/affinity/`/var/log/journal` mount, changing root-UID image
+  assumptions, or breaking
   `dockerproxy-logtfy` `/json|/logs` allowlist stops sources. Removing
   `.ntfy.sh` from `logtfy_dst`, removing `NO_PROXY` (cluster/ntfy), removing
   apps→ntfy egress, or removing `egress-proxy-env` breaks delivery paths.

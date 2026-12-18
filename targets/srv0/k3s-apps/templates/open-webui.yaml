@@ -1,5 +1,4 @@
 ---
----
 # Open WebUI + Pipelines + Redis run in one Kata microVM. The app talks to
 # pipelines and redis over localhost; each container keeps its own probes and
 # resources and shares the single RuntimeClass overhead.

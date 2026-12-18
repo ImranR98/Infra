@@ -1,3 +1,41 @@
+{{- define "edge.routeRules" -}}
+{{- $host := .host -}}
+{{- $domain := .domain -}}
+{{- $route := .route -}}
+{{- range $rule := .rules }}
+    - match: Host(`{{ $host }}.{{ $domain }}`) && {{ if eq ($rule.pathType | default "PathPrefix") "Exact" }}Path(`{{ $rule.path | default "/" }}`){{ else }}PathPrefix(`{{ $rule.path | default "/" }}`){{ end }}
+      kind: Rule
+      {{- $mws := $route.middlewares | default (list) }}
+      {{- if hasKey $rule "middlewares" }}
+      {{- $mws = $rule.middlewares | default (list) }}
+      {{- end }}
+      {{- $private := or (eq $route.exposure "private") ($rule.private | default false) }}
+      {{- if and $private (not (has "private-access" $mws)) }}
+      {{- $mws = prepend $mws "private-access" }}
+      {{- end }}
+      {{- with $mws }}
+      middlewares:
+        {{- range $mw := . }}
+        - name: {{ $mw }}
+        {{- end }}
+      {{- end }}
+      {{- $backend := $route.service }}
+      {{- if hasKey $rule "service" }}
+      {{- $backend = $rule.service }}
+      {{- end }}
+      {{- if $route.internal }}
+      services:
+        - name: {{ $route.internal }}
+          kind: TraefikService
+      {{- else if $backend }}
+      services:
+        - name: {{ $backend.namespace }}-{{ $backend.name }}
+          port: {{ $backend.port }}
+      {{- else }}
+      {{- fail (printf "EDGE_ROUTES.%s has no service or internal target" $host) }}
+      {{- end }}
+{{- end }}
+{{- end -}}
 {{- $domain := required "SERVICES_DOMAIN must be set in config/srv0/values.yaml" .Values.SERVICES_DOMAIN -}}
 {{- $routes := required "EDGE_ROUTES must be set in targets/srv0/k3s-edge/values.yaml" .Values.EDGE_ROUTES -}}
 {{- $bootstrapPrivate := eq (toString .Values.BOOTSTRAP_PRIVATE_APPS) "true" -}}
@@ -60,39 +98,7 @@ spec:
     - web
     {{- end }}
   routes:
-    {{- range $rule := $normalRules }}
-    {{- $backend := $route.service -}}
-    {{- if hasKey $rule "service" -}}
-      {{- $backend = $rule.service -}}
-    {{- end -}}
-    {{- $mws := $route.middlewares | default (list) -}}
-    {{- if hasKey $rule "middlewares" -}}
-      {{- $mws = $rule.middlewares | default (list) -}}
-    {{- end -}}
-    {{- $private := or (eq $route.exposure "private") ($rule.private | default false) -}}
-    {{- if and $private (not (has "private-access" $mws)) -}}
-      {{- $mws = prepend $mws "private-access" -}}
-    {{- end }}
-    - match: Host(`{{ $host }}.{{ $domain }}`) && {{ if eq ($rule.pathType | default "PathPrefix") "Exact" }}Path(`{{ $rule.path | default "/" }}`){{ else }}PathPrefix(`{{ $rule.path | default "/" }}`){{ end }}
-      kind: Rule
-      {{- with $mws }}
-      middlewares:
-        {{- range $mw := . }}
-        - name: {{ $mw }}
-        {{- end }}
-      {{- end }}
-      {{- if $route.internal }}
-      services:
-        - name: {{ $route.internal }}
-          kind: TraefikService
-      {{- else if $backend }}
-      services:
-        - name: {{ $backend.namespace }}-{{ $backend.name }}
-          port: {{ $backend.port }}
-      {{- else }}
-      {{- fail (printf "EDGE_ROUTES.%s has no service or internal target" $host) }}
-      {{- end }}
-    {{- end }}
+{{ include "edge.routeRules" (dict "host" $host "domain" $domain "route" $route "rules" $normalRules) }}
   tls:
     secretName: edge-tls
   {{- end }}
@@ -111,39 +117,7 @@ spec:
     - web
     {{- end }}
   routes:
-    {{- range $rule := $proxyRules }}
-    {{- $backend := $route.service -}}
-    {{- if hasKey $rule "service" -}}
-      {{- $backend = $rule.service -}}
-    {{- end -}}
-    {{- $mws := $route.middlewares | default (list) -}}
-    {{- if hasKey $rule "middlewares" -}}
-      {{- $mws = $rule.middlewares | default (list) -}}
-    {{- end -}}
-    {{- $private := or (eq $route.exposure "private") ($rule.private | default false) -}}
-    {{- if and $private (not (has "private-access" $mws)) -}}
-      {{- $mws = prepend $mws "private-access" -}}
-    {{- end }}
-    - match: Host(`{{ $host }}.{{ $domain }}`) && {{ if eq ($rule.pathType | default "PathPrefix") "Exact" }}Path(`{{ $rule.path | default "/" }}`){{ else }}PathPrefix(`{{ $rule.path | default "/" }}`){{ end }}
-      kind: Rule
-      {{- with $mws }}
-      middlewares:
-        {{- range $mw := . }}
-        - name: {{ $mw }}
-        {{- end }}
-      {{- end }}
-      {{- if $route.internal }}
-      services:
-        - name: {{ $route.internal }}
-          kind: TraefikService
-      {{- else if $backend }}
-      services:
-        - name: {{ $backend.namespace }}-{{ $backend.name }}
-          port: {{ $backend.port }}
-      {{- else }}
-      {{- fail (printf "EDGE_ROUTES.%s has no service or internal target" $host) }}
-      {{- end }}
-    {{- end }}
+{{ include "edge.routeRules" (dict "host" $host "domain" $domain "route" $route "rules" $proxyRules) }}
   tls:
     secretName: edge-tls
   {{- end }}

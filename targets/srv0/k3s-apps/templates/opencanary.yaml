@@ -179,7 +179,6 @@ spec:
         - protocol: TCP
           port: 443
 ---
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:

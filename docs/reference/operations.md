@@ -297,7 +297,7 @@ verify app startup, login, a write, and sequence health.
   provisioned rules in the Grafana UI; file provisioning does not prune removed
   rules, so existing DBs with old rule UIDs need a one-time deletion of obsolete
   rules. The contact point and ntfy token live in the
-  `grafana-alerting-contactpoints` Secret created by `monitoring.yaml`.
+  `grafana-alerting-contactpoints` Secret created by `grafana.yaml`.
 - **Falco exceptions**: use the `falco-exception-triage` skill (Falco runs in
   `platform`); scope exceptions narrowly and never suppress a high-signal rule
   globally. See [Observability and alerting](../deep-dives/observability-and-alerting.md#7-detection).

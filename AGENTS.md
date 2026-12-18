@@ -46,8 +46,11 @@ stated re-review trigger.
   twin, and the static `hostpath` PV/PVCs pin the Main tree. Don't add other dynamic
   PVs or raw hostPath app data. Keep NFS exports narrow (LAN + pod CIDR; never `*`).
   `/exports/apps` uses `root_squash`; the only `no_root_squash` exceptions are the
-  dedicated `nextcloud`, `meili`, `freshrss`, and `remote-access` exports for
-  entrypoints that still run as root. New `nfs-apps` PVs use
+  dedicated `nextcloud`, `meili`, `freshrss`, `remote-access`,
+  `linkwarden-data`, and `open-webui-pipelines` exports for entrypoints that
+  still run as root. Fixed-UID microVM data uses the five mapped
+  `root_squash,anonuid/anongid` exports (`linkwarden-db`, `nextcloud-db`,
+  `arrstack-media`, `immich-library`, `immich-media`). New `nfs-apps` PVs use
   `mountPermissions: "0777"`. Don't add another exception without review. See
   `docs/reference/platform.md#nfs-exports-and-ownership`.
 - **Hardware**: use `infra.local/amd-igpu`, `infra.local/vaapi`, or

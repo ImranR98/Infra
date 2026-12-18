@@ -4,16 +4,24 @@
 # Usage: bash scripts/egress-report.sh [since]
 #   since defaults to 24h and is passed to `kubectl logs --since`.
 #
-# The proxy is in log-only mode during the observation phase. Its access log
-# line is Squid's default format:
+# Its access log line is Squid's default format:
 #   timestamp elapsed client action/status bytes method URL hierarchy ...
-# We map the client pod IP to the pod name and collapse the URL to a hostname.
+# We map the client pod IP to a pod name (apps and apps-privileged) and collapse
+# the URL to a hostname.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
+
+usage() {
+    echo "Usage: $(basename "$0") [since]" >&2
+    echo "Summarizes Squid proxy destinations per current app pod (since defaults to 24h)." >&2
+    exit "${1:-1}"
+}
+case "${1:-}" in
+    -h | --help) usage 0 ;;
+esac
+[ $# -le 1 ] || { echo "Error: unexpected arguments: $*" >&2; usage 2; }
 
 since="${1:-24h}"
 command -v kubectl >/dev/null 2>&1 || { echo "kubectl not found" >&2; exit 1; }
@@ -23,9 +31,11 @@ tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 
 # pod-ip -> pod-name
-kubectl -n apps get pods -o json 2>/dev/null |
-    jq -r '.items[] | select(.status.podIP != null) |
-        [.status.podIP, .metadata.name] | @tsv' > "$tmp"
+{
+    kubectl -n apps get pods -o json 2>/dev/null
+    kubectl -n apps-privileged get pods -o json 2>/dev/null
+} | jq -r '.items[] | select(.status.podIP != null) |
+    [.status.podIP, .metadata.name] | @tsv' > "$tmp"
 
 declare -A pod_by_ip=()
 while IFS=$'\t' read -r ip pod; do

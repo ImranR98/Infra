@@ -1,14 +1,10 @@
 #!/bin/bash
-# DESC: Prepare a K3s node: sysctls, firewall
-# ports/trusted CIDRs. Runs ON the node as root
-# (sudo). Shared by k3s-server.sh and k3s-join.sh.
+# DESC: Prepare a K3s node: sysctls and firewall ports/trusted CIDRs.
+# Runs ON the node as root (sudo). Shared by k3s-server.sh and k3s-join.sh.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 [ "$(id -u)" -eq 0 ] || { echo "Error: must run as root (sudo $0)" >&2; exit 1; }
 

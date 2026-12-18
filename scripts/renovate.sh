@@ -4,12 +4,8 @@
 # on-demand runs.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-# shellcheck disable=SC1091
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 # shellcheck disable=SC1091
 . "$INFRA_ROOT/scripts/repos.sh"
 
@@ -153,4 +149,8 @@ mkdir -p "$RENOVATE_CACHE_DIR"
 # cannot apply a newer config migration than the cluster job.
 renovate_version="$(sed -n 's|.*image: renovate/renovate:\([0-9][0-9.]*\).*|\1|p' \
     "$INFRA_ROOT/targets/srv0/k3s-base/templates/renovate.yaml" | head -1)"
-npx --yes -p "renovate@${renovate_version:-44.198.3}" renovate "$@"
+[ -n "$renovate_version" ] || {
+    echo "Error: could not read renovate image version from targets/srv0/k3s-base/templates/renovate.yaml" >&2
+    exit 1
+}
+npx --yes -p "renovate@${renovate_version}" renovate "$@"

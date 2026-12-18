@@ -172,7 +172,7 @@ networks such as `vps0_auth_db` are internal.
 `traefik` (`https://traefik.github.io/charts`, version **42.2.0**, image
 `rancher/mirrored-library-traefik:3.7.16`). The chart's `crds/` installs CRDs on first install; Helm does not
 upgrade them, so before a chart bump run `bash scripts/apply-traefik-crds.sh` (renders the exact pinned chart,
-extracts CRDs, applies server-side with `--force-conflicts`). No CRD copy is kept. `namespaces.yaml` gives `edge`
+extracts CRDs, applies server-side with `--force-conflicts`). No CRD copy is kept. `namespace-ingress-policies.yaml` gives `edge`
 PSA `privileged` (hostPorts); `base`/`apps` enforce `baseline`.
 
 - **DaemonSet:** `nodeSelector: infra.local/external-exposed: "true"`, `priorityClassName:
@@ -646,14 +646,16 @@ chart bump (and first install); wait for Helm controller/rollout and `Certificat
 | vps0 Authelia base config / rule + user templates (real config under gitignored `config/vps0/authelia/`); render script | `targets/vps0/compose/files/authelia/configuration.base.yml`, `targets/vps0/config_template/authelia/{access_control.yml,users_database.yml}`, `scripts/render-vps0-authelia.sh` |
 | vps0 CrowdSec acquisition/profile/whitelist; access-log rotation; tunnel rules | `targets/vps0/compose/files/crowdsec/{acquis.yaml,profiles.yaml,postoverflows/s01-whitelist/internal.yaml}`, `files/logrotate/traefik-access.conf`, `files/public-exposure/{apply-forwards.sh,forwards.conf,server-entrypoint.sh}` |
 | srv0 self-managed Traefik HelmChart CR, listeners, RBAC, providers, plugins, PROXY trust, redirects; addon disabled / CRD helper | `targets/srv0/k3s-base/templates/traefik.yaml`, `scripts/k3s-server-config-common.yaml`, `scripts/apply-traefik-crds.sh` |
-| Namespaces/PSA, edge NetworkPolicies (`allow-traefik-ingress`, `allow-acme-solver`), app ingress policies | `targets/srv0/k3s-base/templates/namespaces.yaml` |
+| Namespaces/PSA labels | `targets/srv0/k3s-base/templates/namespaces.yaml` |
+| Edge NetworkPolicies (`allow-traefik-ingress`, `allow-acme-solver`) and app namespace ingress baselines | `targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` |
+| App-specific ingress policies | app templates in `targets/srv0/k3s-apps/templates/` |
 | cert-manager HelmChart + `letsencrypt-prod`/`staging` HTTP-01 issuers (priority 42) | `targets/srv0/k3s-base/templates/cert-manager.yaml` |
 | srv0 Authelia HelmChart: OIDC clients, structural access rules, users/Postgres/Redis/Secrets | `targets/srv0/k3s-base/templates/authelia.yaml` |
 | srv0 CrowdSec chart, long-lived CA/Issuer, leaf cert-roll CronJob + scoped Role, Web UI | `targets/srv0/k3s-base/templates/{crowdsec,crowdsec-pki,crowdsec-cert-roll,crowdsec-web-ui}.yaml` |
 | `EDGE_ROUTES` inventory + edge values; generator; `edge-tls` cert; Middleware CRs; rate limits/`nextcloud-hsts` | `targets/srv0/k3s-edge/values.yaml`, `targets/srv0/k3s-edge/templates/{edge-routes.yaml,edge-certs.yaml,edge-middlewares.yaml,rate-limits.yaml}` |
 | srv0 config templates (Authelia rules/users/OIDC secrets, LAN_CIDR, geoblock) | `targets/srv0/config_template/values.yaml` |
 | Remote-access VPN (`10.100.0.0/24`) + DNS; design docs (`docs/deep-dives/public-exposure-tunnel.md`, `docs/deep-dives/remote-access-vpn.md`) | `targets/srv0/k3s-base/templates/vpn.yaml`, `docs/deep-dives/remote-access-vpn.md` |
-| Grafana OIDC-only config + `CertificateUnhealthy` alert | `targets/srv0/k3s-base/templates/monitoring.yaml`, `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml` |
+| Grafana OIDC-only config + `CertificateUnhealthy` alert | `targets/srv0/k3s-base/templates/grafana.yaml`, `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml` |
 | OIDC client apps (immich, open-webui, headlamp, linkwarden, nextcloud, filebrowser) | `targets/srv0/k3s-apps/templates/{immich,open-webui,headlamp,linkwarden,nextcloud,nextcloud-oidc,filebrowser}.yaml`, `files/nextcloud-oidc-{seed,remote}.sh`, `docs/reference/apps.md#nextcloud-oidc` |
 | Separate detection systems (Falco/OpenCanary); preflight/firewall | `targets/srv0/k3s-base/templates/falco.yaml`, `targets/srv0/k3s-apps/templates/opencanary.yaml`, `docs/reference/operations.md#detection`, `scripts/validate.sh`, `scripts/k3s-node-prep.sh` |
 | Design docs and procedures | `docs/reference/platform.md#edge-and-routing`, `docs/reference/security.md`, `docs/reference/operations.md`, `docs/reference/apps.md` |

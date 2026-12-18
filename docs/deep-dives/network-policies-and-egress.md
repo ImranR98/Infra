@@ -44,7 +44,7 @@ Squid on `egress-proxy.base.svc.cluster.local:3128` (allowlist) or `:3129`
    ▼                           │ allow-traefik-ingress; deny egress│
  app/base/platform Service ───►│ + baseline allows                  │
                                └───────────────────────────────────┘
-              │ direct 80/443/FCM (unlabelled/log-only) or proxy 3128/3129
+              │ direct (unlabelled) or proxy 3128/3129
               ▼
    base/egress-proxy (Squid) ──► Internet
 ```
@@ -154,7 +154,7 @@ see [Public-exposure tunnel](public-exposure-tunnel.md).
 
 ## 3. Namespace ingress model
 
-`targets/srv0/k3s-base/templates/namespaces.yaml` gives the workload namespaces
+`targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` gives the workload namespaces
 a default-deny ingress policy plus a Traefik allow (`system-upgrade` has no
 policies):
 
@@ -391,8 +391,8 @@ internet egress as fallback; observe the Squid log, add missing strict ACLs,
 then switch to `enforce`. **Where the mode is read:** `egress-proxy.yaml`
 (Squid), `app-egress.yaml` (apps NetworkPolicy), and
 `app-egress-privileged.yaml` (apps-privileged). `_proxy.tpl` does not read it.
-The committed default in `k3s-base/values.yaml` is `EGRESS_PROXY_MODE:
-"enforce"` (see source caveats for the apps release).
+The committed default in both `k3s-base/values.yaml` and `k3s-apps/values.yaml`
+is `EGRESS_PROXY_MODE: "enforce"`.
 
 ### ConfigMaps, env vars, and NO_PROXY
 
@@ -622,37 +622,13 @@ From LAN/VPN or srv0 host, test Traefik:
 - Labelling an app `egress-proxy: "true"` while it ignores proxy env, or putting arbitrary-URL apps on `:3128` instead of `:3129`.
 - Treating Traefik as hostNetwork or replacing hostPort DNAT with ServiceLB/NodePort (breaks source preservation and edge policy scope).
 
-### Source caveats and items to verify live
+### Known edge cases and items to verify live
 
-- **`EGRESS_PROXY_MODE` across releases:** `k3s-base/values.yaml` sets `"enforce"`;
-  `app-egress-privileged.yaml` lives in `srv0-apps` and reads it, but neither
-  `k3s-apps/values.yaml` nor `config_template/values.yaml` defines it. Committed/
-  template values render `apps-privileged` non-enforce while Squid is enforce;
-  if gitignored `config/srv0/values.yaml` sets it, both get it (not read).
-- **ntfy ingress selectors:** `allow-notification-ingress` has
-  `podSelector: k8s-app: crowdsec` and `podSelector: app:
-  remote-access-amneziawg` without `namespaceSelector` (matches `base` pods
-  only), and D4TA home/OpenCanary entries use namespace `apps` while those run
-  in `apps-privileged` (OpenCanary uses `APPS_PRIVILEGED_NAMESPACE`; D4TA
-  namespace is `apps-privileged`). Egress exists for CrowdSec
-  (`platform-egress.yaml`) and D4TA (`app-egress-privileged.yaml`), but
-  `remote-access-amneziawg` is `hostNetwork: true` in `platform`, so CNI egress
-  policy does not apply and its node-IP traffic cannot match ntfy's podSelector;
-  OpenCanary posts to `ntfy.sh` rather than self-hosted ntfy, so its self-hosted
-  ingress entry is moot. Verify live delivery if notifications are missing.
-- **HostPort services on LAN:** Mosquitto's template comments say its hostPorts
-  (`8883/9001`) are for LAN clients, but baseline ingress allows only Traefik
-  pods and Mosquitto's own ingress adds only same-namespace HA/Frigate pods;
-  OpenCanary has bare hostPorts and no LAN ipBlock. As written, the manifests do
-  not permit direct LAN access to either; actual reachability depends on CNI
-  hostPort handling — verify live.
-- **`base` vs `platform` wording:** `base-egress.yaml`'s comment attributes
-  kubelet metrics/Alloy scrapes/Jellyfin health probe to base; actual rules are
-  in `platform-egress.yaml` and destination policies.
-- **`_proxy.tpl` comment:** says NO_PROXY covers "the public home domain", but
-  the list has no `<SERVICES_DOMAIN>` entry; `docs/reference/platform.md` says public
-  hosts are intentionally not bypassed. `common_dst` includes
-  `.<SERVICES_DOMAIN>`, so strict apps reach it via proxy.
+- **HostPort services on LAN:** Mosquitto hostPorts (`8883/9001`) are documented
+  for LAN clients, but baseline ingress allows only Traefik pods and
+  Mosquitto's own ingress adds only same-namespace HA/Frigate pods; OpenCanary
+  has bare hostPorts and no LAN ipBlock. Verify live reachability if relying on
+  direct LAN access.
 - **Proxy `:8443` vs base egress:** Squid allows `CONNECT :8443`, but
   `base-egress.yaml` allows outbound TCP 80/443/5228/5229/5230 only.
 - **Readiness/wording:** egress-proxy readiness probes TCP `3128` only (a
@@ -662,17 +638,18 @@ From LAN/VPN or srv0 host, test Traefik:
 
 | Concern | File |
 |---|---|
-| Namespace baseline ingress + edge Traefik/hub/VPN/LAN allows | `targets/srv0/k3s-base/templates/namespaces.yaml` |
+| Namespace creation + PSA labels | `targets/srv0/k3s-base/templates/namespaces.yaml` |
+| Namespace baseline ingress + edge Traefik/hub/VPN/LAN allows | `targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` |
 | Base + platform egress baselines | `targets/srv0/k3s-base/templates/{base,platform}-egress.yaml` |
 | Apps egress baseline + exceptions + proxy allow | `targets/srv0/k3s-base/templates/app-egress.yaml` |
 | Apps-privileged egress baseline + exceptions | `targets/srv0/k3s-apps/templates/app-egress-privileged.yaml` |
 | Squid deployment/ConfigMap/Service/ACLs/ingress policy | `targets/srv0/k3s-base/templates/egress-proxy.yaml` |
 | Shared proxy URLs/NO_PROXY/env helpers | `targets/srv0/k3s-common/templates/_proxy.tpl` |
 | Proxy ConfigMaps (`apps` + `apps-privileged`) | `targets/srv0/k3s-apps/templates/egress-proxy-env.yaml` |
-| `EGRESS_PROXY_MODE` default | `targets/srv0/k3s-base/values.yaml` |
-| Strict/broad/direct client wiring, labels | `targets/srv0/k3s-apps/templates/{arr-apps,simple-apps,homeassistant,frigate,opencanary,qbittorrent,syncthing,llama-cpp,linkwarden,nextcloud,jellyfin,immich,open-webui,seerr,headlamp,filebrowser,navidrome,logtfy,mosquitto}.yaml` |
+| `EGRESS_PROXY_MODE` default | `targets/srv0/k3s-base/values.yaml`, `targets/srv0/k3s-apps/values.yaml` |
+| Strict/broad/direct client wiring, labels | `targets/srv0/k3s-apps/templates/{arr-apps,simple-apps,homeassistant,frigate,opencanary,qbittorrent,syncthing,llama-cpp,linkwarden,nextcloud,jellyfin,immich,open-webui,headlamp,filebrowser,navidrome,logtfy,mosquitto}.yaml` |
 | D4TA proxy helpers, module policies, blocker hostNetwork | `targets/srv0/k3s-apps/charts/d4ta-0.1.9.tgz` (`d4ta/templates/{_helpers.tpl,d4ta-networkpolicies.yaml,d4ta-blocker.yaml,d4ta-flow.yaml,d4ta-home.yaml,d4ta-tags.yaml}`) |
-| Per-component destination ingress | `targets/srv0/k3s-base/templates/{ntfy,authelia,crowdsec,cert-manager,monitoring,falco,infra-health-exporter,nfs-server}.yaml` |
+| Per-component destination ingress | `targets/srv0/k3s-base/templates/{ntfy,authelia,crowdsec,cert-manager,monitoring-network-policies,falco,infra-health-exporter,nfs-server}.yaml` and app templates |
 | Traefik hostPorts/no Service/PROXY trust | `targets/srv0/k3s-base/templates/traefik.yaml` |
 | VPN hostNetwork server/DNS + NAT/firewall rules | `targets/srv0/k3s-base/templates/vpn.yaml`, `targets/srv0/k3s-base/files/ra-amneziawg-start.sh` |
 | Firewall ports/zones, `lan-to-pods`, sysctls; flannel backend/K3s config | `scripts/k3s-node-prep.sh`, `scripts/k3s-server-config-common.yaml` |

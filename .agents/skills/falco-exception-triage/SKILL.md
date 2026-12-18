@@ -50,7 +50,7 @@ ask which pod/namespace is the new one before applying.
    - `git status --short`
    - `kubectl get nodes` (kubeconfig is root-only; if it fails, ask the user to
      run `bash scripts/kubeconfig-unlock.sh` in another terminal)
-   - `kubectl -n base get ds falco`
+   - `kubectl -n platform get ds falco`
 2. **Collect**
    - Summary:
      `python3 .agents/skills/falco-exception-triage/scripts/falco-events.py --since 6h --priority Warning,Critical --format summary`
@@ -73,7 +73,7 @@ ask which pod/namespace is the new one before applying.
    - Deploy only with the user's go-ahead, using the srv0 K3s block in
      [Operations: deploy](../../../docs/reference/operations.md#deploy).
 6. **Verify**
-   - `kubectl -n base rollout status ds/falco`
+   - `kubectl -n platform rollout status ds/falco`
    - Confirm `custom-rules.yaml | schema validation: ok` in the Falco log.
    - Re-query the time window **after** the rollout for the excluded
      rule/pod; expect zero new events.

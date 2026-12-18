@@ -9,7 +9,6 @@
 {{- end }}
 {{- end }}
 ---
----
 # Nextcloud app + PostgreSQL share one Kata microVM. The app connects to the
 # private database over localhost.
 apiVersion: apps/v1

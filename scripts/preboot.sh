@@ -7,11 +7,8 @@
 # on the LAN, patched to the preboot port (ethernet only). Run ON the node.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 usage() {
     echo "Usage: $(basename "$0") <public-exposure|crypt-ssh>   (run ON the node)"
@@ -24,13 +21,14 @@ usage() {
     echo "Env overrides (testing a branch before it is pushed):"
     echo "  PREBOOT_REPO=<url|path>  default: the GitHub repo"
     echo "  PREBOOT_REF=<branch>     optional clone branch"
-    exit 1
+    exit "${1:-1}"
 }
 
 module="${1:-}"
 case "$module" in
     public-exposure | crypt-ssh) ;;
-    *) usage ;;
+    -h | --help) usage 0 ;;
+    *) usage 1 ;;
 esac
 
 target="$(hostname)"

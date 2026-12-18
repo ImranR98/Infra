@@ -398,7 +398,6 @@ spec:
         find_time: 120
         ban_time: 3600
 ---
----
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

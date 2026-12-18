@@ -138,7 +138,7 @@ kubectl auth can-i get secrets -n apps --as=system:serviceaccount:edge:traefik
 kubectl auth can-i get secrets -n kube-system --as=system:serviceaccount:edge:traefik
 kubectl auth can-i get secrets -n edge --as=system:serviceaccount:edge:traefik
 kubectl auth can-i --list --as=system:serviceaccount:base:loki
-kubectl auth can-i --list --as=system:serviceaccount:base:k8s-monitoring-alloy-logs
+kubectl auth can-i --list --as=system:serviceaccount:platform:srv0-alloy
 
 # Edge / app smoke
 curl --noproxy '*' -sk -o /dev/null -w '%{http_code}\n' https://tv.home.imranr.dev/web/

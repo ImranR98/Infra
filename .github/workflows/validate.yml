@@ -48,7 +48,10 @@ jobs:
           echo "$HOME/go/bin" >> "$GITHUB_PATH"
 
       - name: Validate
-        run: bash scripts/validate.sh srv0
+        run: |
+          set -euo pipefail
+          bash scripts/validate.sh srv0
+          bash scripts/validate.sh vps0
 
       - name: Renovate config
         run: |

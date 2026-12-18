@@ -1,14 +1,11 @@
 #!/bin/bash
 # DESC: Bootstrap THIS machine as the K3s control plane: node prep, the official
 # get.k3s.io installer, server config (cluster-init, flannel-wireguard), and
-# static node labels. Run ON the node — no args.
+# static node labels, and install Kata runtime. Run ON the node.
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 usage() {
     cat <<EOF
@@ -16,15 +13,15 @@ Usage: $(basename "$0") [--skip-kata]   (run ON the control-plane machine)
 
   --skip-kata   do not install the Kata Containers runtime on this node
 EOF
-    exit 1
+    exit "${1:-1}"
 }
 
 skip_kata=false
 while [ $# -gt 0 ]; do
     case "$1" in
         --skip-kata) skip_kata=true; shift ;;
-        -h | --help) usage ;;
-        *) echo "Error: unknown option '$1'" >&2; usage ;;
+        -h | --help) usage 0 ;;
+        *) echo "Error: unknown option '$1'" >&2; usage 2 ;;
     esac
 done
 

@@ -159,7 +159,10 @@ MOSQUITTO_CREDENTIALS: "change_me" # tmpfile=$(mktemp) && mosquitto_passwd -b "$
 # ~/infra_state/compose_live_state/go2rtc/password. Update if the Pi password regenerates.
 FRIGATE_RTSP_PASSWORD: "change_me"
 FRIGATE_MQTT_PASSWORD: "change_me" # openssl rand -hex 16 (also add `frigate` user to MOSQUITTO_CREDENTIALS)
-HA_MQTT_PASSWORD: "change_me" # openssl rand -hex 16 (also add `homeassistant` user to MOSQUITTO_CREDENTIALS)
+# Reference-only (not injected into a chart Secret): enter this value when adding
+# the Home Assistant MQTT integration via the UI; add the homeassistant user to
+# MOSQUITTO_CREDENTIALS.
+HA_MQTT_PASSWORD: "change_me" # openssl rand -hex 16
 # The rpi go2rtc host's LAN IP is written literally into FRIGATE_ADDITIONAL_CONFIG below.
 # Deployment-specific Frigate config (go2rtc streams, cameras) appended to the
 # hardcoded section in targets/srv0/k3s-apps/templates/frigate.yaml.

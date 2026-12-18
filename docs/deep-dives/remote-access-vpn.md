@@ -288,14 +288,12 @@ bash scripts/remote-access-client.sh <client>
 bash scripts/remote-access-client.sh <client> --stdout   # print instead
 ```
 
-The script runs `kubectl ... exec -c amneziawg deploy/remote-access-amneziawg
--- cat "/wg/$client.conf"` from the PVC mount, rejects missing/invalid profiles
-(no `[Interface]` line), and writes under the gitignored `config/` tree with
-`umask 077`. **Namespace caveat:** the script currently hardcodes `-n base`,
-while `vpn.yaml` renders the Deployment into `PLATFORM_NAMESPACE` (default
-`platform`). Adjust/bypass that namespace if the pod lives in `platform`; a
-wrong namespace produces the same "no profile ..." error as a wrong client
-name. Import the `.conf` into an AmneziaWG-capable app and keep it private.
+The script runs `kubectl -n "${PLATFORM_NAMESPACE:-platform}" exec -c amneziawg
+deploy/remote-access-amneziawg -- cat "/wg/$client.conf"` from the PVC mount,
+rejects missing/invalid profiles (no `[Interface]` line), and writes under the
+gitignored `config/` tree with `umask 077`. Override `PLATFORM_NAMESPACE` if the
+deployment uses a non-default namespace. Import the `.conf` into an
+AmneziaWG-capable app and keep it private.
 
 ## 4. Host-netns networking: NAT and firewall
 
@@ -405,7 +403,7 @@ AmneziaWG UDP socket.
 ### srv0: NetworkPolicies and `private-access`
 
 The edge namespace's `allow-traefik-ingress` policy in
-`targets/srv0/k3s-base/templates/namespaces.yaml` includes:
+`targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` includes:
 
 ```yaml
 - from:
@@ -530,15 +528,12 @@ Deployment env: `NTFY_URL=http://ntfy.base.svc.cluster.local:3000`
 `NTFY_TOKEN` from Secret `remote-access-amneziawg-ntfy-token` key `token`
 (write-only). The `service` account has `write-only` access to `*`, so the
 token can publish to any topic but cannot read/subscribe to any topic
-(including its own). Note a policy discrepancy: `base` ntfy's
-`allow-notification-ingress` declares a `podSelector` for
-`app: remote-access-amneziawg` without a `namespaceSelector`, so as written it
-matches only `base`-namespace pods while the Deployment lives in
-`PLATFORM_NAMESPACE` (default `platform`) with `hostNetwork: true`. If
-`conn-notify` alerts are missing, check live ingress enforcement; hostNetwork
-pods also bypass CNI NetworkPolicies. On publish failure the script logs
-`notify: publish failed for <name>` and then still prints
-`notify: <name> connected.` (misleading); the VPN path is unaffected.
+(including its own). ntfy's `allow-notification-ingress` allows the
+`remote-access-amneziawg` pod in `PLATFORM_NAMESPACE` (default `platform`);
+because the pod is `hostNetwork: true`, check host/CNI behavior if alerts are
+missing. On publish failure the script logs `notify: publish failed for <name>`
+and then still prints `notify: <name> connected.` (misleading); the VPN path is
+unaffected.
 
 ## 9. Inspecting and debugging (read-only)
 
@@ -581,7 +576,7 @@ key/obfuscation mismatch). Client profile and DNS checks (on an unlocked host;
 never paste full profiles):
 
 ```bash
-# Script currently hardcodes "-n base"; bypass with kubectl -n <platform-ns> if needed
+# Fetches from the platform namespace by default (PLATFORM_NAMESPACE=<ns> overrides)
 bash scripts/remote-access-client.sh <client>
 grep -E '^(Address|DNS|MTU|Endpoint|AllowedIPs|PersistentKeepalive|Jc|Jmin|Jmax|S[1-4]|H[1-4]|I[1-5]|ContentPaddingAddition)[[:space:]]*=' \
   config/<host>/remote-access/<client>.conf
@@ -623,7 +618,7 @@ static PV's share requires stopping the workload and recreating the PV/PVC.
 | UDP 51820 → 51830 mapping/`masq`, DNAT/FORWARD/MASQUERADE | `targets/vps0/compose/files/public-exposure/{forwards.conf,apply-forwards.sh}` |
 | srv0 public-exposure tunnel startup and raw firewall accepts | `targets/srv0/compose/files/public-exposure/client-entrypoint.sh` |
 | Traefik listeners/hostPorts and `websecure-proxy` trust | `targets/srv0/k3s-base/templates/traefik.yaml` |
-| Edge `allow-traefik-ingress` `ipBlock` for VPN subnet | `targets/srv0/k3s-base/templates/namespaces.yaml` |
+| Edge `allow-traefik-ingress` `ipBlock` for VPN subnet | `targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` |
 | `private-access` allowlist and private/public route placement | `targets/srv0/k3s-edge/templates/{edge-middlewares,edge-routes}.yaml` |
 | ntfy ingress rule for `conn-notify` | `targets/srv0/k3s-base/templates/ntfy.yaml` |
 | Design summaries | `docs/README.md#remote-access-vpn`, `docs/reference/platform.md#edge-and-routing`, `docs/deep-dives/public-exposure-tunnel.md` |

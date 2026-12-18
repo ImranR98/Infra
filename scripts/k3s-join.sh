@@ -2,15 +2,12 @@
 # DESC: Join a node to the K3s cluster. Run ON the control plane: reads the
 # token there, streams node prep + the official installer to the joining node
 # over SSH (the token travels via stdin only — never argv), waits for Ready,
-# then applies optional node labels. Prompts for sudo on both machines (they
-# may differ).
+# applies optional node labels, and installs Kata by default. Prompts for sudo
+# on both machines (they may differ).
 set -euo pipefail
 
-if [ -z "${INFRA_ROOT:-}" ]; then
-    INFRA_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-    export INFRA_ROOT
-fi
-source "$INFRA_ROOT/scripts/common.sh"
+# shellcheck source=scripts/common.sh
+source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 SU="sudo"
 kubectl_bin="$(command -v kubectl)" || { echo "Error: kubectl not found" >&2; exit 1; }
@@ -26,7 +23,7 @@ Usage: $(basename "$0") <node_ip> <node_user> [options]
 Run ON the control plane. The first SSH to the node prompts to accept the host
 key — the same trust model as plain ssh.
 EOF
-    exit 1
+    exit "${1:-1}"
 }
 
 [ $# -ge 2 ] || usage
@@ -42,8 +39,8 @@ while [ $# -gt 0 ]; do
         --role) k3s_role="${2:?--role needs agent|server}"; shift 2 ;;
         --hostpath-main) hostpath_main=true; shift ;;
         --skip-kata) skip_kata=true; shift ;;
-        -h | --help) usage ;;
-        *) echo "Error: unknown option '$1'" >&2; usage ;;
+        -h | --help) usage 0 ;;
+        *) echo "Error: unknown option '$1'" >&2; usage 2 ;;
     esac
 done
 

@@ -107,7 +107,7 @@ Machine facts are generated, not hand-edited. `ensure_machine_env` (`scripts/com
 
 Compose always needs **both** env files: deployment values `--env-file config/<t>/compose.env` (where a template exists) and machine facts `--env-file targets/<t>/compose/.env` (facts last so they win collisions). Passing any `--env-file` disables automatic `.env` discovery, and the repo-root `.env` is not the target's `.env`; omitting facts interpolates `${MY_UID}`, `${COMPOSE_STATE_DIR}`, etc. as empty. `vps0`'s deploy command also passes `-f targets/vps0/compose/compose.private.yaml`, a gitignored local overlay that `prereqs.sh` chmods to `0600` only if it exists and `validate.sh` includes only when present; a checkout without the file fails the hard-coded deploy command. `pc`/`deck`/`rpi` have no config env.
 
-`prereqs.sh` also installs packages, checksum-verified Helm (`HELM_VERSION`), Docker (Node only if no working Node/version manager exists), creates state dirs, creates/chowns host bind dirs found in `docker compose config` **only when they are under `$STATE_ROOT/`** (binds outside the state tree are left alone), makes `config/` files mounted by the local Compose file readable by `$MY_UID`, and tries to seed `${COMPOSE_STATE_DIR}/traefik/acme.json`. Note the ACME path mismatch: vps0 mounts the directory `${COMPOSE_STATE_DIR}/traefik/acme` at `/acme`, so Traefik writes `traefik/acme/acme.json`, while `prereqs.sh` writes the sibling `traefik/acme.json` (see [Storage and backups](storage-and-backups.md)). Rerun it after adding state bind dirs or bumping pinned tooling.
+`prereqs.sh` also installs packages, checksum-verified Helm (`HELM_VERSION`), Docker (Node only if no working Node/version manager exists), creates state dirs, creates/chowns host bind dirs found in `docker compose config` **only when they are under `$STATE_ROOT/`** (binds outside the state tree are left alone), makes `config/` files mounted by the local Compose file readable by `$MY_UID`, and seeds `${COMPOSE_STATE_DIR}/traefik/acme/acme.json` for the vps0 `/acme` mount. Rerun it after adding state bind dirs or bumping pinned tooling.
 
 ### 2.3 Real files under `config/<t>/`
 
@@ -162,7 +162,7 @@ Checks, in order:
    - **D4TA images**: each `d4ta.images.<module>` in committed `k3s-apps/values.yaml` needs tag `latest` and valid 64-hex digest.
    - **Helm** over `k3s-base`, `k3s-apps`, `k3s-edge`: `helm dependency build` when `dependencies:` exist and `charts/*.tgz` is missing or none newer than `Chart.lock`; `helm lint` and `helm template` with chart `values.yaml` + `config/<t>/values.yaml` (fallback `config_template/values.yaml`), rejecting `<no value>`; render every `HelmChart` CR with `spec.chart == app-template` from `valuesContent` so security gates cover async workloads.
    - **PSA labels** (Pod Security Admission): validation checks `enforce=privileged` for `platform`, `apps-privileged`, `edge`, `system-upgrade`, and for `base`/`apps` checks `enforce=baseline` plus `audit=restricted`/`warn=restricted`. The privileged namespaces' manifests also carry `audit/warn=restricted`, but validation does not check those labels.
-   - **App pod security baseline** on rendered Deployments/StatefulSets/DaemonSets in `apps`: `automountServiceAccountToken: false` (except `logtfy`, `d4ta-flow`); containers/initContainers need `allowPrivilegeEscalation: false`, drop `ALL`, `RuntimeDefault` seccomp.
+   - **App pod security baseline** on rendered Deployments/StatefulSets/DaemonSets in `apps`: `automountServiceAccountToken: false` (except `logtfy`, `d4ta-flow`, `headlamp`); containers/initContainers need `allowPrivilegeEscalation: false`, drop `ALL`, `RuntimeDefault` seccomp.
    - `kubeconform -strict -ignore-missing-schemas` when installed (CI; host does not need it).
    - **Chart repo allowlist**: `HelmChart` `spec.repo`, OCI chart URLs, and `Chart.yaml` dependency repos must exactly match the allowlist in `scripts/validate.sh` (`file://` local deps allowed).
    - **Resource tiers**: raw `memory:`/`cpu:` keys in `k3s-base|k3s-apps|k3s-edge` `templates/*.yaml` are rejected (the scan does not include `k3s-common/templates`); use `infra.resources` tiers/deviations.
@@ -185,7 +185,7 @@ One control plane with embedded etcd (`cluster-init: true`), kept multi-node-cap
 | `k3s-node-prep.sh` | Root on node: sysctls, firewalld/UFW ports (80/443/6443/2379/2380/5001/8472udp/51820-21udp/10250), trusted pod/service/VPN CIDRs, drop 9100, server-only control-plane I/O protection |
 | `k3s-join.sh` | On control plane: streams prep + installer over SSH (token via stdin), role `agent`/`server`, waits Ready, optionally labels the joining node `hostpath-main` (does not remove the label from an old node), installs Kata runtime on the joined node (`--skip-kata` opts out) |
 
-Labels: `infra.local/hostpath-main=true` pins local `hostpath` PVs, NFS server, `local-apps` storage, Main-tree workloads; it must be a singleton. `k3s-join.sh --hostpath-main` only sets the label on the joining node — it does not remove it from the previous node, so remove the old label manually when replacing that node. `infra.local/external-exposed=true` selects the node for Traefik and edge-facing workloads. The installer only runs when `k3s` is missing so it never fights `system-upgrade-controller` (SUC), which owns upgrades via `Plan` CRs in `k3s-base/templates/system-upgrade.yaml` (`server-plan`/`agent-plan`, currently `v1.37.3+k3s1`; `rancher/k3s-upgrade` is intentionally tagless). The SUC controller is installed from the pinned official Rancher release (`SUC_VERSION=v0.21.1`), and its `system-upgrade` namespace is labeled privileged before base deploy.
+Labels: `infra.local/hostpath-main=true` pins local `hostpath` PVs, NFS server, `local-apps` storage, Main-tree workloads; it must be a singleton. `k3s-join.sh --hostpath-main` only sets the label on the joining node — it does not remove it from the previous node, so remove the old label manually when replacing that node. `infra.local/external-exposed=true` selects the node for Traefik and edge-facing workloads. The installer only runs when `k3s` is missing so it never fights `system-upgrade-controller` (SUC), which owns upgrades via `Plan` CRs in `k3s-base/templates/system-upgrade.yaml` (`server-plan`/`agent-plan`, currently `v1.37.4+k3s1`; `rancher/k3s-upgrade` is intentionally tagless). The SUC controller is installed from the pinned official Rancher release (`SUC_VERSION=v0.21.1`), and its `system-upgrade` namespace is labeled privileged before base deploy.
 
 Kubeconfig: `/etc/rancher/k3s/k3s.yaml` stays root-only (`0600`). Run `bash scripts/kubeconfig-unlock.sh` as your user in a long-lived terminal: it grants a named-user read ACL (explicit mask `m::r` so k3s's `chmod 0600` does not nullify it), symlinks `~/.kube/config` to it, and holds until Ctrl-C (removing the symlink only if it still targets the k3s file, and the ACL). It refuses to overwrite a regular `~/.kube/config`, warns if `KUBECONFIG` is set, refuses root, and self-heals every 15s if k3s rewrites the kubeconfig, exiting loudly if sudo credentials expire. `--lock` cleans a leftover unlock after a crash. Never restore group/world access or create a permanent `KUBECONFIG`.
 
@@ -200,7 +200,7 @@ All releases use committed chart values plus `config/srv0/values.yaml` (later
 | `srv0-apps` | `k3s-apps` | `apps` | Native app manifests, app-template/upstream `HelmChart` CRs, D4TA chart dependency |
 | `srv0-edge` | `k3s-edge` | `edge` | `edge-tls` Certificate, edge Middlewares/rate limits, IngressRoutes and ExternalName aliases from `EDGE_ROUTES` |
 
-`k3s-common` is a local Helm *library* chart (`type: library`) depended on by both base and apps via `file://../k3s-common`; it holds shared `infra.resources` tiers, `infra.proxy*`/`infra.noProxy`, and derived paths. Validation rejects raw `memory`/`cpu` keys in templates. Dependencies build into gitignored `charts/`: base has `k3s-common` + upstream `alloy` twice (aliases `alloy-metrics`/`alloy-logs`, 1.16.1); apps has `k3s-common` + OCI `d4ta` (0.1.9); edge has none. `Chart.lock` is committed, `charts/*.tgz` is not; validate runs `helm dependency build` as needed and deploy uses `--dependency-update` for base/apps. After editing `Chart.yaml`, refresh `Chart.lock` with `helm dependency update`.
+`k3s-common` is a local Helm *library* chart (`type: library`) depended on by both base and apps via `file://../k3s-common`; it holds shared `infra.resources` tiers, `infra.proxy*`/`infra.noProxy`, and derived paths. Validation rejects raw `memory`/`cpu` keys in templates. Dependencies build into gitignored `charts/`: base has `k3s-common` + upstream `alloy` twice (aliases `alloy-metrics`/`alloy-logs`, 1.17.0); apps has `k3s-common` + OCI `d4ta` (0.1.9); edge has none. `Chart.lock` is committed, `charts/*.tgz` is not; validate runs `helm dependency build` as needed and deploy uses `--dependency-update` for base/apps. After editing `Chart.yaml`, refresh `Chart.lock` with `helm dependency update`.
 
 Namespaces and PSA (Pod Security Admission), rendered by `namespaces.yaml` (validation checks the `enforce` labels for all six and `audit/warn` for `base`/`apps`):
 
@@ -216,28 +216,14 @@ Namespaces and PSA (Pod Security Admission), rendered by `namespaces.yaml` (vali
 
 New privileged workloads go in `platform`/`apps-privileged`, never `base`/`apps`. Native app workloads keep no token automount unless using the API, `allowPrivilegeEscalation: false`, drop `ALL`, `RuntimeDefault` seccomp.
 
-Order: **base → apps → edge** (edge needs base's `edge` namespace and cert-manager CRDs/ClusterIssuer; base/apps services feed edge aliases/routes); delete reverse **edge → apps → base**. Commands from [Operations](../reference/operations.md#deploy):
+Order: **base → apps → edge** (edge needs base's `edge` namespace and cert-manager CRDs/ClusterIssuer; base/apps services feed edge aliases/routes); delete reverse **edge → apps → base**.
 
-```bash
-bash scripts/kubeconfig-unlock.sh    # one terminal; stays until Ctrl-C
+Run the exact unlock, validation, SUC, Traefik-CRD, and `helm upgrade --install` commands from the canonical [Operations: deploy](../reference/operations.md#deploy) block (keep that copy updated; this page intentionally does not duplicate it). Points to remember:
 
-# another terminal
-bash scripts/validate.sh srv0
-
-SUC_VERSION=v0.21.1
-kubectl apply --server-side --force-conflicts -f "https://github.com/rancher/system-upgrade-controller/releases/download/${SUC_VERSION}/crd.yaml"
-kubectl apply --server-side --force-conflicts -f "https://github.com/rancher/system-upgrade-controller/releases/download/${SUC_VERSION}/system-upgrade-controller.yaml"
-kubectl label namespace system-upgrade pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/audit=restricted pod-security.kubernetes.io/warn=restricted --overwrite
-kubectl -n system-upgrade rollout status deployment/system-upgrade-controller --timeout=180s
-
-# On first install and before any Traefik chart bump, apply the pinned CRDs before srv0-base:
-bash scripts/apply-traefik-crds.sh
-helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespace -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml --dependency-update --timeout 15m
-helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespace -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml --dependency-update --timeout 15m
-helm upgrade --install srv0-edge targets/srv0/k3s-edge -n edge -f targets/srv0/k3s-edge/values.yaml -f config/srv0/values.yaml --timeout 10m
-```
-
-The SUC block is idempotent and only needed when `SUC_VERSION` changes; base owns the Plans. `srv0-edge` has no dependencies and omits `--create-namespace` (base creates `edge`). The first base upgrade after a kubectl-applied state needs `--take-ownership`; normal upgrades do not.
+- Install/refresh the SUC controller only when `SUC_VERSION` changes; base owns the Plans.
+- Run `scripts/apply-traefik-crds.sh` before `srv0-base` on first install or a Traefik chart bump.
+- `srv0-edge` has no dependencies and omits `--create-namespace` because base creates `edge`.
+- The first base upgrade after a kubectl-applied state needs `--take-ownership`; normal upgrades do not.
 
 ### 4.3 Upstream `HelmChart` CRs: asynchronous installs
 
@@ -248,21 +234,9 @@ A release renders ordinary resources *and* `HelmChart` CRs (`apiVersion: helm.ca
 - `srv0-base`: `authelia`, `cert-manager`, `crowdsec`, `csi-driver-nfs`, `descheduler`, `falco`, `local-apps-provisioner` (OCI), `k8s-monitoring`, `loki`, `prometheus`, `traefik`.
 - `srv0-apps`: `app-template` CRs for `opodsync`, `fmd`, `fmd-stats`, `freshrss`; upstream charts `homeassistant`, `immich` (OCI).
 
-Other apps are native manifests in `k3s-apps/templates/` (arr-stack, headlamp, open-webui, Jellyfin, FileBrowser, Frigate, Linkwarden, llama-cpp, logtfy, Mosquitto, Navidrome, Nextcloud, OpenCanary, qBittorrent, Syncthing, hooks) or rendered by the `d4ta` chart dependency. Grafana is native in `k3s-base/templates/monitoring.yaml`; the old `grafana` Helm release has been retired. A CR's `metadata.namespace` can differ from `spec.targetNamespace` (e.g. `traefik` CR in `base`, installs in `edge`).
+Other apps are native manifests in `k3s-apps/templates/` (arr-stack, headlamp, open-webui, Jellyfin, FileBrowser, Frigate, Linkwarden, llama-cpp, logtfy, Mosquitto, Navidrome, Nextcloud, OpenCanary, qBittorrent, Syncthing, hooks) or rendered by the `d4ta` chart dependency. Grafana is native in `k3s-base/templates/grafana.yaml`; the old `grafana` Helm release has been retired. A CR's `metadata.namespace` can differ from `spec.targetNamespace` (e.g. `traefik` CR in `base`, installs in `edge`).
 
-After a `HelmChart` upgrade, drop stale installer identities (keep completed `helm-install-*` Jobs; deleting one makes the controller recreate the Job/SA/CRB trio):
-
-```bash
-kubectl get helmcharts.helm.cattle.io -A -o json |
-  jq -r '.items[] | [.metadata.namespace,.metadata.name] | @tsv' |
-  while IFS=$'\t' read -r ns chart; do
-    kubectl -n "$ns" get job "helm-install-$chart" \
-      -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}' |
-      grep -qx True || continue
-    kubectl -n "$ns" delete sa "helm-$chart" --ignore-not-found
-    kubectl delete clusterrolebinding "helm-$ns-$chart" --ignore-not-found
-  done
-```
+After a `HelmChart` upgrade, drop stale installer identities using the cleanup snippet in [Operations: deploy](../reference/operations.md#deploy). Keep completed `helm-install-*` Jobs; deleting one makes the controller recreate the Job/SA/CRB trio.
 
 A stale Helm release uninstall once deleted a cluster-scoped binding and silently froze workload metrics. After every base deploy run `kubectl auth can-i --as=system:serviceaccount:platform:k8s-monitoring-kube-state-metrics list pods --all-namespaces` (must print `yes`). Be cautious uninstalling/reinstalling releases to "fix" async state; Helm can delete cluster-scoped objects it tracks.
 
@@ -270,21 +244,7 @@ Traefik CRDs: the upstream chart's `crds/` installs them on first install, but H
 
 ### 4.4 Verify a `srv0` deploy
 
-From [Operations](../reference/operations.md#verify):
-
-```bash
-kubectl -n base get helmcharts
-kubectl -n apps get helmcharts
-for ns in base apps; do
-  kubectl -n "$ns" get deploy,statefulset,daemonset -o name |
-    while read -r r; do kubectl -n "$ns" rollout status "$r" --timeout=120s || echo "FAILED: $r"; done
-done
-kubectl get pods -A --no-headers | grep -vE 'Running|Completed' || echo "pods OK"
-kubectl get --raw /readyz
-kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -20
-kubectl auth can-i --as=system:serviceaccount:platform:k8s-monitoring-kube-state-metrics \
-  list pods --all-namespaces
-```
+Use the canonical verification commands in [Operations: verify](../reference/operations.md#verify) instead of duplicating them here.
 
 Also check `kubectl -n edge get certificate edge-tls` and `kubectl -n edge get ingressroute,middleware`. `get helmcharts` lists CRs, not install health — check install Jobs/pods/Warning events too; validation renders only app-template charts, so upstream chart failures appear here. Never paste `helm get values`/`helm get manifest` or Secret `-o yaml` output (AR-17 values can be included).
 
@@ -292,22 +252,10 @@ Also check `kubectl -n edge get certificate edge-tls` and `kubectl -n edge get i
 
 ## 5. Compose targets deploy
 
-Run from the repo root, on the target, with `sudo`:
-
-```bash
-# vps0
-sudo docker compose --env-file config/vps0/compose.env -f targets/vps0/compose/compose.yaml -f targets/vps0/compose/compose.private.yaml --env-file targets/vps0/compose/.env up -d --remove-orphans
-# bigpc
-sudo docker compose --env-file config/bigpc/compose.env -f targets/bigpc/compose/compose.yaml --env-file targets/bigpc/compose/.env up -d
-# deck
-sudo docker compose -f targets/deck/compose/compose.yaml --env-file targets/deck/compose/.env up -d
-# pc (no config env)
-sudo docker compose -f targets/pc/compose/compose.yaml --env-file targets/pc/compose/.env up -d
-# rpi (no config env)
-sudo docker compose -f targets/rpi/compose/compose.yaml --env-file targets/rpi/compose/.env up -d
-# srv0 public-exposure sidecar
-sudo docker compose --env-file config/srv0/compose.env -f targets/srv0/compose/compose.yaml --env-file targets/srv0/compose/.env up -d
-```
+Run the canonical per-target `docker compose` commands from
+[Operations: Compose targets](../reference/operations.md#compose-targets) on the
+target host. They include the deployment env file (where a template exists) and
+the generated machine-fact `.env`; `vps0` also passes its private overlay.
 
 Repeat the flags for `ps`, `logs -f`, `down`, and `up -d <service>`.
 `--remove-orphans` on vps0 removes containers from removed/renamed services.
@@ -397,8 +345,8 @@ and verify.
 
 **Platform/base resource.** Edit `k3s-base/templates/*.yaml` or `files/`
 (alerting in `files/alerting/`, Falco in `files/falco/`, egress allowlists in
-`egress-proxy.yaml`, NetworkPolicies in `namespaces.yaml`/`*-egress.yaml`,
-monitoring values in `monitoring.yaml`). Keep `infra.resources` and PSA rules;
+`egress-proxy.yaml`, NetworkPolicies in `namespace-ingress-policies.yaml`/`*-egress.yaml`,
+monitoring values in `k8s-monitoring.yaml`/`loki.yaml`/`prometheus.yaml`). Keep `infra.resources` and PSA rules;
 new privileged workloads go in `platform`/`apps-privileged`. Validate, deploy
 `srv0-base`, verify async HelmCharts/rollouts. After alerting changes check
 Grafana provisioning/rule health per Operations; don't edit provisioned rules
