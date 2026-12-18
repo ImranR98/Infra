@@ -17,10 +17,11 @@ persists a user kubeconfig. Secrets remain in the target's gitignored config.
 Shell installers duplicated host facts and made multi-host drift likely.
 Standard Ansible modules and templates give idempotent convergence and a
 single inventory/playbook entrypoint. The committed inventory contains only
-logical `srv0` (local) and `vps0`; real addresses/users, optional hosts
+logical `srv0` and `vps0` over SSH; real addresses/users, optional hosts
 (`bigpc`, `rpi`), and non-default paths belong in a gitignored
-`inventory/hosts.local.ini`. `pc` and `deck` are local-only inventories because
-they do not run SSH servers.
+`inventory/hosts.local.ini`. `pc`, `deck`, and local-only srv0 execution use
+separate local inventories (`local-pc.ini`, `local-deck.ini`,
+`local-srv0.ini`) because those connections do not use SSH.
 
 ## Revisit trigger
 

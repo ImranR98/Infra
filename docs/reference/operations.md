@@ -19,18 +19,24 @@ ansible-galaxy collection install -r ansible/requirements.yml
 ```
 
 The default inventory lives in `ansible/inventory/hosts.ini` and requires only
-the logical `srv0` (local connection) and `vps0` hosts. Put real addresses,
-SSH users, optional `bigpc`/`rpi`, or non-default checkout paths in a
+the logical `srv0` and `vps0` hosts, contacted over SSH aliases. Put real
+addresses, SSH users, optional `bigpc`/`rpi`, or non-default checkout paths in a
 gitignored `ansible/inventory/hosts.local.ini` and pass it alongside the default
 inventory, or define SSH aliases in `~/.ssh/config`. `pc` and `deck` have no SSH
 server; run `playbooks/site.yml` on those hosts using
-`-i inventory/local-pc.ini` or `-i inventory/local-deck.ini`. Example:
+`-i inventory/local-pc.ini` or `-i inventory/local-deck.ini`. To run locally on
+srv0 instead of over SSH, use `-i inventory/local-srv0.ini`. Example:
 
 ```bash
 cd ansible
+# from pc or another controller, targeting srv0/vps0 (SSH aliases or local overrides)
+ansible-playbook playbooks/site.yml --limit srv0 --ask-become-pass
 ansible-playbook -i inventory/hosts.ini -i inventory/hosts.local.ini \
-  playbooks/site.yml --limit vps0
+  playbooks/site.yml --limit vps0 --ask-become-pass
+# locally on srv0 / pc / deck
+ansible-playbook -i inventory/local-srv0.ini playbooks/site.yml --limit srv0 --ask-become-pass
 ansible-playbook -i inventory/local-pc.ini playbooks/site.yml --limit pc --ask-become-pass
+ansible-playbook -i inventory/local-deck.ini playbooks/site.yml --limit deck --ask-become-pass
 ```
 
 Fill `config/<target>/` from its
