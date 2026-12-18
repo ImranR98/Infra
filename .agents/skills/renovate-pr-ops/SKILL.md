@@ -57,6 +57,12 @@ blocked, failed, or a major awaiting approval). Infra PRs are the human gate.
   pre-authorized the named batch). Never auto-merge Infra.
 - **Deploy on consent.** One consolidated ask per batch: targets in order, exact
   commands, verification plan, and what stays held.
+- **Use the `question` tool for every consent gate.** Whenever this skill needs
+  a user decision — Infra PR merge approval, Tier C app consent, or deploy
+  consent — ask with the `question` tool, not a prose-only question. Present
+  concrete options (recommended option first, with what is merged/deployed or
+  held in each), and wait for the answer before acting. Batch related
+  decisions into one `question` call where practical.
 - Never bypass a failing check, required check, or branch protection.
 - Never print, commit, or inspect secret values. Do not paste full logs; extract
   error/phase lines.
@@ -84,7 +90,8 @@ blocked, failed, or a major awaiting approval). Infra PRs are the human gate.
   only finishes the ones it left behind and merges the exceptions (blocked PRs,
   approved majors, repos where Renovate could not merge).
 - App majors, 0.x minors with breaking signals, and DB migrations need consent.
-- Infra PRs are presented as a batch; the user approves before the merge/push.
+- Infra PRs are presented as a batch; the user approves before the merge/push
+  via the `question` tool with concrete batch options.
 - An explicit pre-authorization ("merge and deploy whatever is safe") overrides
   these gates for the named items. When unsure, escalate one tier.
 
@@ -194,7 +201,9 @@ phase exists only for the leftovers:
    re-run `list-prs.sh`. Do not edit digests by hand.
 3. For each approved batch, run `bash scripts/validate.sh <target>` on the PR
    ref and present the risk, evidence, and recommendation.
-4. Wait for explicit approval, then merge locally and push:
+4. Ask for explicit approval with the `question` tool (options such as merge
+   all recommended, hold Tier C/held items, or pick specific PRs), wait for the
+   answer, then merge locally and push:
    ```bash
    git fetch origin pull/<n>/head:renovate/pr-<n>
    git checkout renovate/pr-<n>
@@ -212,7 +221,9 @@ phase exists only for the leftovers:
 ## Phase 6 — Deploy (on consent)
 
 Push `master` first so remote checkouts can `git pull`. Present one consolidated
-ask, then deploy in risk order using
+ask with the `question` tool (concrete deploy/hold options, recommended first,
+including targets in order, exact commands, verification plan, and what stays
+held), wait for the answer, then deploy in risk order using
 [references/deploy-and-verify.md](references/deploy-and-verify.md):
 
 1. srv0: `bash scripts/validate.sh srv0`, then the raw deploy commands in
