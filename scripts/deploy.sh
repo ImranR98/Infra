@@ -45,8 +45,8 @@ cd "$INFRA_ROOT"
 bash scripts/validate.sh srv0
 
 if [ "$action" = diff ]; then
-    exec helmfile diff
+    exec helmfile diff --skip-diff-on-install --skip-diff-validation-on-install --suppress-secrets
 fi
 
-helmfile apply
+helmfile apply --skip-diff-on-install --skip-diff-validation-on-install --suppress-secrets
 bash scripts/verify-srv0.sh
