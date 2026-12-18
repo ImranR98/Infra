@@ -618,7 +618,7 @@ which can expose environment secrets.
 | Config/secrets layout, first boot | `docs/deep-dives/deploy-and-config-flow.md` sections 1–2, `AGENTS.md` |
 | Validation/preflight/CI | `scripts/validate.sh`, `scripts/check-images.sh`, `.github/workflows/validate.yml` |
 | Config init, shared env/readers | `scripts/init-config.sh`, `scripts/common.sh`, `scripts/config.sh`, `scripts/repos.sh` |
-| Machine prerequisites/tools | `ansible/roles/compose_host`, `ansible/compose-host.yml`, `ansible/roles/k3s_host/tasks/tools.yml` |
+| Machine prerequisites/tools | `scripts/bootstrap-ansible.sh`, `ansible/roles/compose_host`, `ansible/compose-host.yml`, `ansible/roles/k3s_host/tasks/tools.yml` |
 | K3s bootstrap/node config | `ansible/roles/k3s_host`, `ansible/k3s-host.yml` |
 | Kubeconfig unlock/lock | `scripts/kubeconfig-unlock.sh` |
 | Base chart | `targets/srv0/k3s-base/` |

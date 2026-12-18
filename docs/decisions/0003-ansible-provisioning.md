@@ -15,9 +15,11 @@ locally: `ansible-playbook k3s-host.yml --ask-become-pass` on K3s hosts or
 is no inventory, no remote controller connection, and no SSH target config.
 The playbooks derive the repo root from their own location and the target name
 from the hostname; `-e target_name=...`/`-e my_uid=...`/`-e home_dir=...` can
-override defaults. Host-local bootstrap scripts were retired; key generation,
-kubeconfig unlock, runtime rendering and deployment helpers remain operational
-tools.
+override defaults. Run `scripts/bootstrap-ansible.sh` once per host before the
+first playbook to install the latest `ansible-core` and the required collections
+(Ansible cannot install itself). The old host bootstrap scripts were retired;
+key generation, kubeconfig unlock, runtime rendering and deployment helpers
+remain operational tools.
 
 The admin kubeconfig stays root-only; Ansible uses `become` and never
 persists a user kubeconfig. Secrets remain in the target's gitignored config.

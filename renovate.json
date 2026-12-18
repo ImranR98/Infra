@@ -195,19 +195,6 @@
     },
     {
       "customType": "regex",
-      "description": "Pinned ansible-core version in versions.env",
-      "managerFilePatterns": [
-        "/^versions\\.env$/"
-      ],
-      "matchStrings": [
-        "ANSIBLE_CORE_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
-      ],
-      "depNameTemplate": "ansible/ansible",
-      "datasourceTemplate": "github-releases",
-      "versioningTemplate": "semver"
-    },
-    {
-      "customType": "regex",
       "description": "Pinned ansible-lint version in versions.env",
       "managerFilePatterns": [
         "/^versions\\.env$/"

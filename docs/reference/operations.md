@@ -9,21 +9,28 @@ Configuration and secret layout live in
 ## First boot
 
 Host provisioning is Ansible, run locally on each host after SSH'ing in. There
-is no inventory or controller connection setup:
+is no inventory or controller connection setup. Bootstrap Ansible itself once
+per host first (it cannot install itself):
 
 ```bash
-# shellcheck disable=SC1091
-source versions.env
-ansible-galaxy collection install -r ansible/requirements.yml
+cd ~/Main/Infra
+bash scripts/bootstrap-ansible.sh
+```
 
+This supports Debian/Ubuntu (`apt-get`, used on vps0) and Fedora (`dnf`, used on
+the other devices), installs the latest `ansible-core` in a per-user venv,
+symlinks the CLI tools into `/usr/local/bin`, and installs the collections from
+`ansible/requirements.yml`. Then run the matching playbook:
+
+```bash
 # On srv0 or any K3s host
-cd ansible
+cd ~/Main/Infra/ansible
 ansible-playbook k3s-host.yml --ask-become-pass
 # optional: skip Kata reinstall if already installed
 ansible-playbook k3s-host.yml --ask-become-pass -e k3s_host_kata_enabled=false
 
 # On vps0, bigpc, rpi, pc, or deck
-cd ansible
+cd ~/Main/Infra/ansible
 ansible-playbook compose-host.yml --ask-become-pass
 ```
 
@@ -404,6 +411,7 @@ remains an accepted gap.
 
 | Script | Where | Purpose |
 |---|---|---|
+| `bootstrap-ansible.sh` | any machine | Install latest ansible-core + collections (apt-get/dnf) |
 | `deploy.sh` | srv0 | Validate, Helmfile diff/apply, health gate, record Git SHA |
 | `verify-srv0.sh` | srv0 | Wait for workloads and report failed HelmChart Jobs |
 | `init-config.sh` | any machine | Copy config templates; `--detect` sets srv0 `MY_UID` |

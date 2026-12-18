@@ -16,12 +16,13 @@ stated re-review trigger.
 
 ## Hard rules
 
-- **Provision hosts only via the local Ansible role playbooks** — run
-  `ansible/k3s-host.yml` on K3s hosts and `ansible/compose-host.yml` on Compose
-  hosts after SSH'ing into the host; no raw installers or ad-hoc joins. The old
-  `scripts/k3s-*.sh` / `prereqs.sh` bootstrap scripts were retired. See
-  `docs/reference/platform.md#k3s-on-srv0` and
-  `docs/decisions/0003-ansible-provisioning.md`.
+- **Provision hosts only via the local Ansible role playbooks** — if
+  `ansible-playbook` is missing, run `scripts/bootstrap-ansible.sh` once on the
+  host first, then run `ansible/k3s-host.yml` on K3s hosts and
+  `ansible/compose-host.yml` on Compose hosts after SSH'ing into the host; no
+  raw installers or ad-hoc joins. The old `scripts/k3s-*.sh` / `prereqs.sh`
+  bootstrap scripts were retired. See `docs/reference/platform.md#k3s-on-srv0`
+  and `docs/decisions/0003-ansible-provisioning.md`.
 - **Deploy srv0 from a clean local checkout with Helmfile** — use
   `scripts/deploy.sh diff|apply`; never rely on a remote Git source or an
   in-cluster Git poller. Existing K3s `HelmChart` CRs are health-gated by the
