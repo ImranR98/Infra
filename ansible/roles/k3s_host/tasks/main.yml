@@ -14,6 +14,10 @@
     fail_msg: "Agent installs require -e k3s_host_server_ip=<ip> -e k3s_host_token=<token>"
   when: k3s_host_role == 'agent'
 
+- name: Install pinned deploy and validation tools on K3s servers
+  ansible.builtin.import_tasks: tools.yml
+  when: k3s_host_role == 'server'
+
 - name: Apply K3s sysctl tuning
   ansible.builtin.template:
     src: sysctl-k3s.conf.j2

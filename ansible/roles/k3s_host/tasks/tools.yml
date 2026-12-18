@@ -1,0 +1,331 @@
+---
+- name: Read pinned deploy tool versions
+  ansible.builtin.set_fact:
+    k3s_host_versions_text: "{{ lookup('file', infra_root ~ '/versions.env') }}"
+
+- name: Parse pinned deploy tool versions
+  ansible.builtin.set_fact:
+    k3s_host_tool_arch: >-
+      {{ 'amd64' if ansible_facts['architecture'] in ['x86_64', 'amd64']
+         else ('arm64' if ansible_facts['architecture'] in ['aarch64', 'arm64']
+         else ansible_facts['architecture']) }}
+    k3s_host_kyverno_arch: "{{ 'x86_64' if ansible_facts['architecture'] in ['x86_64', 'amd64'] else 'arm64' }}"
+    k3s_host_helm_version: "{{ k3s_host_versions_text | regex_findall('(?m)^HELM_VERSION=(\\S+)') | first }}"
+    k3s_host_helmfile_version: "{{ k3s_host_versions_text | regex_findall('(?m)^HELMFILE_VERSION=(\\S+)') | first }}"
+    k3s_host_unittest_version: "{{ k3s_host_versions_text | regex_findall('(?m)^HELM_UNITTEST_VERSION=(\\S+)') | first }}"
+    k3s_host_kyverno_version: "{{ k3s_host_versions_text | regex_findall('(?m)^KYVERNO_VERSION=(\\S+)') | first }}"
+    k3s_host_kubeconform_version: "{{ k3s_host_versions_text | regex_findall('(?m)^KUBECONFORM_VERSION=(\\S+)') | first }}"
+    k3s_host_yq_version: "{{ k3s_host_versions_text | regex_findall('(?m)^YQ_VERSION=(\\S+)') | first }}"
+    k3s_host_unittest_version_number: "{{ k3s_host_versions_text | regex_findall('(?m)^HELM_UNITTEST_VERSION=v?(\\S+)') | first }}"
+
+- name: Check installed Helm version
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/helm
+      - version
+      - --short
+  register: k3s_host_helm_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check installed Helmfile version
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/helmfile
+      - --version
+  register: k3s_host_helmfile_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check installed Kyverno CLI version
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/kyverno
+      - version
+  register: k3s_host_kyverno_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check installed kubeconform version
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/kubeconform
+      - -v
+  register: k3s_host_kubeconform_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check installed yq version
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/yq
+      - --version
+  register: k3s_host_yq_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Determine which deploy tools need installation
+  ansible.builtin.set_fact:
+    k3s_host_helm_needs_install: >-
+      {{ k3s_host_helm_installed.rc != 0 or
+         not (k3s_host_helm_installed.stdout is search(k3s_host_helm_version | regex_escape)) }}
+    k3s_host_helmfile_needs_install: >-
+      {{ k3s_host_helmfile_installed.rc != 0 or
+         not (k3s_host_helmfile_installed.stdout is search(k3s_host_helmfile_version | regex_escape)) }}
+    k3s_host_kyverno_needs_install: >-
+      {{ k3s_host_kyverno_installed.rc != 0 or
+         not (k3s_host_kyverno_installed.stdout is search(k3s_host_kyverno_version | regex_replace('^v', '') | regex_escape)) }}
+    k3s_host_kubeconform_needs_install: >-
+      {{ k3s_host_kubeconform_installed.rc != 0 or
+         not (k3s_host_kubeconform_installed.stdout is search(k3s_host_kubeconform_version | regex_replace('^v', '') | regex_escape)) }}
+    k3s_host_yq_needs_install: >-
+      {{ k3s_host_yq_installed.rc != 0 or
+         not (k3s_host_yq_installed.stdout is search(k3s_host_yq_version | regex_replace('^v', '') | regex_escape)) }}
+
+- name: Determine whether any deploy tool needs installation
+  ansible.builtin.set_fact:
+    k3s_host_tools_need_install: >-
+      {{ (k3s_host_helm_needs_install | bool) or
+         (k3s_host_helmfile_needs_install | bool) or
+         (k3s_host_kyverno_needs_install | bool) or
+         (k3s_host_kubeconform_needs_install | bool) or
+         (k3s_host_yq_needs_install | bool) }}
+
+- name: Remove stale temporary deploy tool directory
+  ansible.builtin.file:
+    path: /tmp/k3s-host-tools
+    state: absent
+  when: k3s_host_tools_need_install | bool
+
+- name: Create temporary deploy tool download directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - /tmp/k3s-host-tools/helm
+    - /tmp/k3s-host-tools/helmfile
+    - /tmp/k3s-host-tools/kyverno
+    - /tmp/k3s-host-tools/kubeconform
+    - /tmp/k3s-host-tools/yq
+  when: k3s_host_tools_need_install | bool
+
+- name: Download Helm
+  ansible.builtin.get_url:
+    url: "https://get.helm.sh/helm-v{{ k3s_host_helm_version }}-linux-{{ k3s_host_tool_arch }}.tar.gz"
+    dest: /tmp/k3s-host-tools/helm/helm.tar.gz
+    mode: "0600"
+    timeout: 120
+  when: k3s_host_helm_needs_install | bool
+
+- name: Extract Helm
+  ansible.builtin.unarchive:
+    src: /tmp/k3s-host-tools/helm/helm.tar.gz
+    dest: /tmp/k3s-host-tools/helm
+    remote_src: true
+  when: k3s_host_helm_needs_install | bool
+
+- name: Install pinned Helm binary
+  ansible.builtin.copy:
+    src: "/tmp/k3s-host-tools/helm/linux-{{ k3s_host_tool_arch }}/helm"
+    dest: /usr/local/bin/helm
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  when: k3s_host_helm_needs_install | bool
+
+- name: Download Helmfile
+  ansible.builtin.get_url:
+    url: >-
+      {{ 'https://github.com/helmfile/helmfile/releases/download/v' ~ k3s_host_helmfile_version ~
+         '/helmfile_' ~ k3s_host_helmfile_version ~ '_linux_' ~ k3s_host_tool_arch ~ '.tar.gz' }}
+    dest: /tmp/k3s-host-tools/helmfile/helmfile.tar.gz
+    mode: "0600"
+    timeout: 120
+  when: k3s_host_helmfile_needs_install | bool
+
+- name: Extract Helmfile
+  ansible.builtin.unarchive:
+    src: /tmp/k3s-host-tools/helmfile/helmfile.tar.gz
+    dest: /tmp/k3s-host-tools/helmfile
+    remote_src: true
+  when: k3s_host_helmfile_needs_install | bool
+
+- name: Install pinned Helmfile binary
+  ansible.builtin.copy:
+    src: /tmp/k3s-host-tools/helmfile/helmfile
+    dest: /usr/local/bin/helmfile
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  when: k3s_host_helmfile_needs_install | bool
+
+- name: Download Kyverno CLI
+  ansible.builtin.get_url:
+    url: >-
+      {{ 'https://github.com/kyverno/kyverno/releases/download/' ~ k3s_host_kyverno_version ~
+         '/kyverno-cli_' ~ k3s_host_kyverno_version ~ '_linux_' ~ k3s_host_kyverno_arch ~ '.tar.gz' }}
+    dest: /tmp/k3s-host-tools/kyverno/kyverno.tar.gz
+    mode: "0600"
+    timeout: 120
+  when: k3s_host_kyverno_needs_install | bool
+
+- name: Extract Kyverno CLI
+  ansible.builtin.unarchive:
+    src: /tmp/k3s-host-tools/kyverno/kyverno.tar.gz
+    dest: /tmp/k3s-host-tools/kyverno
+    remote_src: true
+  when: k3s_host_kyverno_needs_install | bool
+
+- name: Install pinned Kyverno CLI binary
+  ansible.builtin.copy:
+    src: /tmp/k3s-host-tools/kyverno/kyverno
+    dest: /usr/local/bin/kyverno
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  when: k3s_host_kyverno_needs_install | bool
+
+- name: Download kubeconform
+  ansible.builtin.get_url:
+    url: >-
+      {{ 'https://github.com/yannh/kubeconform/releases/download/' ~ k3s_host_kubeconform_version ~
+         '/kubeconform-linux-' ~ k3s_host_tool_arch ~ '.tar.gz' }}
+    dest: /tmp/k3s-host-tools/kubeconform/kubeconform.tar.gz
+    mode: "0600"
+    timeout: 120
+  when: k3s_host_kubeconform_needs_install | bool
+
+- name: Extract kubeconform
+  ansible.builtin.unarchive:
+    src: /tmp/k3s-host-tools/kubeconform/kubeconform.tar.gz
+    dest: /tmp/k3s-host-tools/kubeconform
+    remote_src: true
+  when: k3s_host_kubeconform_needs_install | bool
+
+- name: Install pinned kubeconform binary
+  ansible.builtin.copy:
+    src: /tmp/k3s-host-tools/kubeconform/kubeconform
+    dest: /usr/local/bin/kubeconform
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  when: k3s_host_kubeconform_needs_install | bool
+
+- name: Download yq
+  ansible.builtin.get_url:
+    url: "https://github.com/mikefarah/yq/releases/download/{{ k3s_host_yq_version }}/yq_linux_{{ k3s_host_tool_arch }}"
+    dest: /tmp/k3s-host-tools/yq/yq
+    mode: "0600"
+    timeout: 120
+  when: k3s_host_yq_needs_install | bool
+
+- name: Install pinned yq binary
+  ansible.builtin.copy:
+    src: /tmp/k3s-host-tools/yq/yq
+    dest: /usr/local/bin/yq
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  when: k3s_host_yq_needs_install | bool
+
+- name: Remove temporary deploy tool downloads
+  ansible.builtin.file:
+    path: /tmp/k3s-host-tools
+    state: absent
+
+- name: Read installed Helm plugins for the deploy user
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/helm
+      - plugin
+      - list
+  become: false
+  register: k3s_host_helm_plugins
+  changed_when: false
+  check_mode: false
+
+- name: Parse installed Helm plugins
+  ansible.builtin.set_fact:
+    k3s_host_helm_plugin_names: "{{ k3s_host_helm_plugins.stdout_lines[1:] | map('regex_replace', '\\s+.*$', '') | list }}"
+    k3s_host_helm_unittest_version_installed: >-
+      {{ k3s_host_helm_plugins.stdout | regex_findall('(?m)^unittest\s+(\S+)') | first | default('') }}
+
+- name: Install Helm diff plugin for the deploy user
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/helm
+      - plugin
+      - install
+      - https://github.com/databus23/helm-diff
+  become: false
+  when: "'diff' not in k3s_host_helm_plugin_names"
+  changed_when: true
+
+- name: Remove outdated Helm unittest plugin for the deploy user
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/helm
+      - plugin
+      - uninstall
+      - unittest
+  become: false
+  when:
+    - "'unittest' in k3s_host_helm_plugin_names"
+    - k3s_host_helm_unittest_version_installed != k3s_host_unittest_version_number
+  changed_when: true
+
+- name: Install pinned Helm unittest plugin for the deploy user
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/helm
+      - plugin
+      - install
+      - https://github.com/helm-unittest/helm-unittest.git
+      - --version
+      - "{{ k3s_host_unittest_version }}"
+  become: false
+  when: k3s_host_helm_unittest_version_installed != k3s_host_unittest_version_number
+  changed_when: true
+
+- name: Read configured Helm repositories for the deploy user
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/helm
+      - repo
+      - list
+      - -o
+      - json
+  become: false
+  register: k3s_host_helm_repos
+  changed_when: false
+  check_mode: false
+
+- name: Add missing Helm chart repositories for the deploy user
+  ansible.builtin.command:
+    argv:
+      - /usr/local/bin/helm
+      - repo
+      - add
+      - "{{ item.name }}"
+      - "{{ item.url }}"
+  become: false
+  loop:
+    - {name: grafana, url: https://grafana.github.io/helm-charts}
+    - {name: kyverno, url: https://kyverno.github.io/kyverno/}
+    - {name: velero, url: https://velero-io.github.io/helm-chart/}
+    - {name: rustfs, url: https://charts.rustfs.com}
+  when: item.name not in (k3s_host_helm_repos.stdout | from_json | map(attribute='name') | list)
+  changed_when: true

@@ -190,7 +190,7 @@ One control plane with embedded etcd (`cluster-init: true`), kept multi-node-cap
 
 | Script | Role |
 |---|---|
-| `ansible/roles/k3s_host` | Host prep (sysctls/firewall), idempotent K3s install, server/agent config + audit policy, node labels, Kata helper. See `ansible/k3s-host.yml`. |
+| `ansible/roles/k3s_host` | Host prep (sysctls/firewall), idempotent K3s install, server/agent config + audit policy, node labels, pinned deploy/validation tools + Helm plugins/repos, Kata helper. See `ansible/k3s-host.yml`. |
 
 Labels: `infra.local/hostpath-main=true` pins local `hostpath` PVs, NFS server, `local-apps` storage, Main-tree workloads; it must be a singleton. Ansible sets labels from role variables; remove the old node's label manually when replacing that node. `infra.local/external-exposed=true` selects the node for Traefik and edge-facing workloads. The installer only runs when `k3s` is missing so it never fights `system-upgrade-controller` (SUC), which owns upgrades via `Plan` CRs in `k3s-base/templates/system-upgrade.yaml` (`server-plan`/`agent-plan`, currently `v1.37.4+k3s1`; `rancher/k3s-upgrade` is intentionally tagless). The SUC controller is installed from the pinned official Rancher release (`SUC_VERSION=v0.21.1`), and its `system-upgrade` namespace is labeled privileged before base deploy.
 
@@ -618,7 +618,7 @@ which can expose environment secrets.
 | Config/secrets layout, first boot | `docs/deep-dives/deploy-and-config-flow.md` sections 1–2, `AGENTS.md` |
 | Validation/preflight/CI | `scripts/validate.sh`, `scripts/check-images.sh`, `.github/workflows/validate.yml` |
 | Config init, shared env/readers | `scripts/init-config.sh`, `scripts/common.sh`, `scripts/config.sh`, `scripts/repos.sh` |
-| Machine prerequisites/tools | `ansible/roles/compose_host`, `ansible/compose-host.yml` |
+| Machine prerequisites/tools | `ansible/roles/compose_host`, `ansible/compose-host.yml`, `ansible/roles/k3s_host/tasks/tools.yml` |
 | K3s bootstrap/node config | `ansible/roles/k3s_host`, `ansible/k3s-host.yml` |
 | Kubeconfig unlock/lock | `scripts/kubeconfig-unlock.sh` |
 | Base chart | `targets/srv0/k3s-base/` |

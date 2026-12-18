@@ -5,7 +5,8 @@
 Host provisioning is two local Ansible roles under `ansible/`: `compose_host`
 (base packages, Docker, state directories, Compose facts, vps0 hardening and
 the Docker prune timer) and `k3s_host` (K3s server/agent setup, node prep,
-firewall, labels, and the Kata runtime helper). `k3s_host` depends on
+firewall, labels, pinned deploy/validation tools from `versions.env`, Helm
+plugins/repositories, and the Kata runtime helper). `k3s_host` depends on
 `compose_host` because srv0 also runs the Compose sidecar.
 
 Each host is provisioned by SSH'ing in and running the matching playbook

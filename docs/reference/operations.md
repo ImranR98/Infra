@@ -44,9 +44,11 @@ bash scripts/validate.sh vps0
 ```
 
 Ansible is idempotent. It never deletes `~/infra_state/`, never changes the
-root-only K3s kubeconfig mode, and does not print secret values. Install the
-pinned deploy/validation tools from `versions.env` (Helm, Helmfile, helm-diff,
-helm-unittest, Kyverno CLI, kubeconform) on the machine that runs `deploy.sh`.
+root-only K3s kubeconfig mode, and does not print secret values. On K3s servers,
+`k3s-host.yml` installs the pinned deploy/validation tools from `versions.env`
+into `/usr/local/bin` (Helm, Helmfile, Kyverno CLI, kubeconform, yq), installs
+the Helm diff and unittest plugins and the Helmfile chart repositories for the
+deploy user, and then configures K3s and Kata.
 
 ## Deploy
 

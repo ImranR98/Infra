@@ -19,6 +19,9 @@ target table shows one node.
   `k3s_host_hostpath_main` and `k3s_host_external_exposed` default to true for
   a server and false for an agent; override only when replacing the Main-data
   owner. Ansible overwrites labels but does not clear an old node's label.
+  On server hosts it also installs the pinned deploy/validation tools from
+  `versions.env` plus the Helm plugins and chart repositories for the deploy
+  user.
 - `descheduler` stays deployed for multi-node taint cleanup; with one node it is
   a no-op. `system-upgrade-controller` owns K3s upgrades through the
   `server-plan`/`agent-plan` in `templates/system-upgrade.yaml`; install the
