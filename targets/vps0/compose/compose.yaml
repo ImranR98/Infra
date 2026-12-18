@@ -712,9 +712,7 @@ services:
             - ${COMPOSE_STATE_DIR}/plausible/event_logs:/var/log/clickhouse-server
             - ${COMPOSE_STATE_DIR}/plausible/data:/var/lib/plausible
             - ${COMPOSE_STATE_DIR}/send/uploads:/var/lib/send
-            - ${COMPOSE_STATE_DIR}/monitoring/prometheus:/var/lib/prometheus
-            - ${COMPOSE_STATE_DIR}/monitoring/alertmanager:/var/lib/alertmanager
-        command: chown -R 101:101 /var/lib/clickhouse /var/log/clickhouse-server && chown -R 999:999 /var/lib/plausible && chown -R 1000:1000 /var/lib/send && chown -R 65534:65534 /var/lib/prometheus /var/lib/alertmanager
+        command: chown -R 101:101 /var/lib/clickhouse /var/log/clickhouse-server && chown -R 999:999 /var/lib/plausible && chown -R 1000:1000 /var/lib/send
     plausible:
         image: ghcr.io/plausible/community-edition:v3.2.2@sha256:f92a0d7f608187ae6163fb9a033281d0a0c1d4fcb895205676432eff82c9aec4
         restart: unless-stopped
@@ -1182,6 +1180,22 @@ services:
     # External watchdog: Prometheus probes srv0's public health endpoints via
     # blackbox-exporter and Alertmanager sends alerts to the ntfy.sh fallback
     # topic. This stays on vps0 so an srv0/Grafana/ntfy outage still alerts.
+    monitoring-fixperms:
+        image: alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+        container_name: monitoring-fixperms
+        restart: no
+        cap_drop:
+            - ALL
+        cap_add:
+            - CHOWN
+            - FOWNER
+            - DAC_OVERRIDE
+        security_opt:
+            - no-new-privileges
+        volumes:
+            - ${COMPOSE_STATE_DIR}/monitoring/prometheus:/var/lib/prometheus
+            - ${COMPOSE_STATE_DIR}/monitoring/alertmanager:/var/lib/alertmanager
+        command: chown -R 65534:65534 /var/lib/prometheus /var/lib/alertmanager
     blackbox-exporter:
         image: docker.io/prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
         container_name: blackbox-exporter
@@ -1242,7 +1256,7 @@ services:
             - --config.file=/etc/alertmanager/alertmanager.yml
             - --storage.path=/alertmanager
         depends_on:
-            state-fixperms:
+            monitoring-fixperms:
                 condition: service_completed_successfully
         configs:
             - source: alertmanager_config
