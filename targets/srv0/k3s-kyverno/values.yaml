@@ -1,10 +1,6 @@
-# Committed defaults for the srv0 Kyverno release. Kyverno's chart defaults
-# are used for its internal images/configuration; the policy switch lives in
-# the outer chart so policies can be rendered and tested independently.
-kyverno:
-  features:
-    forceFailurePolicyIgnore:
-      enabled: true
+# Committed defaults for the srv0 Kyverno policy release. The upstream Kyverno
+# controller is installed first from its own release; these switches control
+# the CEL policies rendered by this chart.
 policies:
   enabled: true
   appSecurity: Deny

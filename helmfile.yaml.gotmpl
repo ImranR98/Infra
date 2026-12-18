@@ -24,11 +24,20 @@ releases:
 
   - name: srv0-kyverno
     namespace: kyverno
+    chart: kyverno/kyverno
+    version: 3.10.0
+    values:
+      - targets/srv0/k3s-kyverno/upstream-values.yaml
+    needs:
+      - base/srv0-base
+
+  - name: srv0-policies
+    namespace: kyverno
     chart: targets/srv0/k3s-kyverno
     values:
       - targets/srv0/k3s-kyverno/values.yaml
     needs:
-      - base/srv0-base
+      - kyverno/srv0-kyverno
 
   - name: srv0-backup
     namespace: backup
@@ -48,6 +57,7 @@ releases:
       - config/srv0/values.yaml
     needs:
       - base/srv0-base
+      - kyverno/srv0-policies
 
   - name: srv0-edge
     namespace: edge

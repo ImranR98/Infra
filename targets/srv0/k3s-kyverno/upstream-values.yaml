@@ -1,0 +1,4 @@
+# Values for the upstream Kyverno 3.10.0 (Kyverno 1.20) chart.
+features:
+  forceFailurePolicyIgnore:
+    enabled: true
