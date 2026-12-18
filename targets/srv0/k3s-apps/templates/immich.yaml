@@ -6,6 +6,12 @@ metadata:
   namespace: apps
 spec:
   chart: oci://ghcr.io/immich-app/immich-charts/immich
+  # TODO: drop this pin once the chart inlines its schema (or Helm allows an
+  # opt-in for remote $refs). k3s 1.37.4's klipper-helm v0.14.2 wraps Helm
+  # 4.3.3, which rejects the chart's remote bjw-s common schema $ref
+  # (GHSA-93vf-7wpc-3qjq).
+  # https://github.com/immich-app/immich-charts/issues/428
+  jobImage: rancher/klipper-helm:v0.14.0-build20261106@sha256:e2289066485f0bd74730401d3fbd91f6918c5e5bd100943aa743b6f39dfc3019
   failurePolicy: abort
   targetNamespace: apps
   createNamespace: false
