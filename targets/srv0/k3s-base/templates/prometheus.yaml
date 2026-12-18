@@ -8,6 +8,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: prometheus-data-pvc
   namespace: base
+  labels:
+    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany

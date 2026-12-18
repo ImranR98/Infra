@@ -1,0 +1,64 @@
+---
+apiVersion: audit.k8s.io/v1
+kind: Policy
+# srv0 K3s API audit policy. Logs stay host-local under
+# /var/lib/rancher/k3s/server/logs and rotate with the apiserver settings.
+omitStages:
+  - RequestReceived
+rules:
+  - level: None
+    nonResourceURLs:
+      - /healthz
+      - /healthz/*
+      - /livez
+      - /livez/*
+      - /readyz
+      - /readyz/*
+      - /version
+      - /version/*
+  - level: None
+    verbs:
+      - get
+    nonResourceURLs:
+      - /api
+      - /api/*
+      - /apis
+      - /apis/*
+      - /openapi/*
+      - /swagger*
+  - level: RequestResponse
+    resources:
+      - group: ""
+        resources:
+          - pods/exec
+          - pods/attach
+          - pods/portforward
+  - level: Metadata
+    resources:
+      - group: ""
+        resources:
+          - secrets
+          - configmaps
+  - level: Request
+    verbs:
+      - create
+      - update
+      - patch
+      - delete
+      - deletecollection
+    resources:
+      - group: rbac.authorization.k8s.io
+        resources:
+          - roles
+          - rolebindings
+          - clusterroles
+          - clusterrolebindings
+      - group: authentication.k8s.io
+        resources:
+          - tokenreviews
+  - level: Metadata
+    resources:
+      - group: ""
+        resources:
+          - serviceaccounts/token
+  - level: Metadata

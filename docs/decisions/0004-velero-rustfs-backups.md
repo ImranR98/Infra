@@ -1,0 +1,30 @@
+# 0004 — Velero + RustFS backups
+
+## Decision
+
+Velero with the node-agent Kopia uploader backs up labelled Kubernetes PVCs to
+an in-cluster RustFS S3 endpoint. Volume selection is explicit:
+`auto-backup=true` volumes use file-system backup, `backup.infra/skip=true` and
+all other volumes are skipped. Velero schedules cover daily and monthly
+retention. Postgres pods produce a logical dump before their volume copy.
+
+The RustFS repository lives on `srv0`'s local disk. Off-machine copying is
+handled outside this repo by the existing Syncthing/rustic arrangement. Compose
+state is backed up by in-cluster pull CronJobs using pinned rsync/SSH and
+restic images to per-target paths in RustFS.
+
+## Why
+
+The previous D4TA State Backups task lived outside this repo, wrote plain
+`state_backups` snapshots, and exposed broad pod-exec RBAC solely for dumps.
+Velero gives standard schedules, retention, restore tooling and file-level
+backups. Explicit labels prevent silent gaps.
+
+Velero 1.19 does not implement filesystem path exclusions in volume policies,
+so the old `backup.infra/exclude` annotations were removed; rebuildable caches
+are split into separate PVCs or excluded by volume.
+
+## Revisit trigger
+
+Multi-node storage, an off-site S3 target, or native Velero content-exclusion
+support that removes the need to separate cache volumes.

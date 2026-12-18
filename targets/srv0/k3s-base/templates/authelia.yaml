@@ -379,7 +379,7 @@ spec:
           - domain: opodsync.{{ .Values.SERVICES_DOMAIN }}
             policy: bypass
           # Grafana's unauthenticated health endpoint is probed by the external
-          # Uptime Kuma monitor. Keep the rest of the Grafana route protected.
+          # The vps0 external watchdog probes this endpoint. Keep the rest of the Grafana route protected.
           - domain: grafana.{{ .Values.SERVICES_DOMAIN }}
             resources:
             - '^/api/health$'
@@ -420,6 +420,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: authelia-db-pvc
   namespace: base
+  labels:
+    auto-backup: "true"
 spec:
   accessModes:
     - ReadWriteMany
@@ -433,6 +435,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: authelia-session-pvc
   namespace: base
+  labels:
+    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany

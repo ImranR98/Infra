@@ -66,8 +66,6 @@ metadata:
   namespace: apps
   labels:
     auto-backup: "true"
-  annotations:
-    backup.infra/exclude: "cache favicons"
 spec:
   accessModes: [ReadWriteOnce]
   resources:

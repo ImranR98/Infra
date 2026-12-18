@@ -16,7 +16,7 @@ deep dives on [edge/auth](../deep-dives/edge-and-auth.md),
   and other services. Examples include Immich, Jellyfin, Frigate, Home Assistant
   and Nextcloud; the chart values are the real list.
 - **`vps0` (Compose)** — the public edge and apps that terminate there. Examples
-  include Plausible, Uptime Kuma and the public-exposure hub.
+  include Plausible, the Prometheus/blackbox/Alertmanager watchdog and the public-exposure hub.
 - **`bigpc` (Compose)** — local model inference via llama.cpp (ROCm) and the
   D4TA archive agent.
 - **`pc` (Compose)** — Syncthing and local llama.cpp (Intel SYCL).

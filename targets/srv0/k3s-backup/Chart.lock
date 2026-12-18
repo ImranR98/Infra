@@ -1,0 +1,12 @@
+dependencies:
+- name: k3s-common
+  repository: file://../k3s-common
+  version: 0.1.0
+- name: rustfs
+  repository: https://charts.rustfs.com
+  version: 1.0.7
+- name: velero
+  repository: https://velero-io.github.io/helm-chart
+  version: 12.2.6
+digest: sha256:2710bf875a6eee0a01d5bd847f80fa071a69686635a0bdfd42afc4ee84c61c17
+generated: "2026-12-18T02:15:54.56502813-05:00"

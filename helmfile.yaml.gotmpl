@@ -1,0 +1,70 @@
+environments:
+  default:
+    values:
+      - deployGitSha: {{ env "DEPLOY_GIT_SHA" | default "unknown" | quote }}
+---
+repositories:
+  - name: grafana
+    url: https://grafana.github.io/helm-charts
+  - name: kyverno
+    url: https://kyverno.github.io/kyverno/
+  - name: velero
+    url: https://velero-io.github.io/helm-chart/
+  - name: rustfs
+    url: https://charts.rustfs.com
+
+releases:
+  - name: srv0-base
+    namespace: base
+    chart: targets/srv0/k3s-base
+    createNamespace: true
+    values:
+      - targets/srv0/k3s-base/values.yaml
+      - config/srv0/values.yaml
+
+  - name: srv0-kyverno
+    namespace: kyverno
+    chart: targets/srv0/k3s-kyverno
+    values:
+      - targets/srv0/k3s-kyverno/values.yaml
+    needs:
+      - base/srv0-base
+
+  - name: srv0-backup
+    namespace: backup
+    chart: targets/srv0/k3s-backup
+    values:
+      - targets/srv0/k3s-backup/values.yaml
+      - config/srv0/values.yaml
+    needs:
+      - base/srv0-base
+
+  - name: srv0-apps
+    namespace: apps
+    chart: targets/srv0/k3s-apps
+    createNamespace: true
+    values:
+      - targets/srv0/k3s-apps/values.yaml
+      - config/srv0/values.yaml
+    needs:
+      - base/srv0-base
+
+  - name: srv0-edge
+    namespace: edge
+    chart: targets/srv0/k3s-edge
+    values:
+      - targets/srv0/k3s-edge/values.yaml
+      - config/srv0/values.yaml
+    needs:
+      - base/srv0-base
+      - apps/srv0-apps
+
+  - name: srv0-deploy-meta
+    namespace: base
+    chart: targets/srv0/k3s-deploy-meta
+    values:
+      - gitSha: {{ .Values.deployGitSha | quote }}
+    needs:
+      - base/srv0-base
+      - apps/srv0-apps
+      - edge/srv0-edge

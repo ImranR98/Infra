@@ -6,8 +6,6 @@ metadata:
   namespace: apps
   labels:
     auto-backup: "true"
-  annotations:
-    backup.infra/exclude: "logs MediaCover Backups logs.db"
 spec:
   accessModes: [ReadWriteOnce]
   resources:
@@ -22,8 +20,6 @@ metadata:
   namespace: apps
   labels:
     auto-backup: "true"
-  annotations:
-    backup.infra/exclude: "logs MediaCover Backups logs.db"
 spec:
   accessModes: [ReadWriteOnce]
   resources:
@@ -38,8 +34,6 @@ metadata:
   namespace: apps
   labels:
     auto-backup: "true"
-  annotations:
-    backup.infra/exclude: "logs logs.db Backups Definitions"
 spec:
   accessModes: [ReadWriteOnce]
   resources:

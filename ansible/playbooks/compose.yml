@@ -1,0 +1,11 @@
+---
+- name: Converge Compose stacks locally from the checkout
+  hosts: compose_targets
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Render and deploy the Compose stack on each target
+      ansible.builtin.include_role:
+        name: compose
+        tasks_from: deploy.yml
+      when: compose_deploy | default(false) | bool

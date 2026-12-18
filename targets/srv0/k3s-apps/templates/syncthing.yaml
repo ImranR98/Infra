@@ -5,8 +5,6 @@ metadata:
   namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   labels:
     auto-backup: "true"
-  annotations:
-    backup.infra/exclude: "index-*.db index-v2"
 spec:
   accessModes:
     - ReadWriteMany
@@ -84,7 +82,7 @@ spec:
           command: ["/bin/syncthing"]
           # Config/certs/keys stay on the backed-up NFS PVC. The database
           # (index-v2) and logs live on local disk: it is the only random-I/O
-          # part of the config tree and is excluded from PVC backups anyway.
+          # part of the config tree; the whole config PVC is backed up as one volume.
           args:
             - "--config"
             - "/var/syncthing/config"

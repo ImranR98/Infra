@@ -159,6 +159,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: open-webui-data-pvc
   namespace: apps
+  labels:
+    auto-backup: "true"
 spec:
   accessModes:
     - ReadWriteOnce
@@ -208,6 +210,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: open-webui-pipelines-pvc
   namespace: apps
+  labels:
+    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany

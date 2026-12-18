@@ -1,0 +1,9 @@
+apiVersion: v2
+name: srv0-kyverno
+description: Kyverno admission controller and srv0 CEL policy set.
+type: application
+version: 0.1.0
+dependencies:
+  - name: kyverno
+    version: 3.10.0
+    repository: https://kyverno.github.io/kyverno/

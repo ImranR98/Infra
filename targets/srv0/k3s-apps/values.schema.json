@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "srv0-apps values",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "SERVICES_DOMAIN": { "type": "string" },
+    "DOMAIN_OWNER_EMAIL": { "type": "string" },
+    "TZ": { "type": "string" },
+    "MY_UID": { "type": ["integer", "string"] },
+    "HOME_DIR": { "type": "string" },
+    "INFRA_STATE_DIR": { "type": "string" },
+    "LAN_CIDR": { "type": "string" },
+    "BIGPC_HOST": { "type": "string" },
+    "EGRESS_PROXY_MODE": { "enum": ["enforce", "log-only"] },
+    "FILEBROWSER_INDEX_EXCLUDES": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "d4ta": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}

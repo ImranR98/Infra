@@ -209,8 +209,6 @@ metadata:
   namespace: apps
   labels:
     auto-backup: "true"
-  annotations:
-    backup.infra/exclude: "metadata log"
 spec:
   accessModes:
     - ReadWriteOnce
@@ -242,6 +240,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: jellyfin-tv-pvc
   namespace: apps
+  labels:
+    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany
@@ -274,6 +274,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: jellyfin-youtube-pvc
   namespace: apps
+  labels:
+    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany
@@ -283,8 +285,8 @@ spec:
   storageClassName: nfs
   volumeName: jellyfin-youtube-pv
 ---
-# Shared arr media (downloads/Movies/TV). Deliberately NOT labelled
-# auto-backup: it is replaceable bulk media, not app state. The dedicated
+# Shared arr media (downloads/Movies/TV). Explicitly excluded from backups:
+# it is replaceable bulk media, not app state. The dedicated
 # export maps root requests to UID 1000 so the Kata microVM can write it.
 apiVersion: v1
 kind: PersistentVolume
@@ -325,6 +327,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: arrstack-media-pvc
   namespace: apps
+  labels:
+    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany

@@ -150,6 +150,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: mosquitto-data-pvc
   namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+  labels:
+    auto-backup: "true"
 spec:
   accessModes:
     - ReadWriteMany

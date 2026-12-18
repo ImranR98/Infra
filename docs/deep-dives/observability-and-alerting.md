@@ -6,7 +6,7 @@ This page explains how the homelab collects metrics and logs on `srv0`, turns th
 
 ## The one-sentence version
 
-Alloy scrapes metrics and tails pod logs on `srv0` into Prometheus and Loki; Grafana evaluates file-provisioned alert rules and webhooks into self-hosted `ntfy`; `logtfy` on `srv0`/`vps0` parses journal/container/pod logs and posts selected events to `ntfy` with a public `ntfy.sh` fallback; Uptime Kuma on `vps0` watches Grafana and `ntfy` from outside `srv0` so an outage can still reach a phone.
+Alloy scrapes metrics and tails pod logs on `srv0` into Prometheus and Loki; Grafana evaluates file-provisioned alert rules and webhooks into self-hosted `ntfy`; `logtfy` on `srv0`/`vps0` parses journal/container/pod logs and posts selected events to `ntfy` with a public `ntfy.sh` fallback; the `vps0` Prometheus/blackbox watchdog watches Grafana and `ntfy` from outside `srv0` so an outage can still reach a phone.
 
 ```text
                               srv0 (K3s)
@@ -30,7 +30,7 @@ Alloy scrapes metrics and tails pod logs on `srv0` into Prometheus and Loki; Gra
    vps0 (Compose) ── logtfy ──────────────────┘ publish (self-hosted ntfy)
    logtfy failure fallback → ntfy.sh <NTFY_FALLBACK_PREFIX>*
    public-exposure-watch → logtfy preboot instance
-   Uptime Kuma → checks Grafana /api/health + ntfy /v1/health → ntfy.sh
+   vps0 Prometheus/blackbox → checks Grafana /api/health + ntfy /v1/health → Alertmanager → ntfy.sh
 ```
 
 There are **metrics**, **logs**, and **no traces** here: no Tempo/Jaeger/OpenTelemetry pipeline exists. Metrics are numbers over time in Prometheus; logs are timestamped text/JSON lines in Loki; traces would follow one request as parent/child spans across services.
@@ -48,8 +48,8 @@ There are **metrics**, **logs**, and **no traces** here: no Tempo/Jaeger/OpenTel
 | srv0 `apps` | `logtfy` | Reads pod logs via Kubernetes API + host journal hostPath PVC; publishes to ntfy. |
 | srv0 `apps-privileged` | OpenCanary | HostPort honeypot; posts to an external `ntfy.sh` topic. |
 | srv0 `edge` | Traefik DaemonSet | Public routes for `grafana`, `ntfy`, apps. |
-| vps0 Compose | `logtfy`, `dockerproxy-logtfy`, `public-exposure-watch`, Uptime Kuma, Traefik, Authelia, CrowdSec, CrowdSec Web UI | Log watching, preboot line, external watchdog, public edge/security. |
-| External | `ntfy.sh` | Public fallback topics, Uptime Kuma notifications, OpenCanary. |
+| vps0 Compose | `logtfy`, `dockerproxy-logtfy`, `public-exposure-watch`, Prometheus/blackbox/Alertmanager, Traefik, Authelia, CrowdSec, CrowdSec Web UI | Log watching, preboot line, external watchdog, public edge/security. |
+| External | `ntfy.sh` | Public fallback topics, vps0 external-watchdog alerts, OpenCanary. |
 
 Glossary: **scrape** = periodically fetch a `/metrics` text endpoint (default cadence here is usually 60s; some
 PodMonitors override, e.g. `infra-health-exporter` uses 30s). **Remote write** = Alloy pushes samples to Prometheus's
@@ -117,7 +117,7 @@ P8E80F9AEF21F6940`. Dashboards: dotdc Kubernetes v3.3.0, Loki Kubernetes Logs Gr
 Grafana.com 24355 (Prometheus; an older overview stays unmanaged due to an ID collision). Pod checksum annotations
 cover admin/OIDC secrets, alerting files, ntfy contact-point inputs, and the Grafana ConfigMap content/dashboard script. Public route `grafana.<SERVICES_DOMAIN>` has
 `admin-ratelimit, crowdsec-bouncer, forwardauth-authelia, geoblock`; Authelia has one bypass for `^/api/health$` for
-Uptime Kuma.
+the vps0 external watchdog.
 
 ---
 
@@ -254,7 +254,7 @@ Internal publishers also need ntfy's ingress policy `allow-notification-ingress`
 
 The vps0 `ntfy.home` URL travels through the public-exposure tunnel to srv0's ntfy. The fallback prefix **must end with `_`** so names read like `<prefix>logtfy` (`vps0_services_logtfy` self-hosted vs `<NTFY_FALLBACK_PREFIX>logtfy` on `ntfy.sh`). `ntfy.sh` topics are public; the random prefix acts as a secret. Subscribe on `ntfy.sh` to `<NTFY_FALLBACK_PREFIX>logtfy` (and `<NTFY_FALLBACK_PREFIX>traefik` if used) with no account; subscribe on self-hosted ntfy with a read-capable account (`service` is write-only). The fallback exists for when `srv0` (and self-hosted ntfy) is down, including LUKS preboot. Per `docs/deep-dives/public-exposure-tunnel.md` and `docs/reference/operations.md`, failed self-hosted logtfy delivery falls back to `ntfy.sh`; exact retry/backoff is inside the logtfy image.
 
-**Grafana has no ntfy.sh fallback.** Its contact point only targets in-cluster ntfy; if Grafana or ntfy is down, Uptime Kuma on vps0 is the out-of-band alert. Exact publisher topics: Grafana `srv0_services_grafana`, Renovate `srv0_services_renovate`, VPN `srv0_services_vpn`, srv0 CrowdSec `srv0_services_crowdsec`, vps0 CrowdSec `vps0_services_crowdsec`.
+**Grafana has no ntfy.sh fallback.** Its contact point only targets in-cluster ntfy; if Grafana or ntfy is down, the vps0 Prometheus/blackbox/Alertmanager watchdog is the out-of-band alert. Exact publisher topics: Grafana `srv0_services_grafana`, Renovate `srv0_services_renovate`, VPN `srv0_services_vpn`, srv0 CrowdSec `srv0_services_crowdsec`, vps0 CrowdSec `vps0_services_crowdsec`.
 
 ---
 
@@ -361,7 +361,7 @@ The repo shows image pin, restarts, explicit enabling, and `defaultConfig`/`fall
 
 ## 6. Other alert sources
 
-**Uptime Kuma (external watchdog).** `targets/vps0/compose/compose.yaml` runs Uptime Kuma 2.5.13 at `uptime.<CLOUD_SERVICES_DOMAIN>` (behind Authelia), state at `${COMPOSE_STATE_DIR}/uptime`. Per `docs/reference/operations.md`, it monitors `https://grafana.<SERVICES_DOMAIN>/api/health` and `https://ntfy.<SERVICES_DOMAIN>/v1/health` every 60s and notifies through `ntfy.sh`, independent of srv0; Grafana `/api/health` is an Authelia bypass. Monitor definitions/notification channels live in the runtime volume, not git, so exact checks/topic cannot be verified in source. It exists so an srv0/Grafana/ntfy outage is still reported; vps0 CrowdSec whitelists `172.19.0.0/24` internal monitors (`files/crowdsec/postoverflows/.../internal.yaml`).
+**External watchdog (Prometheus + blackbox-exporter + Alertmanager).** `targets/vps0/compose/compose.yaml` runs the three pinned containers on `vps0`; configs are inline Compose configs so `${BASE_SERVICES_DOMAIN}` and `${NTFY_FALLBACK_PREFIX}` interpolate from gitignored `config/vps0/compose.env`. Prometheus probes `https://grafana.home.<BASE_SERVICES_DOMAIN>/api/health` and `https://ntfy.home.<BASE_SERVICES_DOMAIN>/v1/health` through blackbox-exporter every 30s; rules alert after 2 minutes and Alertmanager posts to `https://ntfy.sh/${NTFY_FALLBACK_PREFIX}external_watchdog`. This stays independent of srv0/Grafana/ntfy. Uptime Kuma and its runtime volume were retired; CrowdSec's `172.19.0.0/24` whitelist still covers internal probes when they target the public edge.
 
 **Renovate PR summary.** `renovate-daily` CronJob runs `files/renovate-run.sh`: Renovate, then best-effort `files/renovate-notify.js --since <start>` (notifier failure does not affect Job exit). It lists open `deps` PRs created/updated since start and POSTs JSON to `http://ntfy.base.svc.cluster.local:3000`, topic `srv0_services_renovate`, bearer token from Secret `renovate-ntfy-token`: single PR gets title/URL; multiple become `Renovate: N PRs opened or updated` with a Markdown list; zero PRs posts nothing. Renovate failures are covered by the Grafana job rule.
 
@@ -431,7 +431,7 @@ Example: `CertificateUnhealthy` or `KubeContainerProblem`.
    to `srv0_services_grafana` with a read-capable account receives it; repeats
    every 4h while firing.
 5. No ntfy.sh fallback from Grafana: if self-hosted ntfy is down the webhook
-   fails; Uptime Kuma on vps0 detects `/v1/health` failure and alerts via
+   fails; vps0 Prometheus/blackbox detects `/v1/health` failure and alerts via
    ntfy.sh. If Prometheus is down, `execErrState: Error` yields
    `DatasourceError` through the same contact point. A stuck Grafana alert
    scheduler with healthy `/api/health` is an accepted gap
@@ -514,7 +514,7 @@ Example: `CertificateUnhealthy` or `KubeContainerProblem`.
    publish or auth rejection; phone connected to right server/topic with read
    access (write-only cannot read). Check `ntfy.sh` fallback prefix trailing
    `_` and subscription.
-7. **Outage/fallback path?** Grafana has no ntfy.sh fallback; Uptime Kuma on
+7. **Outage/fallback path?** Grafana has no ntfy.sh fallback; the vps0 external watchdog on
    vps0 covers srv0/Grafana/ntfy outages (runtime config not in git). Preboot:
    check `public-exposure-watch` line, container name, `ntfy.sh` subscription.
    vps0 self-hosted: tunnel up and `ntfy.home` reachable. srv0 self-hosted:
@@ -611,7 +611,7 @@ Do not run `docker compose config` or print container env/`/logtfy/config.json` 
 | srv0 logtfy config/RBAC/Deployment/PVC mount | `targets/srv0/k3s-apps/templates/logtfy.yaml` |
 | Host journal PV/PVC | `targets/srv0/k3s-base/templates/host-volumes.yaml`, `k3s-common/templates/_paths.tpl` |
 | Proxy env/`NO_PROXY`/strict ACL | `targets/srv0/k3s-common/templates/_proxy.tpl`, `k3s-base/templates/egress-proxy.yaml`, `k3s-apps/templates/egress-proxy-env.yaml` |
-| vps0 logtfy/proxy/Uptime Kuma/preboot watch | `targets/vps0/compose/compose.yaml`, `config_template/compose.env`, `compose/files/public-exposure/watch.sh` |
+| vps0 logtfy/proxy/Prometheus watchdog/preboot watch | `targets/vps0/compose/compose.yaml`, `config_template/compose.env`, `compose/files/public-exposure/watch.sh` |
 | Falco chart/metrics policy/custom rules | `targets/srv0/k3s-base/templates/falco.yaml`, `files/falco/custom-rules.yaml` |
 | Falco triage skill | `.agents/skills/falco-exception-triage/SKILL.md` |
 | OpenCanary honeypot/egress/webhook | `targets/srv0/k3s-apps/templates/opencanary.yaml` |
@@ -658,7 +658,7 @@ Things that silently break observability if changed accidentally:
   deleting scoped exceptions hide real signals. Never suppress rules to
   silence real activity; follow the triage skill and never verify from the
   excepted pod.
-- **Watchdog/detection:** breaking Uptime Kuma's `/api/health` bypass or
+- **Watchdog/detection:** breaking the vps0 watchdog `/api/health` probe or
   `/v1/health` check/volume removes out-of-band alerting; removing OpenCanary's
   standalone egress policy/topic secret breaks or exposes the honeypot;
   removing CrowdSec's `http_default`/egress stops CrowdSec notifications.

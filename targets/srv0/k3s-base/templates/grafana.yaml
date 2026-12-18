@@ -30,6 +30,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: grafana
   namespace: base
+  labels:
+    auto-backup: "true"
 spec:
   accessModes:
     - ReadWriteOnce

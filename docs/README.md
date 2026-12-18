@@ -22,7 +22,7 @@ The detailed plain-English walkthroughs live in the deep dives:
 Reference pages: [Platform](reference/platform.md) for platform contracts and tables,
 [Operations](reference/operations.md) for runbook commands, [Apps](reference/apps.md) for app
 special cases, and [Security](reference/security.md) for accepted risks and reviewed
-controls.
+controls. Architecture decisions are recorded under [decisions/](decisions/README.md).
 
 ## Targets
 
@@ -79,10 +79,16 @@ without a forward-auth filter where they provide their own authentication.
 
 - **Renovate** runs as the `renovate-daily` CronJob in `base`; app repos auto-merge
   non-major updates after `test`, Infra PRs are a manual gate.
-- **Backup/archive jobs** run on a schedule in `apps` and write snapshots under
-  `state_backups/`.
+- **Backups** use Velero + in-cluster RustFS (`backup` namespace, disabled until
+  the optional `backup:` config block is filled) with explicit PVC labels and
+  Velero schedules. Compose state is pulled by in-cluster backup CronJobs to
+  RustFS; off-machine replication of the RustFS data is handled externally.
+- **External watchdog** on `vps0`: Prometheus + blackbox-exporter + Alertmanager
+  probe srv0 health endpoints and notify through the `ntfy.sh` fallback topic.
 - **Syncthing** on `srv0`, `pc`, `bigpc`, and `deck` replicates selected data.
 - **NFS** on `srv0` backs the `nfs-apps` StorageClass for shared app state.
+- **Secrets** stay in gitignored `config/`; there is no encrypted-secrets-in-Git
+  workflow.
 
 ## Tunnels and remote access
 

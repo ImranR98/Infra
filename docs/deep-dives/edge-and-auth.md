@@ -166,7 +166,7 @@ networks such as `vps0_auth_db` are internal.
 
 ## 4. srv0 Traefik — the private origin
 
-**Self-managed HelmChart, not the K3s addon.** `scripts/k3s-server-config-common.yaml` has `disable: [traefik]`.
+**Self-managed HelmChart, not the K3s addon.** `ansible/roles/k3s/templates/config.yaml.j2` has `disable: [traefik]`.
 `targets/srv0/k3s-base/templates/traefik.yaml` is a pinned `helm.cattle.io/v1` HelmChart CR (namespace `base`,
 `targetNamespace: edge`, `createNamespace: false`, `failurePolicy: abort`, `forceConflicts: true`) for chart
 `traefik` (`https://traefik.github.io/charts`, version **42.2.0**, image
@@ -402,7 +402,7 @@ boundary:
   PROXY protocol from the hub). `allow-acme-solver` allows edge/Traefik → solver pod on 8089.
 - App namespaces (`base`, `apps`, `platform`, `apps-privileged`): `deny-all-ingress` + `allow-traefik-ingress` from
   `edge` Traefik pods; per-app policies narrow the rest.
-- Host side: `scripts/k3s-node-prep.sh` opens Traefik 80/443 and K3s/VPN ports and trusts pod/service/VPN CIDRs;
+- Host side: `ansible/roles/k3s (firewall/sysctl tasks)` opens Traefik 80/443 and K3s/VPN ports and trusts pod/service/VPN CIDRs;
   tunnel client-entrypoint raw INPUT/FORWARD accepts handle `pubexp-client0`; NetworkPolicies still gate the pod
   after hostPort DNAT. vps0 publishes Traefik 80/443 only; auth/CrowdSec/Web UI ports are not published to the
   host (they communicate over the non-internal `vps0_admin`/`traefik` bridges; app DB networks are `internal`).
@@ -637,7 +637,7 @@ chart bump (and first install); wait for Helm controller/rollout and `Certificat
 | vps0 Compose: Traefik args/labels, socket proxies, dynamic file config (`home.*` passthrough, vps0 middlewares), Authelia/CrowdSec services, public app routers | `targets/vps0/compose/compose.yaml` (local gitignored overlay: `compose.private.yaml`) |
 | vps0 Authelia base config / rule + user templates (real config under gitignored `config/vps0/authelia/`); render script | `targets/vps0/compose/files/authelia/configuration.base.yml`, `targets/vps0/config_template/authelia/{access_control.yml,users_database.yml}`, `scripts/render-vps0-authelia.sh` |
 | vps0 CrowdSec acquisition/profile/whitelist; access-log rotation; tunnel rules | `targets/vps0/compose/files/crowdsec/{acquis.yaml,profiles.yaml,postoverflows/s01-whitelist/internal.yaml}`, `files/logrotate/traefik-access.conf`, `files/public-exposure/{apply-forwards.sh,forwards.conf,server-entrypoint.sh}` |
-| srv0 self-managed Traefik HelmChart CR, listeners, RBAC, providers, plugins, PROXY trust, redirects; addon disabled / CRD helper | `targets/srv0/k3s-base/templates/traefik.yaml`, `scripts/k3s-server-config-common.yaml`, `scripts/apply-traefik-crds.sh` |
+| srv0 self-managed Traefik HelmChart CR, listeners, RBAC, providers, plugins, PROXY trust, redirects; addon disabled / CRD helper | `targets/srv0/k3s-base/templates/traefik.yaml`, `ansible/roles/k3s/templates/config.yaml.j2`, `scripts/apply-traefik-crds.sh` |
 | Namespaces/PSA labels | `targets/srv0/k3s-base/templates/namespaces.yaml` |
 | Edge NetworkPolicies (`allow-traefik-ingress`, `allow-acme-solver`) and app namespace ingress baselines | `targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` |
 | App-specific ingress policies | app templates in `targets/srv0/k3s-apps/templates/` |
@@ -649,5 +649,5 @@ chart bump (and first install); wait for Helm controller/rollout and `Certificat
 | Remote-access VPN (`10.100.0.0/24`) + DNS; design docs (`docs/deep-dives/public-exposure-tunnel.md`, `docs/deep-dives/remote-access-vpn.md`) | `targets/srv0/k3s-base/templates/vpn.yaml`, `docs/deep-dives/remote-access-vpn.md` |
 | Grafana OIDC-only config + `CertificateUnhealthy` alert | `targets/srv0/k3s-base/templates/grafana.yaml`, `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml` |
 | OIDC client apps (immich, open-webui, headlamp, linkwarden, nextcloud, filebrowser) | `targets/srv0/k3s-apps/templates/{immich,open-webui,headlamp,linkwarden,nextcloud,nextcloud-oidc,filebrowser}.yaml`, `files/nextcloud-oidc-{seed,remote}.sh`, `docs/reference/apps.md#nextcloud-oidc` |
-| Separate detection systems (Falco/OpenCanary); preflight/firewall | `targets/srv0/k3s-base/templates/falco.yaml`, `targets/srv0/k3s-apps/templates/opencanary.yaml`, `docs/reference/operations.md#detection`, `scripts/validate.sh`, `scripts/k3s-node-prep.sh` |
+| Separate detection systems (Falco/OpenCanary); preflight/firewall | `targets/srv0/k3s-base/templates/falco.yaml`, `targets/srv0/k3s-apps/templates/opencanary.yaml`, `docs/reference/operations.md#detection`, `scripts/validate.sh`, `ansible/roles/k3s (firewall/sysctl tasks)` |
 | Design docs and procedures | `docs/reference/platform.md#edge-and-routing`, `docs/reference/security.md`, `docs/reference/operations.md`, `docs/reference/apps.md` |

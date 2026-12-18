@@ -268,6 +268,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: arrstack-media-pvc
   namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+  labels:
+    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany

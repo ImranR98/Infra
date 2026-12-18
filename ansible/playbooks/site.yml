@@ -1,0 +1,24 @@
+---
+- name: Converge host provisioning and Compose hosts
+  hosts: all
+  become: true
+  gather_facts: true
+  roles:
+    - role: base
+    - role: docker
+    - role: storage
+    - role: compose
+
+- name: Converge srv0 K3s control plane
+  hosts: k3s_servers
+  become: true
+  gather_facts: true
+  roles:
+    - role: k3s
+
+- name: Harden vps0
+  hosts: vps0
+  become: true
+  gather_facts: true
+  roles:
+    - role: vps0_hardening

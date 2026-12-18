@@ -1,0 +1,17 @@
+---
+base_install_node_packages: "{{ install_node_packages | default(false) | bool }}"
+base_common_packages:
+  - curl
+  - ca-certificates
+  - jq
+  - python3
+  - openssl
+  - git
+  - acl
+  - rsync
+  - wireguard-tools
+base_debian_packages:
+  - nfs-common
+base_redhat_packages:
+  - nfs-utils
+  - policycoreutils-python-utils

@@ -67,3 +67,26 @@ metadata:
     pod-security.kubernetes.io/audit: restricted
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/enforce: privileged
+---
+# Backup storage and Velero. Privileged only because Velero's node-agent mounts
+# the kubelet pod directory for file-system backups; RustFS itself runs
+# non-root and the namespace has default-deny NetworkPolicies.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: backup
+  labels:
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/enforce: privileged
+---
+# Kyverno admission controller. It runs as a normal cluster service and keeps
+# baseline enforcement with restricted audit/warn.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kyverno
+  labels:
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/enforce: baseline

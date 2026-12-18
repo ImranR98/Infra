@@ -457,6 +457,41 @@ d4ta:
     tokenSecretName: d4ta-ntfy-token
     tokenKey: token
 
+# ====== Backups (Velero + RustFS) ======
+# Optional. Leave commented/absent to keep the backup stack disabled. To enable,
+# copy the `backup:` block into config/srv0/values.yaml and fill the secrets.
+# The Velero/RustFS charts and schedules live in targets/srv0/k3s-backup.
+# Compose backups are pull-based CronJobs from srv0 to each Compose target
+# (SSH key and known_hosts are stored only in the cluster Secret).
+# backup:
+#   enabled: true
+#   rustfs:
+#     accessKey: "change_me"
+#     secretKey: "change_me"
+#   velero:
+#     repositoryPassword: "change_me"
+#   compose:
+#     enabled: true
+#     resticPassword: "change_me"
+#     sshPrivateKey: |
+#       -----BEGIN OPENSSH PRIVATE KEY-----
+#       ...
+#       -----END OPENSSH PRIVATE KEY-----
+#     knownHosts: |
+#       vps0 ssh-ed25519 AAAA...
+#     sshEgressCidrs:
+#       - "203.0.113.10/32"
+#       - "<LAN_CIDR>"
+#     targets:
+#       - name: vps0
+#         host: "<vps0-host>"
+#         user: root
+#         path: /root/infra_state/compose_live_state
+#       - name: bigpc
+#         host: "<bigpc-host>"
+#         user: imranr
+#         path: /home/imranr/infra_state/compose_live_state
+
 # ====== Infra paths (k3s-chart-only, machine/env layout) ======
 # Repo path. Defaults to <MAIN_PARENT_DIR>/Main/Infra. Drives the infra
 # hostpath PV (Renovate + FL0W) and state_backups; the PV claim, not a

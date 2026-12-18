@@ -252,6 +252,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: crowdsec-pvc
   namespace: {{ .Values.PLATFORM_NAMESPACE }}
+  labels:
+    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteOnce

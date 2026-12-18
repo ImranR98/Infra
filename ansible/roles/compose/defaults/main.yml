@@ -1,0 +1,46 @@
+---
+compose_state_dir: "{{ ansible_facts['env']['HOME'] }}/infra_state/compose_live_state"
+compose_state_dirs:
+  srv0: []
+  vps0:
+    - attentiongame
+    - authelia/config
+    - authelia/db
+    - crowdsec/config
+    - crowdsec/data
+    - crowdsec-web-ui/data
+    - d4ta-agent
+    - ikom
+    - metube
+    - monitoring/alertmanager
+    - monitoring/prometheus
+    - our-times
+    - plausible/data
+    - plausible/db
+    - plausible/event_data
+    - plausible/event_logs
+    - sale-site/data
+    - sale-site/uploads
+    - send/uploads
+    - shlink/db
+    - traefik/acme
+    - traefik/logs
+  bigpc:
+    - d4ta-agent
+  rpi:
+    - go2rtc
+  pc: []
+  deck: []
+compose_config_mounts:
+  srv0:
+    - config/srv0/public-exposure/pubexp-client0.conf
+  vps0:
+    - config/vps0/authelia/users_database.yml
+    - config/vps0/d4ta-agent/agent.json
+    - config/vps0/public-exposure/.
+    - config/vps0/public-exposure/pubexp-server0.conf
+  bigpc:
+    - config/bigpc/d4ta-agent/agent.json
+  rpi: []
+  pc: []
+  deck: []

@@ -1,0 +1,136 @@
+# Committed defaults for the srv0 backup release. Backup stays disabled until
+# the operator fills the `backup` block in config/srv0/values.yaml (see
+# targets/srv0/config_template/values.yaml for the required keys).
+LAN_CIDR: ""
+backup:
+  enabled: false
+  rustfs:
+    accessKey: ""
+    secretKey: ""
+  velero:
+    repositoryPassword: ""
+  schedules:
+    enabled: true
+    dailyTTL: 336h
+    monthlyTTL: 4320h
+  compose:
+    enabled: false
+    schedule: "15 3 * * *"
+    bucket: compose-backups
+    resticPassword: ""
+    sshPrivateKey: ""
+    knownHosts: ""
+    sshEgressCidrs: []
+    targets: []
+    resticImage: "docker.io/restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510"
+    rsyncImage: "docker.io/instrumentisto/rsync-ssh:alpine3.23-r3-linux-amd64@sha256:ee4e9665a70742d526cea53d5d5b012990a39fbb4f87b7f094250e44ab93db5f"
+  bucketImage: "public.ecr.aws/aws-cli/aws-cli:2.36.33@sha256:4a48238a344c36bdb37922c00f5364941c9decc6efe9cef70fa45c260278024b"
+
+# The upstream charts are rendered with these committed defaults when backup is
+# enabled. Machine-specific secrets and overrides come from config/srv0/values.yaml.
+rustfs:
+  fullnameOverride: rustfs
+  mode:
+    standalone:
+      enabled: true
+    distributed:
+      enabled: false
+  replicaCount: 1
+  serviceAccount:
+    create: true
+    automount: false
+  secret:
+    existingSecret: rustfs-credentials
+  config:
+    rustfs:
+      console_enable: "false"
+      obs_log_directory: ""
+  ingress:
+    enabled: false
+  service:
+    type: ClusterIP
+  storageclass:
+    name: local-apps
+    dataStorageSize: 200Gi
+    logStorageSize: 1Gi
+  image:
+    rustfs:
+      repository: rustfs/rustfs
+      tag: 1.0.7
+    initImage:
+      repository: docker.io/library/busybox
+      tag: 1.38.0-uclibc
+  podSecurityContext:
+    fsGroup: 10001
+    runAsUser: 10001
+    runAsGroup: 10001
+  containerSecurityContext:
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    runAsNonRoot: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+velero:
+  fullnameOverride: velero
+  image:
+    repository: docker.io/velero/velero
+    tag: v1.18.2
+  initContainers:
+    - name: velero-plugin-for-aws
+      image: docker.io/velero/velero-plugin-for-aws:v1.14.5@sha256:10e721576fcdad8b3cf2824015f8bab859d86282bb70f4492be80bec00ff5d84
+      imagePullPolicy: IfNotPresent
+      volumeMounts:
+        - mountPath: /target
+          name: plugins
+  credentials:
+    useSecret: true
+    existingSecret: velero-credentials
+  configuration:
+    backupStorageLocation:
+      - name: default
+        provider: aws
+        bucket: velero
+        default: true
+        credential:
+          name: velero-credentials
+          key: cloud
+        config:
+          region: us-east-1
+          s3ForcePathStyle: "true"
+          s3Url: http://rustfs-svc.backup.svc.cluster.local:9000
+    volumeSnapshotLocation: []
+    defaultVolumesToFsBackup: false
+  snapshotsEnabled: false
+  deployNodeAgent: true
+  nodeAgent:
+    podVolumePath: /var/lib/kubelet/pods
+    podSecurityContext:
+      runAsUser: 0
+      seLinuxOptions:
+        type: spc_t
+    containerSecurityContext:
+      privileged: true
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 1Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: false

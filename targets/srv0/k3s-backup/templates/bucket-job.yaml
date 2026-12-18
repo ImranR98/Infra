@@ -1,0 +1,59 @@
+{{- if .Values.backup.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: backup-bucket-bootstrap
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: backup-bucket-bootstrap
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  activeDeadlineSeconds: 600
+  backoffLimit: 12
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backup-bucket-bootstrap
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: create-buckets
+          image: {{ .Values.backup.bucketImage }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - >-
+              until aws --endpoint-url http://rustfs-svc.{{ .Release.Namespace }}.svc.cluster.local:9000
+              s3api list-buckets >/dev/null 2>&1; do sleep 3; done;
+              for bucket in velero {{ .Values.backup.compose.bucket }}; do
+                aws --endpoint-url http://rustfs-svc.{{ .Release.Namespace }}.svc.cluster.local:9000
+                  s3api head-bucket --bucket "$bucket" >/dev/null 2>&1 ||
+                aws --endpoint-url http://rustfs-svc.{{ .Release.Namespace }}.svc.cluster.local:9000
+                  s3api create-bucket --bucket "$bucket" >/dev/null;
+              done
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: rustfs-credentials
+                  key: RUSTFS_ACCESS_KEY
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: rustfs-credentials
+                  key: RUSTFS_SECRET_KEY
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
+{{- end }}

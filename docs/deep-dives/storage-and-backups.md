@@ -2,6 +2,17 @@
 
 Back to [docs index](../README.md).
 
+> **Current backup implementation:** Velero + RustFS in
+> `targets/srv0/k3s-backup` (enable via the optional `backup:` block in
+> `config/srv0/values.yaml`, documented in `targets/srv0/config_template/values.yaml`).
+> PVCs opt in with `auto-backup: "true"` and explicit `"false"` otherwise;
+> path-level `backup.infra/exclude` annotations are obsolete. Postgres pods dump
+> logically before backup. Compose state is pulled by `backup/compose-backup-*`
+> CronJobs into RustFS; off-machine replication is external. See
+> [ADR 0004](../decisions/0004-velero-rustfs-backups.md). The D4TA State Backups
+> and `state_backups` sections below are legacy and are only retained while old
+> snapshots are archived.
+
 This page explains where persistent data physically lives in this homelab, how
 Kubernetes and Compose expose it to containers, how the in-cluster NFS server
 and its permission rules work, and how snapshots, Syncthing, and manual
@@ -10,9 +21,10 @@ restores fit together.
 ## The one-sentence version
 
 Most durable state is a directory on `srv0`'s host filesystem exposed as a
-Kubernetes PersistentVolume (or a Compose bind mount); the pieces that need
-protecting are snapshotted by a scheduled D4TA FL0W task into
-`state_backups/`, which Syncthing replicates to the other trusted machines.
+Kubernetes PersistentVolume (or a Compose bind mount); labelled Kubernetes
+volumes are backed up by Velero to in-cluster RustFS, Compose state is backed
+up by restic pull CronJobs, and legacy `state_backups` snapshots are
+Syncthing-replicated until retired.
 
 ```text
 srv0 host filesystem (LUKS root)
@@ -122,7 +134,7 @@ Paths come from `targets/srv0/k3s-common/templates/_paths.tpl`:
 restores use the deploy user's tree, not root's `HOME`. `scripts/common.sh`
 exports `STATE_ROOT` (default `INFRA_STATE_DIR`), `COMPOSE_STATE_DIR`
 (`$STATE_ROOT/compose_live_state`), and `K3S_STATE_DIR`
-(`$STATE_ROOT/k3s_live_state`). `scripts/prereqs.sh` creates the state dirs
+(`$STATE_ROOT/k3s_live_state`). `ansible/playbooks/site.yml` creates the state dirs
 (`compose_live_state`, `k3s_live_state`, `k3s_live_state/app-data`) and installs
 NFS client packages (`nfs-utils`/`nfs-common`).
 
@@ -154,8 +166,8 @@ use `storageClassName: hostpath`, `local.path`, `Retain`, and `nodeAffinity`
 for `infra.local/hostpath-main=true` or `infra.local/external-exposed=true`.
 Despite the name they are Kubernetes `local` PVs pre-bound with `volumeName`.
 One PV binds one PVC, so sharing a tree with another namespace needs a second
-pair. `scripts/k3s-server.sh` sets both node labels;
-`scripts/k3s-join.sh --hostpath-main` labels the joining node; it does not
+pair. `ansible/roles/k3s` sets both node labels;
+`ansible/roles/k3s --hostpath-main` labels the joining node; it does not
 remove the label from the old node. Keep one `hostpath-main` node; the NFS
 server and static PVs belong there.
 
@@ -210,7 +222,7 @@ state (the D4TA agent also mounts the whole `${COMPOSE_STATE_DIR}` read-only at
 `/data/state`); `bigpc` has D4TA agent state and `rpi` go2rtc
 config/password. `srv0`'s
 Compose file is only the public-exposure sidecar with read-only config/script
-binds (no state bind today), though restore supports `srv0`. `prereqs.sh`
+binds (no state bind today), though restore supports `srv0`. the Ansible site playbook
 creates `$STATE_ROOT/` bind dirs owned by `<MY_UID>`, chowns mounted secret
 files so containers running as `<MY_UID>` can read them, and seeds
 `traefik/acme/acme.json` (0600) for the vps0 `/acme` mount. Docker-created root
@@ -371,7 +383,7 @@ risk AR-12).
 `vps0`'s Traefik mounts `${COMPOSE_STATE_DIR}/traefik/acme` at `/acme` and logs
 at `/var/log/traefik/`. The container sees `/acme/acme.json`; the host sees
 `<INFRA_STATE_DIR>/compose_live_state/traefik/acme/acme.json` (under the
-checkout owner's `~/infra_state`). `prereqs.sh` creates the bind dir owned by
+checkout owner's `~/infra_state`). the Ansible site playbook creates the bind dir owned by
 `<MY_UID>` and seeds `traefik/acme/acme.json` (0600). A root-created dir breaks
 writes until fixed.
 
@@ -461,9 +473,8 @@ point-in-time recovery.
 
 - **Labels go on the PVC**, not the PV or Deployment; charts that do not label
   inline PVCs need an outer-chart PVC (Seerr is the precedent).
-- **`remote-access-amneziawg-pvc` is unlabelled.** `vpn.yaml` and the config
-  template comment call it `auto-backup`, but the PVC manifest has no
-  `auto-backup: "true"` label (`docs/deep-dives/remote-access-vpn.md` flags this too).
+- **`remote-access-amneziawg-pvc`** is labelled `auto-backup: "true"` in
+  `vpn.yaml`; keep that label when changing the claim.
 - **Exclusion syntax is external.** Most annotations are space-separated, but
   `d4ta-tags-pvc` uses commas (`"thumbs,previews,face-thumbs,models"`); verify
   the D4TA parser rather than assuming both forms work identically.
@@ -640,7 +651,7 @@ deploy flags.
 7. **Capacity/restore drill**: check root disk free and snapshot growth (sizes
    advisory; two snapshots kept), and after schema/data changes stage a
    snapshot and rehearse a scratch-DB restore plus sequence check.
-8. **Compose**: rerun `scripts/prereqs.sh` after adding bind dirs or secret
+8. **Compose**: rerun `ansible/playbooks/site.yml` after adding bind dirs or secret
    mounts; verify `<MY_UID>` ownership; stop the stack before live restore.
 
 ---
@@ -661,7 +672,7 @@ deploy flags.
 | D4TA chart (FL0W/RBAC/schedules/mounts) | `targets/srv0/k3s-apps/charts/d4ta-0.1.9.tgz` |
 | Config template comments/paths | `targets/srv0/config_template/values.yaml` |
 | Restore/env/prereqs/UID scripts | `scripts/{state-restore,common,prereqs,init-config}.sh` |
-| K3s node labels | `scripts/k3s-server.sh`, `scripts/k3s-join.sh` |
+| K3s node labels | `ansible/roles/k3s`, `ansible/roles/k3s` |
 | Storage/backup alerts | `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml` |
 | Syncthing ignore/Compose services | `.stignore`, `targets/{pc,bigpc,deck}/compose/compose.yaml` |
 | Compose state bind mounts | `targets/vps0/compose/compose.yaml`, `targets/{bigpc,rpi}/compose/compose.yaml` |

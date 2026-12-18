@@ -1,5 +1,5 @@
 # Self-managed Traefik. K3s ships Traefik as an addon; that addon is disabled in
-# scripts/k3s-server-config-common.yaml so the edge controller has one owner:
+# ansible/roles/k3s/templates/config.yaml.j2 so the edge controller has one owner:
 # this chart, in the `edge` namespace.
 #
 # The upstream chart's own crds/ installs the CRDs on first install; Helm does

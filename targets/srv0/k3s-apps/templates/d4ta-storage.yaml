@@ -40,6 +40,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: {{ $pvc }}
   namespace: {{ $.Values.APPS_PRIVILEGED_NAMESPACE }}
+  labels:
+    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany
@@ -51,8 +53,8 @@ spec:
 {{- end }}
 ---
 # TAG5 media index and generated assets. SQLite needs a real local filesystem;
-# the chart mounts this claim at /data. The backup task copies the claim, with
-# the rebuildable caches excluded by the annotation.
+# the chart mounts this claim at /data. Velero copies the whole labelled claim;
+# Velero 1.18 volume policies do not support path-level exclusions.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -60,8 +62,6 @@ metadata:
   namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
   labels:
     auto-backup: "true"
-  annotations:
-    backup.infra/exclude: "thumbs,previews,face-thumbs,models"
 spec:
   accessModes:
     - ReadWriteOnce
@@ -77,6 +77,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: backupctl-home-pvc
   namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+  labels:
+    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany
@@ -90,6 +92,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: task-runner-backup-pvc
   namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+  labels:
+    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany
@@ -106,6 +110,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: d4ta-flow-home-pvc
   namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
+  labels:
+    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteOnce

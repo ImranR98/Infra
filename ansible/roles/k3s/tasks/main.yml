@@ -1,0 +1,267 @@
+---
+- name: Validate the K3s node IP
+  ansible.builtin.assert:
+    that:
+      - k3s_node_ip | length > 0
+      - k3s_node_ip is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$')
+    fail_msg: "k3s_node_ip must be an IPv4 address (set it or fix default routing)"
+
+- name: Resolve agent connection settings from the first server
+  ansible.builtin.set_fact:
+    k3s_server_ip: "{{ k3s_server_ip | default(hostvars[groups['k3s_servers'][0]]['k3s_node_ip'], true) }}"
+    k3s_token: "{{ k3s_token | default(hostvars[groups['k3s_servers'][0]]['k3s_server_token'], true) }}"
+  when: k3s_role == 'agent'
+  no_log: true
+
+- name: Apply K3s sysctl tuning
+  ansible.builtin.template:
+    src: sysctl-k3s.conf.j2
+    dest: /etc/sysctl.d/90-k3s.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload sysctl
+
+- name: Gather service facts
+  ansible.builtin.service_facts:
+
+- name: Read the firewalld default zone
+  ansible.builtin.command:
+    cmd: firewall-cmd --get-default-zone
+  register: k3s_firewalld_zone
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - "'firewalld.service' in ansible_facts['services']"
+    - ansible_facts['services']['firewalld.service']['state'] == 'running'
+
+- name: Open K3s ports in firewalld
+  ansible.posix.firewalld:
+    zone: "{{ k3s_firewalld_zone.stdout }}"
+    port: "{{ item }}"
+    permanent: true
+    immediate: true
+    state: enabled
+  loop: "{{ k3s_firewall_ports }}"
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - k3s_firewalld_zone is defined
+    - k3s_firewalld_zone.stdout is defined
+
+- name: Trust pod, service, and VPN CIDRs in firewalld
+  ansible.posix.firewalld:
+    zone: trusted
+    source: "{{ item }}"
+    permanent: true
+    immediate: true
+    state: enabled
+  loop: "{{ k3s_trusted_cidrs }}"
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - k3s_firewalld_zone is defined
+    - k3s_firewalld_zone.stdout is defined
+
+- name: Drop unauthenticated node-exporter on the host firewall
+  ansible.posix.firewalld:
+    zone: "{{ k3s_firewalld_zone.stdout }}"
+    rich_rule: "rule priority=-10 family=ipv4 port port=9100 protocol=tcp drop"
+    permanent: true
+    immediate: true
+    state: enabled
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - k3s_firewalld_zone is defined
+    - k3s_firewalld_zone.stdout is defined
+
+- name: Create the firewalld LAN-to-pod forwarding policy
+  ansible.builtin.command:
+    cmd: "{{ item }}"
+  loop:
+    - firewall-cmd --permanent --new-policy=lan-to-pods
+    - firewall-cmd --permanent --policy=lan-to-pods --add-ingress-zone={{ k3s_firewalld_zone.stdout }}
+    - firewall-cmd --permanent --policy=lan-to-pods --add-egress-zone=trusted
+    - firewall-cmd --permanent --policy=lan-to-pods --set-target=ACCEPT
+    - firewall-cmd --reload
+  changed_when: false
+  failed_when: false
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - k3s_firewalld_zone is defined
+    - k3s_firewalld_zone.stdout is defined
+
+- name: Configure UFW for K3s
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - k3s_firewalld_zone is not defined
+  block:
+    - name: Allow K3s ports in UFW
+      community.general.ufw:
+        rule: allow
+        port: "{{ item.split('/')[0] }}"
+        proto: "{{ item.split('/')[1] }}"
+      loop: "{{ k3s_firewall_ports }}"
+
+    - name: Allow K3s pod, service, and VPN CIDRs in UFW
+      community.general.ufw:
+        rule: allow
+        from_ip: "{{ item }}"
+      loop: "{{ k3s_trusted_cidrs }}"
+
+    - name: Deny node-exporter in UFW
+      community.general.ufw:
+        rule: deny
+        port: "9100"
+        proto: tcp
+
+- name: Install control-plane I/O protection
+  when: k3s_role == 'server'
+  block:
+    - name: Create systemd drop-in directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/systemd/system/kubepods.slice.d
+        - /etc/systemd/system/fstrim.service.d
+
+    - name: Write kubepods IO weight drop-in
+      ansible.builtin.template:
+        src: control-plane-io.conf.j2
+        dest: /etc/systemd/system/kubepods.slice.d/io.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Write fstrim priority drop-in
+      ansible.builtin.template:
+        src: fstrim-io.conf.j2
+        dest: /etc/systemd/system/fstrim.service.d/io-priority.conf
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Apply runtime kubepods IO properties
+      ansible.builtin.command:
+        cmd: systemctl set-property --runtime kubepods.slice IOAccounting=true IOWeight=10
+      changed_when: false
+      failed_when: false
+
+- name: Create K3s configuration directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /etc/rancher/k3s, mode: "0755"}
+    - {path: /var/lib/rancher/k3s/server/logs, mode: "0700"}
+  when: k3s_role == 'server' or k3s_role == 'agent'
+
+- name: Check whether K3s is installed
+  ansible.builtin.stat:
+    path: /usr/local/bin/k3s
+  register: k3s_binary
+
+- name: Download the official K3s installer
+  ansible.builtin.get_url:
+    url: https://get.k3s.io
+    dest: /tmp/k3s-install.sh
+    mode: "0700"
+    timeout: 120
+  when: not k3s_binary.stat.exists
+
+- name: Install K3s without starting it
+  ansible.builtin.command:
+    cmd: sh /tmp/k3s-install.sh
+    creates: /usr/local/bin/k3s
+  environment:
+    INSTALL_K3S_SKIP_START: "true"
+    INSTALL_K3S_VERSION: "{{ k3s_install_channel }}"
+    INSTALL_K3S_EXEC: "{{ 'server' if k3s_role == 'server' else 'agent' }}"
+  when: not k3s_binary.stat.exists
+
+- name: Remove the temporary K3s installer
+  ansible.builtin.file:
+    path: /tmp/k3s-install.sh
+    state: absent
+
+- name: Write K3s config
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: /etc/rancher/k3s/config.yaml
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart K3s service
+  no_log: true
+
+- name: Write the K3s audit policy
+  ansible.builtin.copy:
+    src: audit-policy.yaml
+    dest: /etc/rancher/k3s/audit-policy.yaml
+    owner: root
+    group: root
+    mode: "0600"
+  when: k3s_role == 'server'
+  notify: Restart K3s service
+
+- name: Enable and start the K3s service
+  ansible.builtin.systemd_service:
+    name: "{{ k3s_service_name }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Wait for the K3s API to become reachable
+  ansible.builtin.command:
+    cmd: k3s kubectl get nodes
+  register: k3s_api_check
+  changed_when: false
+  retries: 36
+  delay: 5
+  until: k3s_api_check.rc == 0
+
+- name: Read the K3s server token for joining agents
+  ansible.builtin.slurp:
+    src: /var/lib/rancher/k3s/server/token
+  register: k3s_token_file
+  when: k3s_role == 'server'
+  no_log: true
+
+- name: Publish the server token as a host fact
+  ansible.builtin.set_fact:
+    k3s_server_token: "{{ k3s_token_file.content | b64decode | trim }}"
+  when: k3s_role == 'server'
+  no_log: true
+
+- name: Apply static node labels
+  ansible.builtin.command:
+    argv: >-
+      {{ ['k3s', 'kubectl', 'label', 'node', inventory_hostname]
+         + (['infra.local/hostpath-main=true'] if k3s_hostpath_main | bool else [])
+         + (['infra.local/external-exposed=true'] if k3s_external_exposed | bool else [])
+         + ['--overwrite'] }}
+  register: k3s_label_result
+  changed_when: "'not labeled' not in k3s_label_result.stdout"
+  when:
+    - k3s_hostpath_main | bool or k3s_external_exposed | bool
+
+- name: Install the Kata runtime helper on the control plane
+  ansible.builtin.command:
+    cmd: bash scripts/kata-runtime.sh install {{ inventory_hostname }}
+    chdir: "{{ infra_root }}"
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+    PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  register: k3s_kata_install_result
+  changed_when: "'Error' not in k3s_kata_install_result.stderr"
+  when:
+    - k3s_role == 'server'
+    - kata_enabled | default(true) | bool
+    - k3s_hostpath_main | default(true) | bool

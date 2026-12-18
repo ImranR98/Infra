@@ -1,0 +1,17 @@
+apiVersion: v2
+name: srv0-backup
+description: Velero + RustFS backup stack and schedules for srv0.
+type: application
+version: 0.1.0
+dependencies:
+  - name: k3s-common
+    version: 0.1.0
+    repository: file://../k3s-common
+  - name: rustfs
+    version: 1.0.7
+    repository: https://charts.rustfs.com
+    condition: backup.enabled
+  - name: velero
+    version: 12.2.6
+    repository: https://velero-io.github.io/helm-chart
+    condition: backup.enabled
