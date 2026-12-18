@@ -84,7 +84,7 @@ a new finding unless its re-review trigger has changed or new evidence appears.
 | AR-17 | `srv0-base` Helm release Secret contains every rendered Secret value | Normal Helm storage in `base`. Accepted to keep raw `helm upgrade`; readable by subjects with Secret read in `base` (currently cert-manager/cainjector and cluster admins); app SAs consume mounted Secrets without API read. | A `base` subject with Secret read is compromised or widened, or the chart moves off Helm. |
 | AR-18 | `syncthing` runs with `hostNetwork: true` in `apps-privileged` | Required for LAN sync: local discovery is broadcast/multicast and does not cross a pod netns, and the `apps-privileged` egress baseline excludes RFC1918. hostNetwork restores direct LAN TCP and the node-loopback GUI (`ssh -L 8385:localhost:8384`). Residual: CNI NetworkPolicies do not apply, so the pod shares the node netns. It keeps non-root, `ALL` caps dropped, `RuntimeDefault`, no SA token, and a pinned image. | Another container joins this pod, a listener is added beyond 22000/21027 and the loopback GUI, the Syncthing image/entrypoint trust changes, or a second workload needs the node netns. |
 | AR-20 | **Retired:** D4TA State Backups pod-exec RBAC | Removed with the move to Velero pre-backup hooks; no `d4ta-flow-backup` RoleBinding remains. | Reintroducing a backup SA with `pods/exec`. |
-| AR-21 | timvisee/send is publicly reachable at `send.cloud.imranr.dev`; share/download links are unauthenticated | Upload UI and `/api/upload` are behind Authelia; download/blob links are public by design. Files expire (5 GB max, 7-day expiry), are stored encrypted on vps0, under CrowdSec/geoblock. | Upload auth is removed, size/expiry limits are raised, or the vps0 disk nears capacity. |
+| AR-21 | timvisee/send is publicly reachable at `send.<CLOUD_SERVICES_DOMAIN>`; share/download links are unauthenticated | Upload UI and `/api/upload` are behind Authelia; download/blob links are public by design. Files expire (5 GB max, 7-day expiry), are stored encrypted on vps0, under CrowdSec/geoblock. | Upload auth is removed, size/expiry limits are raised, or the vps0 disk nears capacity. |
 | AR-23 | Velero backups are stored in-cluster on RustFS on `srv0`'s local disk | Owner decision; off-machine replication of the RustFS repository is handled externally by the existing Syncthing/rustic arrangement. A local disk loss is not recovered by this repo alone. No user-managed backup encryption keys are used (Velero built-in Kopia credential, Compose restic `--insecure-no-password`); confidentiality at rest relies on the separately encrypted destination. RustFS S3 access credentials remain in gitignored config/cluster Secret. | Off-machine backup is removed, RustFS moves to shared/remote storage, or source-side backup encryption becomes required. |
 | AR-22 | Selected apps run in Kata microVMs: host eBPF Falco does not observe guest syscalls, and guest SELinux is disabled by Kata's default | The VM boundary isolates the host kernel and sibling pods for the listed user-facing apps and their bundled PostgreSQL/Meilisearch/Pipelines/Redis containers, including the arr-stack bundle and the Immich public API. The installer uses privileged `spc_t` one-shot Jobs instead of loading a host SELinux module, and stock `container_kvm_t` confines the VMM/virtiofsd. Because virtiofsd opens shared paths as host root, writable microVM NFS uses dedicated exports: `no_root_squash` for root-running apps (Linkwarden data, Open WebUI Pipelines, Nextcloud data, Meilisearch, FreshRSS) and `root_squash,anonuid/anongid` mappings for fixed-UID data (Linkwarden/Nextcloud Postgres 999; arr media, Immich library, and read-only Immich external media 1000); `/exports/apps` and all other exports remain scoped to LAN_CIDR plus the pod CIDR. HostPath/hostNetwork/hardware workloads stay on runc, including Jellyfin, the Immich GPU worker/ML, and the low-priority admin dashboards. | Another workload moves onto the microVM RuntimeClass, a microVM workload gains host mounts/devices/host networking, or microVM log/Falco coverage is added. |
 
@@ -128,9 +128,9 @@ triggers for these are the corresponding changes described in
 ```bash
 # Auth bypass smoke tests
 curl --noproxy '*' -sk -o /dev/null -w '%{http_code} %{redirect_url}\n' \
-  -H 'X-Forwarded-Host: auth.home.imranr.dev' https://grafana.home.imranr.dev/
+  -H 'X-Forwarded-Host: auth.<SERVICES_DOMAIN>' https://grafana.<SERVICES_DOMAIN>/
 curl --noproxy '*' -sk -o /dev/null -w '%{http_code} %{redirect_url}\n' \
-  -H 'X-Forwarded-Host: auth.cloud.imranr.dev' https://docker.cloud.imranr.dev/
+  -H 'X-Forwarded-Host: auth.<CLOUD_SERVICES_DOMAIN>' https://docker.<CLOUD_SERVICES_DOMAIN>/
 
 # RBAC checks
 kubectl auth can-i --list --as=system:serviceaccount:edge:traefik
@@ -142,9 +142,9 @@ kubectl auth can-i --list --as=system:serviceaccount:base:loki
 kubectl auth can-i --list --as=system:serviceaccount:platform:srv0-alloy
 
 # Edge / app smoke
-curl --noproxy '*' -sk -o /dev/null -w '%{http_code}\n' https://tv.home.imranr.dev/web/
-curl --noproxy '*' -sk -o /dev/null -w '%{http_code}\n' https://opodsync.home.imranr.dev/register.php
+curl --noproxy '*' -sk -o /dev/null -w '%{http_code}\n' https://tv.<SERVICES_DOMAIN>/web/
+curl --noproxy '*' -sk -o /dev/null -w '%{http_code}\n' https://opodsync.<SERVICES_DOMAIN>/register.php
 
 # vps0 host
-ssh root@vps0.imranr.dev 'sshd -T | grep -E "^(passwordauthentication|permitrootlogin|x11forwarding|allowtcpforwarding|allowagentforwarding) "; fail2ban-client status sshd; docker logs dockerproxy-traefik --tail 5; docker logs dockerproxy-ui --tail 5'
+ssh root@<VPS0_HOST> 'sshd -T | grep -E "^(passwordauthentication|permitrootlogin|x11forwarding|allowtcpforwarding|allowagentforwarding) "; fail2ban-client status sshd; docker logs dockerproxy-traefik --tail 5; docker logs dockerproxy-ui --tail 5'
 ```

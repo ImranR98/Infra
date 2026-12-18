@@ -874,7 +874,7 @@ services:
         # Fetch Plausible stats over the local edge, not Cloudflare (Bot Fight Mode
         # can't be skipped there and would challenge this server-side request).
         extra_hosts:
-            - "plausible.imranr.dev:host-gateway"
+            - "plausible.${BASE_SERVICES_DOMAIN}:host-gateway"
         labels:
             - "traefik.enable=true"
             - "traefik.http.routers.obtainium_apps.rule=Host(`apps.obtainium.$BASE_SERVICES_DOMAIN`)"

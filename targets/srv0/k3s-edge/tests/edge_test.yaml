@@ -8,7 +8,7 @@ tests:
     set:
       SERVICES_DOMAIN: example.test
       DOMAIN_OWNER_EMAIL: owner@example.test
-      LAN_CIDR: 192.168.8.0/24
+      LAN_CIDR: 192.0.2.0/24
       CROWDSEC_BOUNCER_KEY: test-bouncer-key
     asserts:
       - hasDocuments:
@@ -22,7 +22,7 @@ tests:
     template: templates/edge-middlewares.yaml
     set:
       SERVICES_DOMAIN: example.test
-      LAN_CIDR: 192.168.8.0/24
+      LAN_CIDR: 192.0.2.0/24
       CROWDSEC_BOUNCER_KEY: test-bouncer-key
     asserts:
       - hasDocuments:

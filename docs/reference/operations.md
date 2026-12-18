@@ -18,8 +18,22 @@ ansible-galaxy collection install -r ansible/requirements.yml
 (cd ansible && ansible-playbook playbooks/site.yml)
 ```
 
-The inventory lives in `ansible/inventory/hosts.ini`; adjust `ansible_host` or
-`~/.ssh/config` aliases for your machines. Fill `config/<target>/` from its
+The default inventory lives in `ansible/inventory/hosts.ini` and requires only
+the logical `srv0` (local connection) and `vps0` hosts. Put real addresses,
+SSH users, optional `bigpc`/`rpi`, or non-default checkout paths in a
+gitignored `ansible/inventory/hosts.local.ini` and pass it alongside the default
+inventory, or define SSH aliases in `~/.ssh/config`. `pc` and `deck` have no SSH
+server; run `playbooks/site.yml` on those hosts using
+`-i inventory/local-pc.ini` or `-i inventory/local-deck.ini`. Example:
+
+```bash
+cd ansible
+ansible-playbook -i inventory/hosts.ini -i inventory/hosts.local.ini \
+  playbooks/site.yml --limit vps0
+ansible-playbook -i inventory/local-pc.ini playbooks/site.yml --limit pc --ask-become-pass
+```
+
+Fill `config/<target>/` from its
 template with `scripts/init-config.sh` (see
 [Deploy and config flow](../deep-dives/deploy-and-config-flow.md#2-configuration-and-secrets-model)),
 then validate:

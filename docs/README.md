@@ -3,9 +3,9 @@
 This is the starting page for the documentation. It gives the system overview,
 request paths, and a map of the deep dives and reference pages.
 
-The documented targets run two orchestrators and one public edge. `srv0` runs the
-Kubernetes workloads; `vps0` is the public entry point; `bigpc`, `pc`, `deck`, and
-`rpi` are Compose satellites.
+The documented targets run two orchestrators and one public edge. `srv0` and
+`vps0` are the required pair (Kubernetes workloads and public entry point);
+`bigpc`, `pc`, `deck`, and `rpi` are optional Compose satellites.
 
 ## Docs map
 
