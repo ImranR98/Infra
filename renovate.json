@@ -226,7 +226,7 @@
         "/^versions\\.env$/"
       ],
       "matchStrings": [
-        "HELM_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)$"
+        "HELM_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
       "depNameTemplate": "helm/helm",
       "datasourceTemplate": "github-releases",
@@ -239,7 +239,7 @@
         "/^versions\\.env$/"
       ],
       "matchStrings": [
-        "HELMFILE_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)$"
+        "HELMFILE_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
       "depNameTemplate": "helmfile/helmfile",
       "datasourceTemplate": "github-releases",
