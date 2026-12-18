@@ -1229,7 +1229,7 @@ services:
         depends_on:
             blackbox-exporter:
                 condition: service_started
-            state-fixperms:
+            monitoring-fixperms:
                 condition: service_completed_successfully
         configs:
             - source: prometheus_config
