@@ -99,7 +99,7 @@ the srv0 Compose sidecar with `--env-file`; the same `values.yaml` also supplies
 the Renovate token and Docker Hub credentials for the CronJob and local
 `renovate.sh`.
 
-There is **no encryption or substitution step**. Filled files are final YAML/dotenv; multiline PEM/JWKS use YAML block scalars (`|`), and Helm values are not `${NAME}`-expanded. `validate.sh` rejects placeholders (`change_me`, `changeme`, `abc`, `REPLACE_ME`, `<...>`) and checks key completeness: top-level YAML keys and dotenv `KEY=` names must exactly match the template (missing and extra/renamed keys fail); nested YAML strings are scanned for placeholders; other template files need existence + no placeholders. It prints **key names only, never values**.
+There is **no encryption or substitution step**. Filled files are final YAML/dotenv; multiline PEM/JWKS use YAML block scalars (`|`), and Helm values are not `${NAME}`-expanded. `validate.sh` rejects placeholders (`change_me`, `changeme`, `abc`, `REPLACE_ME`, `<...>`) and checks required keys: top-level YAML keys and dotenv `KEY=` names from the template must be present (extra/legacy keys are ignored); nested YAML strings are scanned for placeholders; other template files need existence + no placeholders. It prints **key names only, never values**.
 
 ### 2.2 Machine facts and Compose env files
 
@@ -156,7 +156,7 @@ It is a preflight gate, not a deploy: it does not mutate the cluster (it may bui
 Checks, in order:
 
 1. **Image policy repo-wide** (`check-images.sh`, section 7.1) — always runs.
-2. **Config tree** when template and `config/<t>` exist: template counterparts; `values.yaml` missing/extra top-level keys + placeholders (including nested block scalars); `compose.env` missing/extra keys + placeholders; other files reject placeholders. Skipped with a message if `config/<t>` is absent (e.g. CI).
+2. **Config tree** when template and `config/<t>` exist: template counterparts; `values.yaml` missing top-level keys + placeholders (including nested block scalars); `compose.env` missing keys + placeholders; other files reject placeholders. Skipped with a message if `config/<t>` is absent (e.g. CI).
 3. **Cross-target consistency** (runs for every target): `DOMAIN_OWNER_EMAIL` must match between `config/srv0/values.yaml` and `config/vps0/compose.env` (error); `SERVICES_DOMAIN`/`CLOUD_SERVICES_DOMAIN` should end in `.<BASE_SERVICES_DOMAIN>` (warning); when target is `vps0`, a `d4ta-agent` profile requires non-empty, placeholder-free `config/vps0/d4ta-agent/agent.json`.
 4. **srv0 K3s checks** (when `targets/<t>/k3s-base` exists):
    - **D4TA images**: each `d4ta.images.<module>` in committed `k3s-apps/values.yaml` needs tag `latest` and valid 64-hex digest.
@@ -326,7 +326,7 @@ inventory: each `<label>` key becomes `<label>.<SERVICES_DOMAIN>`, generating
 websecure-proxy) or `private` (websecure only, auto `private-access`
 `ipAllowList` for `<LAN_CIDR>` + `10.100.0.0/24`), `service: {name,namespace,
 port}` (or `internal: api@internal`), optional path `rules`, `private: true`,
-`proxy: true`, `bootstrapPrivate: true`. Define new middlewares in
+`proxy: true`. Define new middlewares in
 `edge-middlewares.yaml`/`rate-limits.yaml`. For vps0 apps add labels in
 `targets/vps0/compose/compose.yaml`. Choose auth deliberately (Authelia
 forward-auth, app-native, or private-only; don't wrap HTTP Basic Auth apps with
@@ -504,7 +504,7 @@ afterward; the repo has no `HelmChartConfig` resources).
 
 ## 8. Failure modes and gotchas
 
-- **Config key mismatch/rename:** validation reports missing and extra/dead
+- **Config key mismatch/rename:** validation reports missing required
   keys for `values.yaml` top-level keys and `compose.env`. Rename both template
   and config. Other files only get placeholder checks.
 - **Stale chart deps:** editing `Chart.yaml` without `Chart.lock`/rebuilding

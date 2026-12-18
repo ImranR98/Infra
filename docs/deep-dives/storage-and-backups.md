@@ -657,7 +657,7 @@ deploy flags.
 | D4TA PVCs/labels/excludes, backup RBAC | `targets/srv0/k3s-apps/templates/d4ta-storage.yaml`, `targets/srv0/{k3s-apps,k3s-base}/templates/d4ta-backup-rbac.yaml` |
 | Dedicated NFS exception PV/PVCs | `targets/srv0/k3s-apps/templates/{nextcloud,linkwarden,simple-apps}.yaml`, `targets/srv0/k3s-base/templates/vpn.yaml` |
 | Arrstack/media/static media PVs | `targets/srv0/k3s-apps/templates/{qbittorrent,jellyfin,navidrome}.yaml` |
-| Other labels/excludes/mounts | `targets/srv0/k3s-base/templates/{ntfy,authelia,monitoring}.yaml`, `targets/srv0/k3s-apps/templates/*.yaml` |
+| Other labels/excludes/mounts | `targets/srv0/k3s-base/templates/{ntfy,authelia}.yaml`, `targets/srv0/k3s-apps/templates/*.yaml` |
 | D4TA chart (FL0W/RBAC/schedules/mounts) | `targets/srv0/k3s-apps/charts/d4ta-0.1.9.tgz` |
 | Config template comments/paths | `targets/srv0/config_template/values.yaml` |
 | Restore/env/prereqs/UID scripts | `scripts/{state-restore,common,prereqs,init-config}.sh` |

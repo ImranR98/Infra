@@ -147,7 +147,7 @@
       "customType": "regex",
       "description": "dotdc Grafana dashboard URLs in the native Grafana provisioning script (all six dashboards share one version)",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-base\\/templates\\/monitoring\\.yaml$/"
+        "/targets\\/srv0\\/k3s-base\\/files\\/grafana\\/download-dashboards\\.sh$/"
       ],
       "matchStrings": [
         "raw\\.githubusercontent\\.com/dotdc/grafana-dashboards-kubernetes/v(?<currentValue>\\d+\\.\\d+\\.\\d+)/"
@@ -198,7 +198,7 @@
       "customType": "regex",
       "description": "Grafana.com dashboards pinned by id/revision in the native Grafana provisioning script",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-base\\/templates\\/monitoring\\.yaml$/"
+        "/targets\\/srv0\\/k3s-base\\/files\\/grafana\\/download-dashboards\\.sh$/"
       ],
       "matchStrings": [
         "grafana\\.com/api/dashboards/(?<packageName>\\d+)/revisions/(?<currentValue>\\d+)/download"

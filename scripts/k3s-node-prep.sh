@@ -6,6 +6,17 @@ set -euo pipefail
 # shellcheck source=scripts/common.sh
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
+usage() {
+    echo "Usage: $(basename "$0")   (run as root on a K3s node)" >&2
+    exit "${1:-1}"
+}
+case "${1:-}" in
+    -h | --help) usage 0 ;;
+    "") ;;
+    *) echo "Error: unexpected argument '$1'" >&2; usage 2 ;;
+esac
+[ $# -le 1 ] || { echo "Error: unexpected arguments: $*" >&2; usage 2; }
+
 [ "$(id -u)" -eq 0 ] || { echo "Error: must run as root (sudo $0)" >&2; exit 1; }
 
 # ---- sysctls ----------------------------------------------------------------

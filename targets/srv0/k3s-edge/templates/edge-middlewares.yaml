@@ -1,6 +1,6 @@
 {{- $lanCidr := required "LAN_CIDR must be set in config/srv0/values.yaml" .Values.LAN_CIDR -}}
-# Geoblock — allowlist-mode plugin that restricts access by country of origin.
-# Uses a self-hosted MaxMind GeoLite2 service instead of a third-party API.
+# Geoblock — allowlist-mode plugin that restricts access by country of origin
+# using the geojs.io country lookup API.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:

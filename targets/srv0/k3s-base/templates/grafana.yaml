@@ -224,6 +224,7 @@ spec:
         checksum/grafana-alerting-rules: {{ .Files.Get "files/alerting/grafana-rules.yaml" | sha256sum }}
         checksum/grafana-alerting-policies: {{ .Files.Get "files/alerting/grafana-policies.yaml" | sha256sum }}
         checksum/grafana-alerting-contactpoints: {{ printf "%s|%s" .Values.NTFY_WRITE_ONLY_ACCOUNT_TOKEN .Values.TARGET | sha256sum }}
+        checksum/grafana-config: {{ printf "%s|%s" (.Files.Get "files/grafana/download-dashboards.sh") .Values.SERVICES_DOMAIN | sha256sum }}
     spec:
       serviceAccountName: grafana
       automountServiceAccountToken: false

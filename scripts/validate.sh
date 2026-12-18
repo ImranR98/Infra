@@ -31,22 +31,13 @@ check_yaml_vars() {
     local template="$1" config_file="$2"
     local ok=1
 
-    local missing extra
+    local missing
     missing=$(comm -23 \
         <(yq '. | keys | .[]' "$template" | sort) \
         <(yq '. | keys | .[]' "$config_file" | sort))
     if [ -n "$missing" ]; then
         _err "ERROR: $config_file is missing required variables:"
         awk '{print "  " $0}' <<<"$missing" >&2
-        ok=0
-    fi
-
-    extra=$(comm -13 \
-        <(yq '. | keys | .[]' "$template" | sort) \
-        <(yq '. | keys | .[]' "$config_file" | sort))
-    if [ -n "$extra" ]; then
-        _err "ERROR: $config_file has variables absent from the template (dead or renamed):"
-        awk '{print "  " $0}' <<<"$extra" >&2
         ok=0
     fi
 
@@ -88,22 +79,13 @@ check_env_vars() {
     local template="$1" config_file="$2"
     local ok=1
 
-    local missing extra
+    local missing
     missing=$(comm -23 \
         <(grep -oE '^[A-Z_][A-Z_0-9]*=' "$template" | tr -d '=' | sort) \
         <(grep -oE '^[A-Z_][A-Z_0-9]*=' "$config_file" | tr -d '=' | sort))
     if [ -n "$missing" ]; then
         _err "ERROR: $config_file is missing required variables:"
         awk '{print "  " $0}' <<<"$missing" >&2
-        ok=0
-    fi
-
-    extra=$(comm -13 \
-        <(grep -oE '^[A-Z_][A-Z_0-9]*=' "$template" | tr -d '=' | sort) \
-        <(grep -oE '^[A-Z_][A-Z_0-9]*=' "$config_file" | tr -d '=' | sort))
-    if [ -n "$extra" ]; then
-        _err "ERROR: $config_file has variables absent from the template (dead or renamed):"
-        awk '{print "  " $0}' <<<"$extra" >&2
         ok=0
     fi
 
@@ -351,41 +333,23 @@ check_app_security() {
         {"name": .metadata.name, "automount": (.spec.template.spec.automountServiceAccountToken != false)}' \
         <<<"$rendered" 2>/dev/null | jq -r 'select(.name != null) | [.name, (.automount | tostring)] | @tsv' 2>/dev/null || true)
 
-    # shellcheck disable=SC2016  # $n/$p are yq variables, not shell ones
-    while IFS=$'\t' read -r name cname ape drop sec; do
+    while IFS=$'\t' read -r name ckind cname ape drop sec; do
         [ -n "$name" ] || continue
-        [ "$ape" = "true" ] || { _err "ERROR: $name container $cname allows privilege escalation"; ok=0; }
-        [ "$drop" = "true" ] || { _err "ERROR: $name container $cname does not drop ALL capabilities"; ok=0; }
-        [ "$sec" = "true" ] || { _err "ERROR: $name container $cname has no RuntimeDefault seccomp profile"; ok=0; }
-    done < <(yq -N -o=json 'select((.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet") and
-        .metadata.namespace == "apps") |
-        .metadata.name as $n | .spec.template.spec as $p |
-        ($p.containers // [])[] |
-        {"name": $n, "cname": .name,
-         "ape": (.securityContext.allowPrivilegeEscalation == false),
-         "drop": ((.securityContext.capabilities.drop // []) | index("ALL") != null),
-         "sec": ((.securityContext.seccompProfile.type // "") == "RuntimeDefault" or
-                 ($p.securityContext.seccompProfile.type // "") == "RuntimeDefault")}' \
-        <<<"$rendered" 2>/dev/null | jq -r 'select(.name != null) |
-        [.name, .cname, (.ape|tostring), (.drop|tostring), (.sec|tostring)] | @tsv' 2>/dev/null || true)
-
-    # shellcheck disable=SC2016  # $n/$p are yq variables, not shell ones
-    while IFS=$'\t' read -r name cname ape drop sec; do
-        [ -n "$name" ] || continue
-        [ "$ape" = "true" ] || { _err "ERROR: $name init container $cname allows privilege escalation"; ok=0; }
-        [ "$drop" = "true" ] || { _err "ERROR: $name init container $cname does not drop ALL capabilities"; ok=0; }
-        [ "$sec" = "true" ] || { _err "ERROR: $name init container $cname has no RuntimeDefault seccomp profile"; ok=0; }
-    done < <(yq -N -o=json 'select((.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet") and
-        .metadata.namespace == "apps") |
-        .metadata.name as $n | .spec.template.spec as $p |
-        ($p.initContainers // [])[] |
-        {"name": $n, "cname": .name,
-         "ape": (.securityContext.allowPrivilegeEscalation == false),
-         "drop": ((.securityContext.capabilities.drop // []) | index("ALL") != null),
-         "sec": ((.securityContext.seccompProfile.type // "") == "RuntimeDefault" or
-                 ($p.securityContext.seccompProfile.type // "") == "RuntimeDefault")}' \
-        <<<"$rendered" 2>/dev/null | jq -r 'select(.name != null) |
-        [.name, .cname, (.ape|tostring), (.drop|tostring), (.sec|tostring)] | @tsv' 2>/dev/null || true)
+        [ "$ape" = "true" ] || { _err "ERROR: $name $ckind $cname allows privilege escalation"; ok=0; }
+        [ "$drop" = "true" ] || { _err "ERROR: $name $ckind $cname does not drop ALL capabilities"; ok=0; }
+        [ "$sec" = "true" ] || { _err "ERROR: $name $ckind $cname has no RuntimeDefault seccomp profile"; ok=0; }
+    done < <(yq -N -o=json '
+        select((.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet") and
+               .metadata.namespace == "apps")' <<<"$rendered" 2>/dev/null |
+        jq -r '.metadata.name as $n | .spec.template.spec as $p |
+            ((($p.containers // []) | map(. + {_kind: "container"})) +
+             (($p.initContainers // []) | map(. + {_kind: "init container"})))[] |
+            [$n, ._kind, .name,
+             (.securityContext.allowPrivilegeEscalation == false),
+             ((.securityContext.capabilities.drop // []) | index("ALL") != null),
+             ((.securityContext.seccompProfile.type // "") == "RuntimeDefault" or
+              ($p.securityContext.seccompProfile.type // "") == "RuntimeDefault")] |
+            map(tostring) | @tsv' 2>/dev/null || true)
 
     [ "$ok" = 1 ]
 }

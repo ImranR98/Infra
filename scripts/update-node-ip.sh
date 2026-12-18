@@ -7,6 +7,14 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 SU="sudo"
 
+usage() {
+    echo "Usage: $(basename "$0") [--force] [--ip <ipv4>]" >&2
+    exit "${1:-1}"
+}
+case "${1:-}" in
+    -h | --help) usage 0 ;;
+esac
+
 force=false
 ip_arg=""
 while [ $# -gt 0 ]; do
@@ -22,7 +30,7 @@ while [ $# -gt 0 ]; do
             ;;
         *)
             echo "Error: unknown argument '$1'" >&2
-            exit 1
+            usage 2
             ;;
     esac
     shift

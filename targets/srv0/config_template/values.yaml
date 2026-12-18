@@ -127,10 +127,10 @@ FILEBROWSER_ADMIN_GROUP: "admins"
 BIGPC_HOST: "<bigpc-ip>"
 
 # ====== Bootstrap-private apps (optional) ======
-# Set BOOTSTRAP_PRIVATE_APPS: "true" in config/srv0/values.yaml during a
-# first bootstrap to keep the EDGE_ROUTES entries marked bootstrapPrivate on
-# the LAN/VPN listener only until Authelia is Ready. Home Assistant is always
-# LAN/VPN-only. Leave this unset (default false) afterwards.
+# Set BOOTSTRAP_PRIVATE_APPS: "true" in config/srv0/values.yaml during a first
+# bootstrap to keep public routes on the LAN/VPN listener only until Authelia
+# is Ready (rules marked `proxy: true` stay on websecure-proxy). Home Assistant
+# is always LAN/VPN-only. Leave this unset (default false) afterwards.
 
 # ====== Crowdsec ======
 CROWDSEC_BOUNCER_KEY: "change_me" # openssl rand -hex 32
@@ -151,7 +151,7 @@ IMMICH_DB_PASSWORD: "change_me" # openssl rand -hex 16
 # image (eclipse-mosquitto:2.0.22-openssl). Newer mosquitto_passwd (2.1+) emits
 # $7$1000$ hashes that 2.0.x cannot decode ("Unable to decode password salt").
 #   tmpfile=$(mktemp) && docker run --rm -v "$tmpfile":/pw eclipse-mosquitto:2.0.22-openssl mosquitto_passwd -b /pw frigate '<FRIGATE_MQTT_PASSWORD>' \
-#   && docker run --rm -v "$tmpfile":/pw eclipse-mosquitto:2.0.22-openssl mosquitto_passwd -b /pw homeassistant '<HA_MQTT_PASSWORD>' && cat "$tmpfile"
+#   && docker run --rm -v "$tmpfile":/pw eclipse-mosquitto:2.0.22-openssl mosquitto_passwd -b /pw homeassistant '<homeassistant-password>' && cat "$tmpfile"
 MOSQUITTO_CREDENTIALS: "change_me" # tmpfile=$(mktemp) && mosquitto_passwd -b "$tmpfile" admin 'your-password' && cat "$tmpfile" && rm "$tmpfile"
 
 # ====== Frigate (NVR) ======
@@ -159,10 +159,6 @@ MOSQUITTO_CREDENTIALS: "change_me" # tmpfile=$(mktemp) && mosquitto_passwd -b "$
 # ~/infra_state/compose_live_state/go2rtc/password. Update if the Pi password regenerates.
 FRIGATE_RTSP_PASSWORD: "change_me"
 FRIGATE_MQTT_PASSWORD: "change_me" # openssl rand -hex 16 (also add `frigate` user to MOSQUITTO_CREDENTIALS)
-# Reference-only (not injected into a chart Secret): enter this value when adding
-# the Home Assistant MQTT integration via the UI; add the homeassistant user to
-# MOSQUITTO_CREDENTIALS.
-HA_MQTT_PASSWORD: "change_me" # openssl rand -hex 16
 # The rpi go2rtc host's LAN IP is written literally into FRIGATE_ADDITIONAL_CONFIG below.
 # Deployment-specific Frigate config (go2rtc streams, cameras) appended to the
 # hardcoded section in targets/srv0/k3s-apps/templates/frigate.yaml.

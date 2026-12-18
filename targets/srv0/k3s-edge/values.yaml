@@ -10,8 +10,8 @@ CROWDSEC_BOUNCER_KEY: ""
 # PSA exception namespace that hosts CrowdSec (LAPI/AppSec/web UI).
 PLATFORM_NAMESPACE: platform
 
-# First-boot switch: "true" keeps the listed routes on websecure only until
-# Authelia is Ready. Per-route opt-in via bootstrapPrivate in EDGE_ROUTES.
+# First-boot emergency switch: "true" keeps public routes on websecure only
+# until Authelia is Ready; rules marked `proxy: true` stay on websecure-proxy.
 BOOTSTRAP_PRIVATE_APPS: "false"
 
 # The complete edge routing inventory. One entry per hostname label; the
@@ -107,7 +107,6 @@ EDGE_ROUTES:
     exposure: public
     service: {name: immich-server, namespace: apps, port: 2283}
     middlewares: [crowdsec-bouncer, geoblock]
-    bootstrapPrivate: true
   k8s:
     exposure: private
     service: {name: headlamp, namespace: apps, port: 80}
@@ -116,7 +115,6 @@ EDGE_ROUTES:
     exposure: public
     service: {name: linkwarden, namespace: apps, port: 3000}
     middlewares: [crowdsec-bouncer, geoblock]
-    bootstrapPrivate: true
   models:
     exposure: public
     service: {name: llama-cpp, namespace: apps, port: 8080}
@@ -125,7 +123,6 @@ EDGE_ROUTES:
     exposure: public
     service: {name: navidrome, namespace: apps, port: 4533}
     middlewares: [crowdsec-bouncer, geoblock]
-    bootstrapPrivate: true
   nextcloud:
     exposure: public
     service: {name: nextcloud, namespace: apps, port: 80}
@@ -142,7 +139,6 @@ EDGE_ROUTES:
     exposure: public
     service: {name: opodsync, namespace: apps, port: 8080}
     middlewares: [crowdsec-bouncer, geoblock]
-    bootstrapPrivate: true
     rules:
       - path: /register.php
         pathType: Exact
@@ -182,4 +178,3 @@ EDGE_ROUTES:
     exposure: public
     service: {name: jellyfin, namespace: apps, port: 8096}
     middlewares: [crowdsec-bouncer, jellyfin-ratelimit]
-    bootstrapPrivate: true
