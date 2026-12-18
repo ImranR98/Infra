@@ -1189,7 +1189,6 @@ services:
         restart: unless-stopped
         mem_limit: 128M
         cpus: 0.25
-        read_only: true
         command:
             - --config.file=/etc/blackbox_exporter/blackbox.yml
         configs:
@@ -1209,7 +1208,6 @@ services:
         restart: unless-stopped
         mem_limit: 512M
         cpus: 0.5
-        read_only: true
         command:
             - --config.file=/etc/prometheus/prometheus.yml
             - --storage.tsdb.path=/prometheus
@@ -1240,7 +1238,6 @@ services:
         restart: unless-stopped
         mem_limit: 128M
         cpus: 0.25
-        read_only: true
         command:
             - --config.file=/etc/alertmanager/alertmanager.yml
             - --storage.path=/alertmanager
