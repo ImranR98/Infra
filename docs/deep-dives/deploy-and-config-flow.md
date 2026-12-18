@@ -181,9 +181,9 @@ One control plane with embedded etcd (`cluster-init: true`), kept multi-node-cap
 
 | Script | Role |
 |---|---|
-| `k3s-server.sh` | On node: prep, install K3s only if missing (`get.k3s.io`, skip start), write `config.yaml` (node IP, `cluster-init: true`, shared config) + audit policy, start `k3s`, wait token/API, label node |
+| `k3s-server.sh` | On node: prep, install K3s only if missing (`get.k3s.io`, skip start), write `config.yaml` (node IP, `cluster-init: true`, shared config) + audit policy, start `k3s`, wait token/API, label node, install Kata runtime (`--skip-kata` opts out) |
 | `k3s-node-prep.sh` | Root on node: sysctls, firewalld/UFW ports (80/443/6443/2379/2380/5001/8472udp/51820-21udp/10250), trusted pod/service/VPN CIDRs, drop 9100, server-only control-plane I/O protection |
-| `k3s-join.sh` | On control plane: streams prep + installer over SSH (token via stdin), role `agent`/`server`, waits Ready, optionally labels the joining node `hostpath-main` (does not remove the label from an old node) |
+| `k3s-join.sh` | On control plane: streams prep + installer over SSH (token via stdin), role `agent`/`server`, waits Ready, optionally labels the joining node `hostpath-main` (does not remove the label from an old node), installs Kata runtime on the joined node (`--skip-kata` opts out) |
 
 Labels: `infra.local/hostpath-main=true` pins local `hostpath` PVs, NFS server, `local-apps` storage, Main-tree workloads; it must be a singleton. `k3s-join.sh --hostpath-main` only sets the label on the joining node — it does not remove it from the previous node, so remove the old label manually when replacing that node. `infra.local/external-exposed=true` selects the node for Traefik and edge-facing workloads. The installer only runs when `k3s` is missing so it never fights `system-upgrade-controller` (SUC), which owns upgrades via `Plan` CRs in `k3s-base/templates/system-upgrade.yaml` (`server-plan`/`agent-plan`, currently `v1.37.3+k3s1`; `rancher/k3s-upgrade` is intentionally tagless). The SUC controller is installed from the pinned official Rancher release (`SUC_VERSION=v0.21.1`), and its `system-upgrade` namespace is labeled privileged before base deploy.
 
@@ -245,10 +245,10 @@ A release renders ordinary resources *and* `HelmChart` CRs (`apiVersion: helm.ca
 
 `HelmChart` CRs here:
 
-- `srv0-base`: `authelia`, `cert-manager`, `crowdsec`, `csi-driver-nfs`, `descheduler`, `falco`, `local-apps-provisioner` (OCI), `k8s-monitoring`, `grafana`, `loki`, `prometheus`, `traefik`.
-- `srv0-apps`: `app-template` CRs for `radarr`, `sonarr`, `prowlarr`, `flaresolverr`, `opodsync`, `fmd`, `fmd-stats`, `freshrss`; upstream charts `headlamp`, `homeassistant`, `immich` (OCI), `open-webui`, `seerr` (OCI).
+- `srv0-base`: `authelia`, `cert-manager`, `crowdsec`, `csi-driver-nfs`, `descheduler`, `falco`, `local-apps-provisioner` (OCI), `k8s-monitoring`, `loki`, `prometheus`, `traefik`.
+- `srv0-apps`: `app-template` CRs for `opodsync`, `fmd`, `fmd-stats`, `freshrss`; upstream charts `homeassistant`, `immich` (OCI).
 
-Other apps are native manifests in `k3s-apps/templates/` (Jellyfin, FileBrowser, Frigate, Linkwarden, llama-cpp, logtfy, Mosquitto, Navidrome, Nextcloud, OpenCanary, qBittorrent, Syncthing, hooks) or rendered by the `d4ta` chart dependency. A CR's `metadata.namespace` can differ from `spec.targetNamespace` (e.g. `traefik` CR in `base`, installs in `edge`).
+Other apps are native manifests in `k3s-apps/templates/` (arr-stack, headlamp, open-webui, Jellyfin, FileBrowser, Frigate, Linkwarden, llama-cpp, logtfy, Mosquitto, Navidrome, Nextcloud, OpenCanary, qBittorrent, Syncthing, hooks) or rendered by the `d4ta` chart dependency. Grafana is native in `k3s-base/templates/monitoring.yaml`; the old `grafana` Helm release has been retired. A CR's `metadata.namespace` can differ from `spec.targetNamespace` (e.g. `traefik` CR in `base`, installs in `edge`).
 
 After a `HelmChart` upgrade, drop stale installer identities (keep completed `helm-install-*` Jobs; deleting one makes the controller recreate the Job/SA/CRB trio):
 
@@ -532,8 +532,9 @@ releases (generic Docker deps disabled to preserve variants); `HelmChart` CR
 chart versions for OCI (Docker datasource) and classic `chart:`+`repo:` (Helm
 datasource); Plan k3s versions via `k3s-io/k3s` GitHub releases; Traefik
 plugin pins in K3s templates and vps0 Compose; Home Assistant integration/card
-versions; dotdc and Grafana.com dashboards; `HELM_VERSION` in `prereqs.sh`;
-`SUC_VERSION` in `docs/reference/operations.md`; D4TA images
+versions; dotdc and Grafana.com dashboards in the native Grafana provisioning
+script; `KATA_VERSION` in `scripts/kata-runtime.sh`; `HELM_VERSION` in
+`prereqs.sh`; `SUC_VERSION` in `docs/reference/operations.md`; D4TA images
 (`repository`/`tag`/`digest`) in committed `k3s-apps/values.yaml`. Package
 rules: a single `docker digests` rule (no `matchDatasources` filter) groups Docker-tool digest/pinDigest updates; isolate
 `nfs source deps` (`automerge: false`); pin floating tags; disable majors for
@@ -543,7 +544,7 @@ digest updates `infra-digest-pin`.
 
 Renovate manages: committed `HelmChart` chart versions, pinned app/chart image
 tags/digests, D4TA committed digests, K3s Plan version, plugin/dashboard pins,
-`HELM_VERSION`, and `SUC_VERSION` in docs. It does **not** manage anything
+`KATA_VERSION`, `HELM_VERSION`, and `SUC_VERSION` in docs. It does **not** manage anything
 under `config/`, `compose.private.yaml`, secrets, generated tunnel/VPN files,
 or the NFS image rebuild (merge Dockerfile bump, workflow publishes, later
 Renovate run pins the digest). Tooling pins apply only after `prereqs.sh` runs

@@ -11,11 +11,22 @@ fi
 source "$INFRA_ROOT/scripts/common.sh"
 
 usage() {
-    echo "Usage: $(basename "$0")   (run ON the control-plane machine, no args)"
+    cat <<EOF
+Usage: $(basename "$0") [--skip-kata]   (run ON the control-plane machine)
+
+  --skip-kata   do not install the Kata Containers runtime on this node
+EOF
     exit 1
 }
 
-[ $# -ge 1 ] && { case "$1" in -h | --help) usage ;; esac; }
+skip_kata=false
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --skip-kata) skip_kata=true; shift ;;
+        -h | --help) usage ;;
+        *) echo "Error: unknown option '$1'" >&2; usage ;;
+    esac
+done
 
 SU="sudo"
 node_ip="$(get_node_ip)"
@@ -70,5 +81,14 @@ echo "==> Static node labels"
 $SU "$kubectl_bin" label node "$(hostname)" \
     infra.local/hostpath-main=true \
     infra.local/external-exposed=true --overwrite
+
+if [ "$skip_kata" != true ]; then
+    echo "==> Installing Kata runtime"
+    helm_bin="$(command -v helm)" || { echo "Error: helm not found (run scripts/prereqs.sh)" >&2; exit 1; }
+    $SU env KUBECONFIG=/etc/rancher/k3s/k3s.yaml \
+        PATH="$(dirname "$kubectl_bin"):$(dirname "$helm_bin"):$PATH" \
+        INFRA_ROOT="$INFRA_ROOT" \
+        bash "$INFRA_ROOT/scripts/kata-runtime.sh" install "$(hostname)"
+fi
 
 echo "k3s-server: control plane ready."

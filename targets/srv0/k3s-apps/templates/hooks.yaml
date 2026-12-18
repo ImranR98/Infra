@@ -201,7 +201,9 @@ spec:
                  | .oauth.scope="openid profile email"
                  | .ffmpeg.accel="vaapi"
                  | .passwordLogin.enabled=false
-                 | .library.watch.enabled=true' <<< "$CONFIG_JSON")
+                 | .library.watch.enabled=false
+                 | .library.scan.enabled=true
+                 | .library.scan.cronExpression="*/10 * * * *"' <<< "$CONFIG_JSON")
               { printf '%s\n' "$TOKEN"; printf '%s\n' "$UPDATED_JSON"; } | exec_immich -i -- \
                 sh -c 'IFS= read -r tok; curl -sk -X PUT "http://localhost:2283/api/system-config" \
                     -H "Authorization: Bearer $tok" \

@@ -15,7 +15,7 @@ spec:
             matchExpressions:
               - key: app
                 operator: In
-                values: [radarr, sonarr, prowlarr]
+                values: [arr-stack, radarr, sonarr, prowlarr]
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: apps
@@ -23,7 +23,7 @@ spec:
             matchExpressions:
               - key: app
                 operator: In
-                values: [radarr, sonarr, prowlarr]
+                values: [arr-stack, radarr, sonarr, prowlarr]
       ports:
         - port: 8080
   policyTypes:
@@ -239,8 +239,8 @@ spec:
 ---
 # qBittorrent moves to apps-privileged but shares the arrstack media tree with
 # Jellyfin/Radarr/Sonarr (apps). NFS PVs bind to one PVC, so create a second
-# static PV over the same subdirectory and a same-named claim in the privileged
-# namespace. The subDir and server stay identical; data is shared, not copied.
+# static PV over the same dedicated /arrstack-media export and a same-named
+# claim in the privileged namespace. Data is shared, not copied.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -259,11 +259,10 @@ spec:
     - nconnect=4
   csi:
     driver: nfs.csi.k8s.io
-    volumeHandle: nfs-server.base.svc.cluster.local#apps#apps/arrstack-media-pvc#arrstack-media-privileged#retain
+    volumeHandle: nfs-server.base.svc.cluster.local#arrstack-media#arrstack-media-privileged-pv#retain
     volumeAttributes:
       server: nfs-server.base.svc.cluster.local
-      share: /apps
-      subDir: apps/arrstack-media-pvc
+      share: /arrstack-media
       onDelete: retain
 ---
 apiVersion: v1

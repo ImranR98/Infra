@@ -82,6 +82,27 @@ needs the `edge` namespace from `srv0-base`.
 The first `helm upgrade --install srv0-base` after a kubectl-applied state needs
 `--take-ownership`; normal upgrades do not.
 
+Kata microVM runtime (installed by node setup; update/reinstall with kubectl
+unlocked):
+
+```bash
+bash scripts/kata-runtime.sh install srv0
+kubectl get runtimeclass kata-qemu-runtime-rs
+kubectl get node srv0 -L katacontainers.io/kata-runtime
+```
+
+`scripts/k3s-server.sh` and `scripts/k3s-join.sh` install Kata and label the
+node by default (`--skip-kata` opts out). `scripts/kata-runtime.sh` pins Kata
+Containers in `KATA_VERSION` (tracked by Renovate via a custom manager) and runs
+the upstream `kata-deploy` per-node install/cleanup stages as privileged
+`spc_t` Jobs in `kube-system`; it does not load a host SELinux policy module or
+relabel host paths. After a merged `KATA_VERSION` PR, run `install` on every
+Kata-labelled node and restart the microVM workloads; a merged PR alone does not
+change the node runtime. `uninstall` removes the runtime, restarts K3s, and
+removes the node label. The `srv0-base` chart owns the RuntimeClass and
+`srv0-apps` opts the selected microVM workload pods in; K3s restarts in the CRI
+stage, so expect a brief node NotReady interval.
+
 After a HelmChart upgrade, drop the installer identity the k3s helm-controller
 leaves behind:
 
@@ -367,6 +388,7 @@ scheduler with a healthy HTTP endpoint remains an accepted gap.
 | `kubeconfig-unlock.sh` | srv0 | Temporary dev kubeconfig; root-only admin config stays 0600 |
 | `k3s-server.sh` / `k3s-join.sh` | node | Provision/replace K3s nodes |
 | `k3s-node-prep.sh` | node | Sysctls/firewall; called by the K3s scripts |
+| `kata-runtime.sh` | srv0 | Install/uninstall the pinned Kata microVM runtime |
 | `egress-report.sh` | any machine with kubectl | Squid client-IP → pod → domain report |
 | `update-node-ip.sh` | srv0 | Node-IP/etcd/flannel update |
 | `preboot.sh` | srv0 | Initramfs LUKS unlock |

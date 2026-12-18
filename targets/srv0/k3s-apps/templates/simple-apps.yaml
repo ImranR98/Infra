@@ -145,6 +145,9 @@ controllers:
     replicas: 1
     strategy: Recreate
     pod:
+      {{- with .runtimeClassName }}
+      runtimeClassName: {{ . }}
+      {{- end }}
       automountServiceAccountToken: false
       {{- with .nodeSelector }}
       nodeSelector:
@@ -226,32 +229,6 @@ networkpolicies:
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
-  name: flaresolverr
-  namespace: apps
-spec:
-  chart: app-template
-  repo: https://bjw-s-labs.github.io/helm-charts
-  failurePolicy: abort
-  targetNamespace: apps
-  createNamespace: false
-  version: 5.4.0
-  valuesContent: |-
-    {{- include "simple.app" (dict
-        "name" "flaresolverr"
-        "image" (dict "repository" "ghcr.io/flaresolverr/flaresolverr" "tag" "v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767")
-        "port" 8191
-        "env" (dict "TZ" .Values.TZ)
-        "envFrom" (list (dict "configMapRef" (dict "name" "egress-proxy-broad-env")))
-        "capabilities" (list)
-        "runAsUser" 1000
-        "podSecurityContext" (dict "seccompProfile" (dict "type" "RuntimeDefault"))
-        "probes" (dict "readiness" (dict "enabled" true "type" "TCP" "spec" (dict "periodSeconds" 30 "timeoutSeconds" 5 "failureThreshold" 3)))
-        "resources" (include "infra.resources" (dict "tier" "large") | fromYaml).resources
-        "ingress" (list (dict "podSelector" (dict "matchLabels" (dict "app" "prowlarr"))))) | nindent 6 }}
----
-apiVersion: helm.cattle.io/v1
-kind: HelmChart
-metadata:
   name: opodsync
   namespace: apps
 spec:
@@ -264,6 +241,7 @@ spec:
   valuesContent: |-
     {{- include "simple.app" (dict
         "name" "opodsync"
+        "runtimeClassName" "kata-qemu-runtime-rs"
         "image" (dict "repository" "ganeshlab/opodsync" "tag" "0.6.0.1-amd64@sha256:cfff2f4811222840efd14975c5a475030065558b7c93f38c7454862ecc2bc0ec")
         "port" 8080
         "host" (printf "opodsync.%s" .Values.SERVICES_DOMAIN)
@@ -292,6 +270,7 @@ spec:
   valuesContent: |-
     {{- include "simple.app" (dict
         "name" "fmd"
+        "runtimeClassName" "kata-qemu-runtime-rs"
         "image" (dict "repository" "registry.gitlab.com/fmd-foss/fmd-server" "tag" "0.17.1@sha256:0946db6326f1bb1f2ee50f47518c842e7a8a9e3246e0f554149536f60d7bb27b")
         "port" 8080
         "host" (printf "fmd.%s" .Values.SERVICES_DOMAIN)
@@ -360,6 +339,7 @@ spec:
   valuesContent: |-
     {{- include "simple.app" (dict
         "name" "freshrss"
+        "runtimeClassName" "kata-qemu-runtime-rs"
         "image" (dict "repository" "freshrss/freshrss" "tag" "1.31.0@sha256:31b0acfcb8e11600aa6ce697ff8d9d7ea620c85d766e5e764f487b433d20d066")
         "port" 80
         "host" (printf "rss.%s" .Values.SERVICES_DOMAIN)

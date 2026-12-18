@@ -18,6 +18,7 @@ spec:
         app: navidrome
         egress-proxy: "true"
     spec:
+      runtimeClassName: kata-qemu-runtime-rs
       automountServiceAccountToken: false
       securityContext:
         runAsUser: {{ .Values.MY_UID }}

@@ -32,7 +32,7 @@ Kubernetes pod
                 |                                   -> nfs-server pod (platform)
                 |                                   -> /exports/apps (root_squash)
                 |                                      or a dedicated /exports/<app>
-                |                                      (four no_root_squash exceptions)
+                |                                      (reviewed scoped exports)
                 +-- local-apps -> local-path-provisioner on srv0 local disk (RWO)
                 +-- hostpath   -> static local PV pinned to hostpath-main node
   mountPath inside container (files are owned by the container's UID on the host)
@@ -81,8 +81,12 @@ treated as `nobody` (typically UID 65534), so it cannot `chown` files, change
 permissions it does not own, or create root-owned files. Non-root UIDs such as
 PostgreSQL's 999 or `<MY_UID>` pass through unchanged because NFS carries
 numeric IDs, not usernames. **`no_root_squash`** disables that protection; this
-repo keeps `/exports/apps` on `root_squash` and grants `no_root_squash` only to
-four dedicated exports for specific root entrypoints.
+repo keeps `/exports/apps` on `root_squash` and uses dedicated exports for root
+entrypoints and Kata microVMs. Kata's virtiofsd performs host `open()`/I/O as
+root even when the guest process runs as another UID, so plain `/exports/apps`
+makes non-world-writable files fail. MicroVM writes therefore use
+`no_root_squash` (root-running apps) or `root_squash,anonuid/anongid` mapping
+the client root to the workload UID (PostgreSQL 999; arr media 1000).
 
 ### UIDs, `MY_UID`, fsGroup, and SELinux
 Linux files belong to numeric UIDs/GIDs. `MY_UID` is the host user's UID/GID:
@@ -107,7 +111,7 @@ can cause denials that look like permission errors.
 | `nfs-apps` (default) | In-cluster NFS server, share `/apps`, CSI `nfs.csi.k8s.io` | `<INFRA_STATE_DIR>/k3s_live_state/app-data/<ns>/<pvc>` |
 | `local-apps` | Pinned `local-path-provisioner` on srv0 local disk | Same `app-data/<ns>/<pvc>/` tree |
 | `hostpath` static PVs | `local.path` PV + `nodeAffinity` (not a dynamic class) | Main tree and selected host paths |
-| Dedicated NFS exports | Static NFS PVs over `/nextcloud`, `/meili`, `/freshrss`, `/remote-access` | Specific `app-data/...` directories |
+| Dedicated NFS exports | Static NFS PVs over `/nextcloud`, `/meili`, `/freshrss`, `/remote-access`, `/linkwarden-data`, `/linkwarden-db`, `/nextcloud-db`, `/open-webui-pipelines`, `/arrstack-media`, `/immich-library`, `/immich-media` | Specific `app-data/...` directories and read-only Media |
 | Compose bind mounts | Per-target `docker compose` binds | `<INFRA_STATE_DIR>/compose_live_state/...` (plus some home paths) |
 
 Paths come from `targets/srv0/k3s-common/templates/_paths.tpl`:
@@ -178,14 +182,22 @@ writers on the same files even though both are RWX.
 |---|---|---|
 | dynamic `nfs-apps` | `/apps` | `app-data/<ns>/<pvc>` via `subDir` |
 | `nextcloud-data-pv` | `/nextcloud` | `app-data/apps/nextcloud-data-pvc`; `apps/nextcloud-data-pvc` |
+| `linkwarden-data-pv` | `/linkwarden-data` | `app-data/apps/linkwarden-data-pvc`; `apps/linkwarden-data-pvc` |
+| `linkwarden-db-pv` | `/linkwarden-db` | `app-data/apps/linkwarden-db-pvc`; `apps/linkwarden-db-pvc` |
 | `linkwarden-meili-pv` | `/meili` | `app-data/apps/linkwarden-meili-pvc`; `apps/linkwarden-meili-pvc` |
+| `nextcloud-db-pv` | `/nextcloud-db` | `app-data/apps/nextcloud-db-pvc`; `apps/nextcloud-db-pvc` |
+| `open-webui-pipelines-pv` | `/open-webui-pipelines` | `app-data/apps/open-webui-pipelines-pvc`; `apps/open-webui-pipelines-pvc` |
+| `arrstack-media-pv` | `/arrstack-media` | `app-data/apps/arrstack-media-pvc`; `apps/arrstack-media-pvc` |
+| `arrstack-media-privileged-pv` | `/arrstack-media` | Same host dir; `apps-privileged/arrstack-media-pvc` |
+| `immich-library-nfs-pv` | `/immich-library` | `app-data/apps/immich-library-pvc`; `apps/immich-library-nfs-pvc` |
+| `immich-external-media-pv` | `/immich-media` | `<MEDIA_DIR_PATH>` or `<MAIN_PARENT_DIR>/Main/Media` (read-only); `apps/immich-external-media-pvc` |
 | `freshrss-extensions-pv` | `/freshrss` | `app-data/apps/freshrss-extensions-pvc`; `apps/freshrss-extensions-pvc` |
 | `remote-access-amneziawg-pv` | `/remote-access` | `app-data/base/remote-access-amneziawg-pvc` (legacy `base`); `platform/remote-access-amneziawg-pvc` |
-| `arrstack-media-privileged-pv` | `/apps`, `subDir: apps/arrstack-media-pvc` | Shared with dynamic `apps/arrstack-media-pvc`; `apps-privileged/arrstack-media-pvc` |
 | `jellyfin-tv/youtube-pv`, `navidrome-music-pv` | `/media/TV`, `/media/YouTube`, `/media/Music` | Read-only `/exports/media`; `apps` |
 
-The four dedicated exception PVs set `claimRef`, `mountOptions` (`nfsvers=4.2`,
-`hard`, `noatime`, `nconnect=4`), and `Retain`. The media PVs bind by
+The dedicated exception PVs set `claimRef`/`volumeName`, `mountOptions`
+(`nfsvers=4.2`, `hard`, `noatime`, `nconnect=4`), and `Retain`. The arrstack
+pair shares one dedicated export, one PV/PVC per namespace. The media PVs bind by
 `volumeName` with `storageClassName: nfs`; no StorageClass named `nfs` exists in
 the repo, so treat them as static pairs. They also omit `mountOptions` even
 though the server serves TCP NFSv4.2 only.
@@ -193,7 +205,7 @@ though the server serves TCP NFSv4.2 only.
 Compose bind mounts persist host dirs under `${COMPOSE_STATE_DIR}`: on `vps0`,
 Authelia config/Redis, Traefik ACME/logs, CrowdSec data, web UI DB, Plausible
 Postgres/ClickHouse/data, Send uploads, Shlink, Uptime Kuma, MeTube downloads,
-IKOM, Attention Game, Our Times, Sale Site data/uploads, and D4TA agent
+IKOM, Attention Game, Our Times, and D4TA agent
 state (the D4TA agent also mounts the whole `${COMPOSE_STATE_DIR}` read-only at
 `/data/state`); `bigpc` has D4TA agent state and `rpi` go2rtc
 config/password. `srv0`'s
@@ -245,38 +257,68 @@ Exports (ConfigMap `nfs-etab`, rendered into `/var/lib/nfs/etab`):
 | `/exports/meili` | rw | `fsid=31`, `no_root_squash` | `.../app-data/apps/linkwarden-meili-pvc` |
 | `/exports/freshrss` | rw | `fsid=32`, `no_root_squash` | `.../app-data/apps/freshrss-extensions-pvc` |
 | `/exports/remote-access` | rw | `fsid=33`, `no_root_squash` | `.../app-data/base/remote-access-amneziawg-pvc` |
+| `/exports/linkwarden-data` | rw | `fsid=34`, `no_root_squash` | `.../app-data/apps/linkwarden-data-pvc` |
+| `/exports/linkwarden-db` | rw | `fsid=35`, `root_squash,anonuid=999,anongid=999` | `.../app-data/apps/linkwarden-db-pvc` |
+| `/exports/nextcloud-db` | rw | `fsid=36`, `root_squash,anonuid=999,anongid=999` | `.../app-data/apps/nextcloud-db-pvc` |
+| `/exports/open-webui-pipelines` | rw | `fsid=37`, `no_root_squash` | `.../app-data/apps/open-webui-pipelines-pvc` |
+| `/exports/arrstack-media` | rw | `fsid=38`, `root_squash,anonuid=1000,anongid=1000` | `.../app-data/apps/arrstack-media-pvc` |
+| `/exports/immich-library` | rw | `fsid=39`, `root_squash,anonuid=1000,anongid=1000` | `.../app-data/apps/immich-library-pvc` |
+| `/exports/immich-media` | ro | `fsid=40`, `root_squash,anonuid=1000,anongid=1000` | `<MEDIA_DIR_PATH>` or `<MAIN_PARENT_DIR>/Main/Media` |
 
-All export client lists are `<LAN_CIDR>` plus `10.42.0.0/16`. The four
-`no_root_squash` shares are the same host directories as the app claims, not
-copies, and exist only for root entrypoints: `/exports/nextcloud` (upstream
-entrypoint edits/chowns data), `/exports/meili` (Meilisearch root-owned tree),
-`/exports/freshrss` (root chown/chmod entrypoint), and `/exports/remote-access`
+All export client lists are `<LAN_CIDR>` plus `10.42.0.0/16`. These are the
+same host directories as the app claims, not copies. The six `no_root_squash`
+shares are for root entrypoints/apps: `/exports/nextcloud` (upstream entrypoint
+edits/chowns data), `/exports/meili` (Meilisearch root-owned tree),
+`/exports/freshrss` (root chown/chmod entrypoint), `/exports/remote-access`
 (root keygen writes VPN keys with `umask 077`, `chmod 700 /wg`, `chmod 600`
-files). Do not add another `no_root_squash` export without reviewing the
-entrypoint and documenting it; the four are resolved control AR-8 in
+files), `/exports/linkwarden-data` (Linkwarden runs as root), and
+`/exports/open-webui-pipelines` (Pipelines runs as root). The five mapped
+exports keep `root_squash` while mapping client root to the app's non-root UID:
+`/exports/linkwarden-db` and `/exports/nextcloud-db` map to PostgreSQL's 999;
+`/exports/arrstack-media` maps to UID/GID 1000 for the arr stack (and Jellyfin
+still reads the same tree); `/exports/immich-library` and read-only
+`/exports/immich-media` map to UID/GID 1000 for the Immich API in Kata and its
+runc GPU worker. `/exports/immich-media` exists because many files in Media are
+not world-readable, so `/exports/media`'s plain `root_squash` would fail through
+virtiofsd's host-root open. Do not add another `no_root_squash` export without
+reviewing the entrypoint and documenting it; these are resolved control AR-8 in
 [Security](../reference/security.md#accepted-risks).
 
 ---
 ## 4. How a PVC becomes app state
 
-### Dynamic `nfs-apps`: Nextcloud Postgres
+### Dedicated mapped exports: microVM Postgres, arr media, and Immich
 
-`nextcloud-db-pvc` (`apps`) requests 5Gi RWX, class `nfs-apps`, labelled
-`auto-backup: "true"`. CSI creates
-`<INFRA_STATE_DIR>/k3s_live_state/app-data/apps/nextcloud-db-pvc` under
-`share: /apps`, `subDir: apps/nextcloud-db-pvc`, with the mount options and
-0777 claim root. `nextcloud-postgresql` mounts it at `/var/lib/postgresql/data`
-as UID/GID 999 (`runAsNonRoot`, no root chown, no `fsGroup`; the template says
-the 0777 claim root lets a fresh claim create its data dir directly. The
-Immich DB template separately notes that kubelet's root open of the NFS mount
-is squashed before it can inspect/chown it). Postgres writes as 999, which `root_squash`
-leaves alone: the pod sees files at `/var/lib/postgresql/data`; the host sees
-them under the claim dir owned by numeric 999. The label includes the PVC in
-snapshot discovery and the Postgres dump path. Root apps on `/exports/apps` get
-failed `chown`s or `nobody` files, so they run non-root, use `local-apps` for
-root setup, or use a dedicated export.
+`linkwarden-db-pvc` and `nextcloud-db-pvc` (`apps`) bind static PVs over
+`/linkwarden-db` and `/nextcloud-db`, pointing at the existing host directories
+`.../app-data/apps/linkwarden-db-pvc` and `.../app-data/apps/nextcloud-db-pvc`.
+Both Postgres containers run as UID/GID 999 (`runAsNonRoot`, no root chown, no
+`fsGroup`; the claim root is 0777 so a fresh claim can create its data dir
+directly). Because Kata virtiofsd opens shared paths as host root, a plain
+`root_squash` export would map those opens to `nobody`; the exports use
+`root_squash,anonuid=999,anongid=999` so client root is still squashed, to the
+app UID rather than NFS root. The pod sees its database files as 999 and the
+host sees them under the claim directory owned by numeric 999. Both PVCs carry
+`auto-backup: "true"` for snapshot discovery and the Postgres dump path.
 
-### Root-entrypoint exception: Nextcloud data
+`arrstack-media-pv` (`apps`) and `arrstack-media-privileged-pv`
+(`apps-privileged`) are static PVs over `/arrstack-media`, sharing the existing
+host directory `.../app-data/apps/arrstack-media-pvc`; the arr-stack microVM,
+Jellyfin, and qBittorrent use them. The export uses
+`root_squash,anonuid=1000,anongid=1000` so root-entrypoint LinuxServer
+containers and virtiofsd's host-root opens act as UID/GID 1000. The media tree
+is deliberately not labelled `auto-backup`.
+
+`immich-library-nfs-pv`/`immich-library-nfs-pvc` (`apps`) replace the old dynamic
+library claim with the same host directory `.../app-data/apps/immich-library-pvc`
+over `/immich-library`, mapped to UID/GID 1000 for the API microVM and the runc
+GPU worker. `immich-external-media-pv`/`immich-external-media-pvc` mount
+`/immich-media` read-only at `/external`; both Immich pods run as UID 1000 and
+read the existing Media tree through the mapped export. The old dynamic
+`immich-library-pvc` claim is removed. Jellyfin, GPU `immich-worker`, and ML
+remain runc.
+
+### Root-entrypoint and microVM exceptions: Nextcloud data, Linkwarden, Pipelines
 
 `nextcloud-data-pvc` (`apps`) binds static `nextcloud-data-pv` by `volumeName`
 (the PV also has `claimRef`) using `/nextcloud` and host path
@@ -285,8 +327,15 @@ root setup, or use a dedicated export.
 `NET_BIND_SERVICE`. Root chown/chmod succeeds because `/exports/nextcloud` is
 `no_root_squash`; root-owned files stay root-owned on the host. Its label is
 `auto-backup: "true"` with exclude `"apps core dist 3rdparty lib custom_apps"`.
-`linkwarden-meili-pvc` and `freshrss-extensions-pvc` use the same dedicated
-`no_root_squash` export/root-entrypoint pattern and are labelled
+`linkwarden-data-pvc` (static `linkwarden-data-pv`, `/linkwarden-data`, host
+`.../app-data/apps/linkwarden-data-pvc`) and `open-webui-pipelines-pvc` (static
+`open-webui-pipelines-pv`, `/open-webui-pipelines`, host
+`.../app-data/apps/open-webui-pipelines-pvc`) use the same reviewed
+`no_root_squash` pattern because Linkwarden and Pipelines run as root inside
+Kata. `linkwarden-data-pvc`, `linkwarden-db-pvc`, and `linkwarden-meili-pvc`
+carry `auto-backup: "true"`; `open-webui-pipelines-pvc` is unlabelled (it only
+holds pipeline code/configuration). `freshrss-extensions-pvc` uses the same
+dedicated `no_root_squash` export/root-entrypoint pattern and is labelled
 `auto-backup: "true"` without an exclude annotation.
 `platform/remote-access-amneziawg-pvc` also uses a dedicated export for the
 root keygen entrypoint, but has no `auto-backup: "true"` label (see backup
@@ -345,7 +394,7 @@ the templates (nextcloud DB/data, Linkwarden data/DB/Meili, Immich DB,
 qBittorrent config, Syncthing config, Home Assistant config, Frigate config,
 Jellyfin config, Radarr/Sonarr/Prowlarr configs, FreshRSS data/extensions,
 ntfy, Seerr, OpenPodSync, FMD, FMD Stats, D4TA TAG5). Charts that cannot label
-an inline PVC get a separately created PVC (see `seerr.yaml`'s comment). Also
+an inline PVC get a separately created PVC (e.g. `seerr-config` in `seerr.yaml`). Also
 captured:
 
 - **DB dumps** under `db-dumps/<ns>/<pvc>/`: `postgres.dump` for Postgres,
@@ -495,7 +544,10 @@ From `scripts/common.sh` and `scripts/state-restore.sh`: `INFRA_ROOT`,
 
 - **Root under `root_squash`**: root entrypoints fail `chown` or create
   `nobody` files on `nfs-apps`. Do not add `no_root_squash` to `/exports/apps`;
-  run non-root, use `local-apps` for root setup, or use a reviewed export.
+  run non-root, use `local-apps` for root setup, or use a reviewed dedicated
+  export. Kata virtiofsd opens shared paths as host root even for non-root
+  guest processes, so writable microVM state must use one of the reviewed
+  dedicated exports above.
 - **`MY_UID` drift**: hostPath trees are owned by `<MY_UID>`; changing the
   deploy user or creating dirs as root breaks writes. Compare `ls -ln` on the
   host with the pod's `runAsUser`. Do not rely on `fsGroup` over NFS.
@@ -552,8 +604,8 @@ kubectl -n platform exec deploy/nfs-server -- cat /var/lib/nfs/etab
 kubectl -n platform exec deploy/nfs-server -- cat /proc/fs/nfsd/threads
 kubectl -n kube-system get pods | grep -i nfs
 # Pod view vs host view, mounts, disk
-kubectl -n apps exec deploy/nextcloud-postgresql -- df -h /var/lib/postgresql/data
-kubectl -n apps exec deploy/nextcloud-postgresql -- ls -ln /var/lib/postgresql/data
+kubectl -n apps exec deploy/nextcloud -c postgresql -- df -h /var/lib/postgresql/data
+kubectl -n apps exec deploy/nextcloud -c postgresql -- ls -ln /var/lib/postgresql/data
 ls -ln <INFRA_STATE_DIR>/k3s_live_state/app-data/<ns>/<pvc>
 findmnt -t nfs,nfs4; df -h / <INFRA_STATE_DIR> <MAIN_PARENT_DIR>
 # Snapshots (metadata/listing only) and remote Compose state
@@ -576,7 +628,9 @@ deploy flags.
 2. **Mounts**: pod is running, the mount path exists, and host location matches
    the expected tree for its class.
 3. **Ownership**: test a write as the app's real UID and check `ls -ln` on the
-   host; root entrypoints use a reviewed `no_root_squash` export or local disk.
+   host; root entrypoints use a reviewed `no_root_squash` export or local disk;
+   fixed-UID microVM workloads use a reviewed `root_squash,anonuid/anongid`
+   export. Test a pod restart after writing to catch open-time permission bugs.
 4. **NFS**: clients remain `<LAN_CIDR>` + `10.42.0.0/16`; `/exports/apps` stays
    `root_squash`; server/static PVs remain on `hostpath-main`; the stable
    `nfs-server.base.svc.cluster.local` alias is intact. After a share change,

@@ -255,6 +255,31 @@ differs from the pin, including the active user-local binary that shadows
 `/usr/local/bin`. Verify with `helm version --short` on each host and report any
 host left on the old version.
 
+### Kata runtime
+
+A `KATA_VERSION` bump in `scripts/kata-runtime.sh` only changes the installer
+pin; normal Helm deploys do not touch the node runtime.
+
+After the Infra PR is approved and merged:
+
+1. Ensure kubectl is unlocked for the node(s) (the admin kubeconfig is
+   root-only; the CRI-stage K3s restart may clear the unlock ACL).
+2. Run the installer on every Kata-labelled node:
+   ```bash
+   kubectl get nodes -l katacontainers.io/kata-runtime=true -o name
+   bash scripts/kata-runtime.sh install <node>
+   ```
+   `install` runs the upstream `kata-deploy` privileged Job, waits for it,
+   restarts K3s during the CRI stage (brief NotReady), and re-labels the node.
+3. Existing microVM pods continue on the old runtime until restarted; restart
+   the microVM Deployments (one app bundle at a time) on deploy consent, then
+   verify the RuntimeClass, node label, guest kernel/runtime, and all microVM
+   pods are Ready. Rollback is the previous `KATA_VERSION` plus the same
+   per-node `install` and pod restarts.
+
+`renovate-pr-ops` must include these steps in the consolidated deploy ask; a
+merged Kata PR alone is not deployed.
+
 ### Derived images (nfs-server)
 
 The nfs-server image source still lives in this repo:

@@ -1,5 +1,5 @@
-# Grafana-managed alert rules. Provisioned by the Grafana chart via a
-# ConfigMap mount (not the chart's alerting values, so Grafana's label
+# Grafana-managed alert rules. Provisioned by the native Grafana Deployment via
+# a ConfigMap mount (not rendered through Helm values, so Grafana's label
 # templates are not interpreted by Helm).
 #
 # Every rule uses a Reduce + Threshold pipeline. Grafana creates one alert

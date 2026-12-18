@@ -207,14 +207,17 @@ and [Edge routing](edge-and-auth.md).
 
 ### Destination-side fine-grained policies (examples)
 
-- `apps`: `nextcloud-postgresql`←`nextcloud:5432`; Immich Postgres/Valkey/ML←
-  matching Immich pods; Linkwarden Postgres/Meilisearch←`linkwarden`; Open WebUI
-  Redis/Pipelines←matching pods; `jellyfin:8096`←`seerr`/`radarr`/`sonarr`/
+- `apps`: `immich-server`/`immich-worker`→Postgres/Valkey/ML and
+  `immich-machine-learning`←Immich instance pods; `nextcloud` and `linkwarden`
+  bundle their Postgres/Meilisearch/Redis dependencies inside the same pod (the
+  legacy `*-postgresql`/`*-meilisearch`/pipelines/Redis Services remain as
+  compatibility aliases, but no separate pod-to-pod ingress policies are needed
+  for those components). `jellyfin:8096`←`arr-stack`/`seerr` services and
   `platform/infra-health-exporter`/`<LAN_CIDR>` (kubelet readiness probes come
-  from the node LAN IP). App-template policies allow e.g. `prowlarr`→
-  `radarr`/`sonarr` and `radarr`/`sonarr`/`prowlarr`→`qbittorrent:8080`.
+  from the node LAN IP). The arr-stack pod is one workload; its `radarr`,
+  `sonarr`, `prowlarr`, `seerr`, and `flaresolverr` containers share localhost.
 - `apps-privileged`: `mosquitto`←HA on `1883/8883/9001` and Frigate on `1883`;
-  `frigate`←HA on `5000/8554`; `qbittorrent:8080`←`radarr`/`sonarr`/`prowlarr`.
+  `frigate`←HA on `5000/8554`; `qbittorrent:8080`←the arr-stack pod/containers.
   D4TA adds `d4ta-home:8080`←other modules, `d4ta-dscpln:3300`←`d4ta-flow`,
   `d4ta-blocker:8794`←`d4ta-home` (host-network intent).
 - `base`: `ntfy:3000` publisher allowlist; `prometheus:9090`/`loki:3100`←
@@ -477,9 +480,9 @@ domain to `egress-proxy.yaml`, deploy `srv0-base`, and retest.
    namespaces). This only says A may send.
 4. B's `deny-all-ingress` isolates B; baseline `allow-traefik-ingress` only
    admits Traefik pods, so **B needs an explicit ingress policy for A** (e.g.
-   `nextcloud-postgresql` accepts `nextcloud:5432`; `radarr` accepts
-   `prowlarr`/`seerr`; `qbittorrent` accepts `radarr`/`sonarr`/`prowlarr`).
-   Otherwise the connection drops despite egress allowing it.
+   Immich's DB/Valkey/ML accept `app.kubernetes.io/instance: immich`; Jellyfin
+   accepts the arr-stack/Seerr callers; `qbittorrent` accepts the arr-stack
+   callers). Otherwise the connection drops despite egress allowing it.
 5. Replies use conntrack-reversed paths; NetworkPolicy state is per connection.
 
 ### B. Pod → internet via strict proxy vs direct
@@ -580,7 +583,7 @@ short timeouts; probes create logs and may hit external services.
 
 
 ```bash
-kubectl -n apps exec -it deploy/<app> -- sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}\n" http://nextcloud-postgresql:5432'
+kubectl -n apps exec -it deploy/nextcloud -c postgresql -- sh -c 'pg_isready -U nextcloud'
 kubectl -n apps exec -it deploy/<app> -- sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}\n" --noproxy "*" https://example.com/'
 kubectl -n apps exec -it deploy/<app> -- sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}\n" https://example.com/'
 kubectl -n apps exec -it deploy/<app> -- sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}\n" --noproxy "*" http://<router-lan-ip>/'

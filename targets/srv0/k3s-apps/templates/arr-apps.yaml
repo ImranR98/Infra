@@ -161,93 +161,240 @@ networkpolicies:
             - port: {{ .port }}
 {{- end }}
 ---
-apiVersion: helm.cattle.io/v1
-kind: HelmChart
+# Arr stack bundle: Radarr, Sonarr, Prowlarr, Seerr and FlareSolverr share one
+# Kata microVM. The apps are tightly coupled and already mutually reachable;
+# each keeps its own service, PVC, probes, resources and per-container env.
+apiVersion: apps/v1
+kind: Deployment
 metadata:
-  name: radarr
+  name: arr-stack
   namespace: apps
+  labels:
+    app: arr-stack
 spec:
-  chart: app-template
-  repo: https://bjw-s-labs.github.io/helm-charts
-  failurePolicy: abort
-  targetNamespace: apps
-  createNamespace: false
-  version: 5.4.0
-  valuesContent: |-
-    {{- include "arr.app" (dict
-        "name" "radarr"
-        "root" .Values
-        "image" (dict "repository" "lscr.io/linuxserver/radarr" "tag" "latest@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994")
-        "apiKeyEnv" "RADARR__AUTH__APIKEY"
-        "secretName" "radarr-secret"
-        "podAnnotations" (dict "checksum/radarr-secret" (.Values.RADARR_API_KEY | sha256sum))
-        "proxyConfigMap" "egress-proxy-env"
-        "port" 7878
-        "host" (printf "radarr.%s" .Values.SERVICES_DOMAIN)
-        "data" true
-        "resources" (include "infra.resources" (dict "tier" "large") | fromYaml).resources
-        "ingress" (list
-            (dict "podSelector" (dict "matchLabels" (dict "app" "prowlarr")))
-            (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "prowlarr")))
-            (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/instance" "seerr"))))) | nindent 6 }}
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: arr-stack
+  template:
+    metadata:
+      labels:
+        app: arr-stack
+        egress-proxy: "true"
+      annotations:
+        checksum/arr-secrets: {{ printf "%s|%s|%s" .Values.RADARR_API_KEY .Values.SONARR_API_KEY .Values.PROWLARR_API_KEY | sha256sum }}
+    spec:
+      runtimeClassName: kata-qemu-runtime-rs
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: radarr
+          image: lscr.io/linuxserver/radarr:latest@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL]
+          ports:
+            - containerPort: 7878
+          env:
+            - {name: PUID, value: "{{ .Values.MY_UID }}"}
+            - {name: PGID, value: "{{ .Values.MY_UID }}"}
+            - {name: TZ, value: "{{ .Values.TZ }}"}
+            - name: RADARR__AUTH__APIKEY
+              valueFrom:
+                secretKeyRef:
+                  name: radarr-secret
+                  key: RADARR__AUTH__APIKEY
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-env
+          readinessProbe:
+            tcpSocket: {port: 7878}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - {name: radarr-config, mountPath: /config}
+            - {name: media, mountPath: /data}
+          {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
+        - name: sonarr
+          image: lscr.io/linuxserver/sonarr:latest@sha256:b1741c12b620ed9345bafd5b0266c28ac8c44b46a3ee8548ab0f15c501d54156
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL]
+          ports:
+            - containerPort: 8989
+          env:
+            - {name: PUID, value: "{{ .Values.MY_UID }}"}
+            - {name: PGID, value: "{{ .Values.MY_UID }}"}
+            - {name: TZ, value: "{{ .Values.TZ }}"}
+            - name: SONARR__AUTH__APIKEY
+              valueFrom:
+                secretKeyRef:
+                  name: sonarr-secret
+                  key: SONARR__AUTH__APIKEY
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-env
+          readinessProbe:
+            tcpSocket: {port: 8989}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - {name: sonarr-config, mountPath: /config}
+            - {name: media, mountPath: /data}
+          {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
+        - name: prowlarr
+          image: lscr.io/linuxserver/prowlarr:latest@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL]
+          ports:
+            - containerPort: 9696
+          env:
+            - {name: PUID, value: "{{ .Values.MY_UID }}"}
+            - {name: PGID, value: "{{ .Values.MY_UID }}"}
+            - {name: TZ, value: "{{ .Values.TZ }}"}
+            - name: PROWLARR__AUTH__APIKEY
+              valueFrom:
+                secretKeyRef:
+                  name: prowlarr-secret
+                  key: PROWLARR__AUTH__APIKEY
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-broad-env
+          readinessProbe:
+            tcpSocket: {port: 9696}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - {name: prowlarr-config, mountPath: /config}
+          {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
+        - name: seerr
+          image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
+          securityContext:
+            runAsUser: {{ .Values.MY_UID }}
+            runAsGroup: {{ .Values.MY_UID }}
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          ports:
+            - {name: http, containerPort: 5055}
+          env:
+{{ include "infra.proxyEnv" . | indent 12 }}
+            - {name: NODE_USE_ENV_PROXY, value: "1"}
+            - {name: TZ, value: "{{ .Values.TZ }}"}
+          readinessProbe:
+            httpGet: {path: /api/v1/settings/public, port: http}
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /api/v1/settings/public, port: http}
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          volumeMounts:
+            - {name: seerr-config, mountPath: /app/config}
+          {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
+        - name: flaresolverr
+          image: ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - containerPort: 8191
+          env:
+            - {name: TZ, value: "{{ .Values.TZ }}"}
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-broad-env
+          readinessProbe:
+            tcpSocket: {port: 8191}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
+      volumes:
+        - name: radarr-config
+          persistentVolumeClaim: {claimName: radarr-config-pvc}
+        - name: sonarr-config
+          persistentVolumeClaim: {claimName: sonarr-config-pvc}
+        - name: prowlarr-config
+          persistentVolumeClaim: {claimName: prowlarr-config-pvc}
+        - name: seerr-config
+          persistentVolumeClaim: {claimName: seerr-config}
+        - name: media
+          persistentVolumeClaim: {claimName: arrstack-media-pvc}
 ---
-apiVersion: helm.cattle.io/v1
-kind: HelmChart
-metadata:
-  name: sonarr
-  namespace: apps
+apiVersion: v1
+kind: Service
+metadata: {name: radarr, namespace: apps}
 spec:
-  chart: app-template
-  repo: https://bjw-s-labs.github.io/helm-charts
-  failurePolicy: abort
-  targetNamespace: apps
-  createNamespace: false
-  version: 5.4.0
-  valuesContent: |-
-    {{- include "arr.app" (dict
-        "name" "sonarr"
-        "root" .Values
-        "image" (dict "repository" "lscr.io/linuxserver/sonarr" "tag" "latest@sha256:b1741c12b620ed9345bafd5b0266c28ac8c44b46a3ee8548ab0f15c501d54156")
-        "apiKeyEnv" "SONARR__AUTH__APIKEY"
-        "secretName" "sonarr-secret"
-        "podAnnotations" (dict "checksum/sonarr-secret" (.Values.SONARR_API_KEY | sha256sum))
-        "proxyConfigMap" "egress-proxy-env"
-        "port" 8989
-        "host" (printf "sonarr.%s" .Values.SERVICES_DOMAIN)
-        "data" true
-        "resources" (include "infra.resources" (dict "tier" "large") | fromYaml).resources
-        "ingress" (list
-            (dict "podSelector" (dict "matchLabels" (dict "app" "prowlarr")))
-            (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "prowlarr")))
-            (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/instance" "seerr"))))) | nindent 6 }}
+  selector: {app: arr-stack}
+  ports: [{port: 7878, targetPort: 7878}]
 ---
-apiVersion: helm.cattle.io/v1
-kind: HelmChart
+apiVersion: v1
+kind: Service
+metadata: {name: sonarr, namespace: apps}
+spec:
+  selector: {app: arr-stack}
+  ports: [{port: 8989, targetPort: 8989}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: prowlarr, namespace: apps}
+spec:
+  selector: {app: arr-stack}
+  ports: [{port: 9696, targetPort: 9696}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: seerr, namespace: apps}
+spec:
+  selector: {app: arr-stack}
+  ports: [{name: http, port: 80, targetPort: 5055}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: flaresolverr, namespace: apps}
+spec:
+  selector: {app: arr-stack}
+  ports: [{port: 8191, targetPort: 8191}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
 metadata:
-  name: prowlarr
+  name: allow-arr-stack-internal
   namespace: apps
 spec:
-  chart: app-template
-  repo: https://bjw-s-labs.github.io/helm-charts
-  failurePolicy: abort
-  targetNamespace: apps
-  createNamespace: false
-  version: 5.4.0
-  valuesContent: |-
-    {{- include "arr.app" (dict
-        "name" "prowlarr"
-        "root" .Values
-        "image" (dict "repository" "lscr.io/linuxserver/prowlarr" "tag" "latest@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0")
-        "apiKeyEnv" "PROWLARR__AUTH__APIKEY"
-        "secretName" "prowlarr-secret"
-        "podAnnotations" (dict "checksum/prowlarr-secret" (.Values.PROWLARR_API_KEY | sha256sum))
-        "proxyConfigMap" "egress-proxy-broad-env"
-        "port" 9696
-        "host" (printf "prowlarr.%s" .Values.SERVICES_DOMAIN)
-        "data" false
-        "resources" (include "infra.resources" (dict "tier" "large") | fromYaml).resources
-        "ingress" (list
-            (dict "podSelector" (dict "matchLabels" (dict "app" "radarr")))
-            (dict "podSelector" (dict "matchLabels" (dict "app" "sonarr")))
-            (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "radarr")))
-            (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "sonarr"))))) | nindent 6 }}
+  podSelector:
+    matchLabels:
+      app: arr-stack
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: arr-stack
+  policyTypes:
+    - Ingress

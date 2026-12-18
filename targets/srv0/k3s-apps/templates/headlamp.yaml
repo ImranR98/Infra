@@ -1,77 +1,7 @@
 ---
-apiVersion: helm.cattle.io/v1
-kind: HelmChart
-metadata:
-  name: headlamp
-  namespace: apps
-spec:
-  chart: headlamp
-  repo: https://kubernetes-sigs.github.io/headlamp
-  failurePolicy: abort
-  targetNamespace: apps
-  createNamespace: false
-  version: 0.46.0
-  valuesContent: |-
-    image:
-      registry: ghcr.io
-      repository: headlamp-k8s/headlamp
-      tag: v0.46.0
-    env:
-{{ include "infra.proxyEnv" . | indent 6 }}
-    podLabels:
-      egress-proxy: "true"
-    # The OIDC secret is an external Secret consumed via envFrom; rotate-on-restart.
-    podAnnotations:
-      checksum/headlamp-oidc: {{ .Values.AUTHELIA_HEADLAMP_CLIENT_SECRET_HASHABLE | sha256sum }}
-    securityContext:
-      runAsNonRoot: true
-      privileged: false
-      runAsUser: 100
-      runAsGroup: 101
-      allowPrivilegeEscalation: false
-      readOnlyRootFilesystem: true
-      capabilities:
-        drop:
-          - ALL
-      seccompProfile:
-        type: RuntimeDefault
-    config:
-      inCluster: true
-      # Per-user OIDC identity is NOT enabled: the kube-apiserver has no OIDC
-      # provider configured, so Authelia-issued tokens are rejected with 401
-      # when Headlamp proxies them to the API. Headlamp therefore acts as its
-      # own Service Account (read-only via the headlamp-readonly
-      # ClusterRole in clusterRoleBinding below); the Authelia forward-auth
-      # middleware on the edge route is the sole identity gate.
-      # To enable per-user identity instead (flip this to false):
-      #   1. /etc/rancher/k3s/config.yaml.d/20-oidc.yaml:
-      #      kube-apiserver-arg:
-      #        - "oidc-issuer-url=https://auth.{{ .Values.SERVICES_DOMAIN }}"
-      #        - "oidc-client-id=headlamp"
-      #        - "oidc-username-claim=preferred_username"
-      #        - "oidc-groups-claim=groups"
-      #        - "oidc-username-prefix=authelia:"
-      #        - "oidc-groups-prefix=authelia:"
-      #   2. systemctl restart k3s
-      #   3. Grant the authelia:admins group cluster-admin (create the
-      #      ClusterRoleBinding; not currently provisioned).
-      unsafeUseServiceAccountToken: true
-      oidc:
-        secret:
-          create: false
-        externalSecret:
-          enabled: true
-          name: headlamp-oidc
-      extraArgs:
-        - "-log-level=debug"
-    clusterRoleBinding:
-      clusterRoleName: headlamp-readonly
-    {{- include "infra.resources" (dict "tier" "tiny") | nindent 4 }}
----
----
 # OIDC credentials for the Headlamp backend. Keys are env-style because the
-# chart's config.oidc.externalSecret mode uses envFrom (see the HelmChart CR in
-# this file) — the client secret therefore never lands in the HelmChart CR.
+# native Deployment consumes them via envFrom; the client secret never lands in
+# the Deployment spec.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -116,3 +46,111 @@ rules:
   - apiGroups: [""]
     resources: ["nodes", "nodes/status"]
     verbs: ["get", "list", "watch"]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: headlamp
+  namespace: apps
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: headlamp
+  namespace: apps
+spec:
+  selector:
+    app.kubernetes.io/instance: headlamp
+    app.kubernetes.io/name: headlamp
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: headlamp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: headlamp-readonly
+subjects:
+  - kind: ServiceAccount
+    name: headlamp
+    namespace: apps
+---
+# Headlamp runs on runc (demoted from the low-priority microVM set) as a
+# native Deployment.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: headlamp
+  namespace: apps
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: headlamp
+      app.kubernetes.io/name: headlamp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: headlamp
+        app.kubernetes.io/name: headlamp
+        egress-proxy: "true"
+      annotations:
+        checksum/headlamp-oidc: {{ .Values.AUTHELIA_HEADLAMP_CLIENT_SECRET_HASHABLE | sha256sum }}
+    spec:
+      serviceAccountName: headlamp
+      automountServiceAccountToken: true
+      containers:
+        - name: headlamp
+          image: ghcr.io/headlamp-k8s/headlamp:v0.46.0@sha256:8a0ef97527544baa2b35825940ddf4db6e2d09c30cd5aa31fd269ff604cc8b75
+          args:
+            - -in-cluster
+            - -in-cluster-context-name=main
+            - -plugins-dir=/headlamp/plugins
+            - -session-ttl=86400
+            - -unsafe-use-service-account-token
+            - -oidc-client-id=$(OIDC_CLIENT_ID)
+            - -oidc-client-secret=$(OIDC_CLIENT_SECRET)
+            - -oidc-idp-issuer-url=$(OIDC_ISSUER_URL)
+            - -log-level=debug
+          env:
+{{ include "infra.proxyEnv" . | indent 12 }}
+          envFrom:
+            - secretRef:
+                name: headlamp-oidc
+          ports:
+            - containerPort: 4466
+              name: http
+          securityContext:
+            runAsNonRoot: true
+            privileged: false
+            runAsUser: 100
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 1
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 1
+            failureThreshold: 3
+          volumeMounts:
+            - {name: headlamp-tmp, mountPath: /tmp}
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+      volumes:
+        - name: headlamp-tmp
+          emptyDir: {}

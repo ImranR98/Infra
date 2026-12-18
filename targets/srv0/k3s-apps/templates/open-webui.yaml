@@ -1,182 +1,159 @@
 ---
 ---
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-openwebui-redis-ingress
-  namespace: apps
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/component: open-webui-redis
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/instance: open-webui
-      ports:
-        - port: 6379
-  policyTypes:
-    - Ingress
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-openwebui-pipelines-ingress
-  namespace: apps
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/component: pipelines
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: open-webui
-      ports:
-        - port: 9099
-  policyTypes:
-    - Ingress
----
----
-apiVersion: helm.cattle.io/v1
-kind: HelmChart
+# Open WebUI + Pipelines + Redis run in one Kata microVM. The app talks to
+# pipelines and redis over localhost; each container keeps its own probes and
+# resources and shares the single RuntimeClass overhead.
+apiVersion: apps/v1
+kind: Deployment
 metadata:
   name: open-webui
   namespace: apps
 spec:
-  chart: open-webui
-  repo: https://helm.openwebui.com/
-  targetNamespace: apps
-  createNamespace: false
-  failurePolicy: abort
-  version: 19.0.0
-  valuesContent: |-
-    # Explicit image so Renovate tracks Open WebUI independently of the chart
-    # appVersion, which can lag the app release (chart 17.5.0 shipped 0.12.5).
-    image:
-      repository: ghcr.io/open-webui/open-webui
-      tag: "v0.14.2"
-    # OIDC client secret is an env secretKeyRef inside the chart values.
-    podAnnotations:
-      checksum/openwebui-oidc: {{ .Values.AUTHELIA_OPENWEBUI_CLIENT_SECRET_HASHABLE | sha256sum }}
-    # Egress-proxy canary. The pod label is what app-egress.yaml selects; the
-    # env vars make Python/httpx use the proxy. Keep cluster and LAN traffic
-    # direct so llama.cpp and the in-cluster service calls stay off the proxy.
-    podLabels:
-      egress-proxy: "true"
-    ollama:
-      enabled: false
-    # The OpenAI connection is the llama.cpp router behind the llama-cpp
-    # Service (Compose on bigpc; the Service is backed by an EndpointSlice).
-    # Pipelines are enabled, so the chart prepends its endpoint and expects
-    # one extra key: the first belongs to Pipelines, the second to llama.cpp
-    # (no auth).
-    # These values seed a fresh install; the existing database keeps its own
-    # config, so the migration updates it once (see the deployment notes).
-    openaiBaseApiUrls:
-      - http://llama-cpp.apps.svc.cluster.local:8080/v1
-    openaiApiKeys:
-      - ""
-      - "none"
-    websocket:
-      redis:
-        {{- include "infra.resources" (dict "tier" "tiny") | nindent 8 }}
-        podSecurityContext:
-          seccompProfile:
-            type: RuntimeDefault
-        containerSecurityContext:
-          allowPrivilegeEscalation: false
-          capabilities:
-            drop:
-              - ALL
-            add:
-              # The redis image starts as root and switches to the redis user.
-              - CHOWN
-              - DAC_OVERRIDE
-              - FOWNER
-              - SETGID
-              - SETUID
-          seccompProfile:
-            type: RuntimeDefault
-    persistence:
-      enabled: true
-      existingClaim: open-webui-data-pvc
-    pipelines:
-      persistence:
-        existingClaim: open-webui-pipelines-pvc
-      podSecurityContext:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: open-webui
+  template:
+    metadata:
+      labels:
+        app: open-webui
+        egress-proxy: "true"
+      annotations:
+        checksum/openwebui-oidc: {{ .Values.AUTHELIA_OPENWEBUI_CLIENT_SECRET_HASHABLE | sha256sum }}
+    spec:
+      runtimeClassName: kata-qemu-runtime-rs
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: {{ .Values.MY_UID }}
+        seLinuxOptions:
+          level: s0
         seccompProfile:
           type: RuntimeDefault
-      containerSecurityContext:
-        allowPrivilegeEscalation: false
-        capabilities:
-          drop:
-            - ALL
-        seccompProfile:
-          type: RuntimeDefault
-      {{- include "infra.resources" (dict "tier" "small") | nindent 6 }}
-    extraEnvVars:
-      - name: ENABLE_OAUTH_SIGNUP
-        value: "true"
-      - name: OAUTH_MERGE_ACCOUNTS_BY_EMAIL
-        value: "true"
-      - name: OAUTH_PROVIDER_NAME
-        value: "Authelia"
-      - name: OPENID_PROVIDER_URL
-        value: "https://auth.{{ .Values.SERVICES_DOMAIN }}/.well-known/openid-configuration"
-{{ include "infra.proxyEnvBroad" . | indent 6 }}
-      - name: OAUTH_CLIENT_ID
-        value: "open-webui"
-      - name: OAUTH_CLIENT_SECRET
-        valueFrom:
-          secretKeyRef:
-            name: openwebui-oidc
-            key: client-secret
-      - name: OAUTH_SCOPES
-        value: "openid email profile groups"
-      - name: ENABLE_OAUTH_ROLE_MANAGEMENT
-        value: "true"
-      - name: OAUTH_ALLOWED_ROLES
-        value: '{{ .Values.OPENWEBUI_ALLOWED_ROLES | default "admins" }}'
-      - name: OAUTH_ADMIN_ROLES
-        value: '{{ .Values.OPENWEBUI_ADMIN_ROLES | default "admins" }}'
-      - name: OAUTH_ROLES_CLAIM
-        value: "groups"
-      - name: WEBUI_URL
-        value: "https://gpt.{{ .Values.SERVICES_DOMAIN }}"
-      - name: ENABLE_LOGIN_FORM
-        value: "false"
-      - name: OAUTH_CODE_CHALLENGE_METHOD
-        value: "S256"
-      # The data PVC is on local-apps (a real local filesystem), so SQLite
-      # WAL's mmap-backed -shm works normally. The NFS workaround
-      # (MMAP_SIZE=0, BUSY_TIMEOUT=30000), added after the 2026-11-11 SIGBUS
-      # restart, is no longer needed.
-    {{- include "infra.resources" (dict "tier" "2xlarge") | nindent 4 }}
-    # NOTE: open-webui, redis, and pipelines run as root — copy-app-data
-    # init container copies files as root, sub-charts uncontrolled by parent.
-    podSecurityContext:
-      fsGroup: {{ .Values.MY_UID }}
-      seLinuxOptions:
-        level: s0
-      seccompProfile:
-        type: RuntimeDefault
-    containerSecurityContext:
-      allowPrivilegeEscalation: false
-      capabilities:
-        drop:
-          - ALL
-        add:
-          # The chart's init container copies data as root into a PVC owned
-          # by UID 1000; the app also starts as root.
-          - CHOWN
-          - DAC_OVERRIDE
-          - FOWNER
-          - SETGID
-          - SETUID
-      seccompProfile:
-        type: RuntimeDefault
+      initContainers:
+        - name: copy-app-data
+          image: ghcr.io/open-webui/open-webui:v0.14.2@sha256:61c582c36a63cc69b43787a596a026882df69a110bb3d0a51ce34a707f62ab2e
+          command: [sh, -c, "cp -R -n /app/backend/data/* /tmp/app-data/"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - {name: data, mountPath: /tmp/app-data}
+      containers:
+        - name: open-webui
+          image: ghcr.io/open-webui/open-webui:v0.14.2@sha256:61c582c36a63cc69b43787a596a026882df69a110bb3d0a51ce34a707f62ab2e
+          ports:
+            - {name: http, containerPort: 8080, protocol: TCP}
+          env:
+            - {name: ENABLE_OLLAMA_API, value: "False"}
+            - {name: OPENAI_API_BASE_URLS, value: "http://127.0.0.1:9099;http://llama-cpp.apps.svc.cluster.local:8080/v1"}
+            - {name: OPENAI_API_KEYS, value: ";none"}
+            - {name: ENABLE_WEBSOCKET_SUPPORT, value: "True"}
+            - {name: WEBSOCKET_MANAGER, value: redis}
+            - {name: REDIS_URL, value: "redis://127.0.0.1:6379/0"}
+            - {name: WEBSOCKET_REDIS_URL, value: "redis://127.0.0.1:6379/0"}
+            - {name: ENABLE_OAUTH_SIGNUP, value: "true"}
+            - {name: OAUTH_MERGE_ACCOUNTS_BY_EMAIL, value: "true"}
+            - {name: OAUTH_PROVIDER_NAME, value: Authelia}
+            - {name: OPENID_PROVIDER_URL, value: "https://auth.{{ .Values.SERVICES_DOMAIN }}/.well-known/openid-configuration"}
+{{ include "infra.proxyEnvBroad" . | indent 12 }}
+            - {name: OAUTH_CLIENT_ID, value: open-webui}
+            - name: OAUTH_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: openwebui-oidc
+                  key: client-secret
+            - {name: OAUTH_SCOPES, value: "openid email profile groups"}
+            - {name: ENABLE_OAUTH_ROLE_MANAGEMENT, value: "true"}
+            - name: OAUTH_ALLOWED_ROLES
+              value: {{ .Values.OPENWEBUI_ALLOWED_ROLES | default "admins" | quote }}
+            - name: OAUTH_ADMIN_ROLES
+              value: {{ .Values.OPENWEBUI_ADMIN_ROLES | default "admins" | quote }}
+            - {name: OAUTH_ROLES_CLAIM, value: groups}
+            - {name: WEBUI_URL, value: "https://gpt.{{ .Values.SERVICES_DOMAIN }}"}
+            - {name: ENABLE_LOGIN_FORM, value: "false"}
+            - {name: OAUTH_CODE_CHALLENGE_METHOD, value: S256}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - {name: data, mountPath: /app/backend/data}
+          {{- include "infra.resources" (dict "tier" "2xlarge") | nindent 10 }}
+        - name: pipelines
+          image: ghcr.io/open-webui/pipelines:main@sha256:b48e9bc338ce2be0acfbeff01810db72408a12f07739f9e3879c1f2b00952d6e
+          ports:
+            - {name: http, containerPort: 9099, protocol: TCP}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - {name: pipelines-data, mountPath: /app/pipelines}
+          tty: true
+          {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
+        - name: redis
+          image: redis:7.4.2-alpine3.21@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
+          ports:
+            - {name: http, containerPort: 6379, protocol: TCP}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: open-webui-data-pvc
+        - name: pipelines-data
+          persistentVolumeClaim:
+            claimName: open-webui-pipelines-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: open-webui
+  namespace: apps
+spec:
+  selector:
+    app: open-webui
+  ports:
+    - {name: http, port: 80, targetPort: 8080}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: open-webui-pipelines
+  namespace: apps
+spec:
+  selector:
+    app: open-webui
+  ports:
+    - {name: http, port: 9099, targetPort: 9099}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: open-webui-redis
+  namespace: apps
+spec:
+  selector:
+    app: open-webui
+  ports:
+    - {name: http, port: 6379, targetPort: 6379}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -191,6 +168,42 @@ spec:
       storage: 5Gi
   storageClassName: local-apps
 ---
+# Dedicated export for the pipelines container, which runs as root inside the
+# Kata microVM; the parent /exports/apps export stays root_squash.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: open-webui-pipelines-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: srv0-apps
+    meta.helm.sh/release-namespace: apps
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#open-webui-pipelines#open-webui-pipelines-pv#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /open-webui-pipelines
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: open-webui-pipelines-pvc
+    namespace: apps
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -203,6 +216,7 @@ spec:
     requests:
       storage: 5Gi
   storageClassName: nfs-apps
+  volumeName: open-webui-pipelines-pv
 ---
 apiVersion: v1
 kind: Secret

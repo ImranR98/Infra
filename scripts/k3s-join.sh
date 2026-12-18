@@ -21,6 +21,7 @@ Usage: $(basename "$0") <node_ip> <node_user> [options]
 
   --role agent|server          joining role (default: agent)
   --hostpath-main              label the node infra.local/hostpath-main=true
+  --skip-kata                  do not install the Kata Containers runtime
 
 Run ON the control plane. The first SSH to the node prompts to accept the host
 key — the same trust model as plain ssh.
@@ -35,10 +36,12 @@ shift 2
 
 k3s_role=agent
 hostpath_main=false
+skip_kata=false
 while [ $# -gt 0 ]; do
     case "$1" in
         --role) k3s_role="${2:?--role needs agent|server}"; shift 2 ;;
         --hostpath-main) hostpath_main=true; shift ;;
+        --skip-kata) skip_kata=true; shift ;;
         -h | --help) usage ;;
         *) echo "Error: unknown option '$1'" >&2; usage ;;
     esac
@@ -121,6 +124,15 @@ echo "Node '$node_name' is Ready."
 
 if [ "$hostpath_main" = true ]; then
     $SU "$kubectl_bin" label node "$node_name" infra.local/hostpath-main=true --overwrite
+fi
+
+if [ "$skip_kata" != true ]; then
+    echo "==> Installing Kata runtime on $node_name"
+    helm_bin="$(command -v helm)" || { echo "Error: helm not found (run scripts/prereqs.sh)" >&2; exit 1; }
+    $SU env KUBECONFIG=/etc/rancher/k3s/k3s.yaml \
+        PATH="$(dirname "$kubectl_bin"):$(dirname "$helm_bin"):$PATH" \
+        INFRA_ROOT="$INFRA_ROOT" \
+        bash "$INFRA_ROOT/scripts/kata-runtime.sh" install "$node_name"
 fi
 
 echo "k3s-join: node '$node_name' joined."

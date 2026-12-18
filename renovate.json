@@ -145,7 +145,7 @@
     },
     {
       "customType": "regex",
-      "description": "dotdc Grafana dashboard URLs in the k8s-monitoring values (all six dashboards share one version)",
+      "description": "dotdc Grafana dashboard URLs in the native Grafana provisioning script (all six dashboards share one version)",
       "managerFilePatterns": [
         "/targets\\/srv0\\/k3s-base\\/templates\\/monitoring\\.yaml$/"
       ],
@@ -171,6 +171,19 @@
     },
     {
       "customType": "regex",
+      "description": "Pinned Kata Containers runtime/chart version in kata-runtime.sh",
+      "managerFilePatterns": [
+        "/scripts\\/kata-runtime\\.sh$/"
+      ],
+      "matchStrings": [
+        "KATA_VERSION=\"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
+      ],
+      "depNameTemplate": "ghcr.io/kata-containers/kata-deploy-charts/kata-deploy",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
       "description": "D4TA chart images: repository/tag/digest are separate values. Capture the digest so Renovate refreshes it instead of treating latest as unpinned.",
       "managerFilePatterns": [
         "/targets/srv0/k3s-apps/values\\.yaml$/"
@@ -183,13 +196,14 @@
     },
     {
       "customType": "regex",
-      "description": "Grafana.com dashboards pinned by gnetId/revision in the Grafana chart values",
+      "description": "Grafana.com dashboards pinned by id/revision in the native Grafana provisioning script",
       "managerFilePatterns": [
         "/targets\\/srv0\\/k3s-base\\/templates\\/monitoring\\.yaml$/"
       ],
       "matchStrings": [
-        "#\\s*renovate:\\s*depName=\"(?<depName>[^\"]+)\"\\n\\s*gnetId:\\s*(?<packageName>\\d+)\\n\\s*revision:\\s*(?<currentValue>\\d+)"
+        "grafana\\.com/api/dashboards/(?<packageName>\\d+)/revisions/(?<currentValue>\\d+)/download"
       ],
+      "depNameTemplate": "Grafana dashboard {{packageName}}",
       "datasourceTemplate": "custom.grafana-dashboards",
       "versioningTemplate": "regex:^(?<major>\\d+)$"
     },

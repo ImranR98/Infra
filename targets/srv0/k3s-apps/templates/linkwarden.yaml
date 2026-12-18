@@ -1,5 +1,8 @@
 ---
 ---
+# Linkwarden app + PostgreSQL + Meilisearch share one Kata microVM. The app
+# talks to its private dependencies over localhost; no database Services or
+# app-to-DB NetworkPolicies are needed.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -19,45 +22,78 @@ spec:
       annotations:
         checksum/linkwarden-secrets: {{ printf "%s|%s|%s|%s" .Values.LINKWARDEN_NEXTAUTH_SECRET .Values.AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHABLE .Values.LINKWARDEN_DB_PASSWORD .Values.LINKWARDEN_MEILI_MASTER_KEY | sha256sum }}
     spec:
+      runtimeClassName: kata-qemu-runtime-rs
       automountServiceAccountToken: false
       securityContext:
         seccompProfile:
           type: RuntimeDefault
-      # The worker exits 1 (killing the container) when PostgreSQL is briefly
-      # unreachable; that is upstream behaviour. This only prevents the app
-      # from racing the database during startup after a node reboot.
-      initContainers:
-        - name: wait-for-db
+      containers:
+        - name: postgresql
           image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
-          command:
-            - sh
-            - -c
-            - until pg_isready -h linkwarden-postgresql -U postgres -d linkwarden; do sleep 2; done
           securityContext:
             runAsUser: 999
             runAsGroup: 999
             runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
-              drop:
-                - ALL
+              drop: [ALL]
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: [pg_isready, -U, postgres]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+            initialDelaySeconds: 15
+          env:
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_DB
+              value: linkwarden
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: linkwarden-secrets
+                  key: POSTGRES_PASSWORD
+          volumeMounts:
+            - name: db-data
+              mountPath: /var/lib/postgresql/data
           {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
-      containers:
+        - name: meilisearch
+          image: getmeili/meilisearch:v1.60.2@sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - containerPort: 7700
+          readinessProbe:
+            tcpSocket:
+              port: 7700
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+            initialDelaySeconds: 10
+          env:
+            - name: MEILI_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: linkwarden-secrets
+                  key: MEILI_MASTER_KEY
+            - name: MEILI_UPGRADE_DB
+              value: "true"
+          volumeMounts:
+            - name: meili-data
+              mountPath: /meili_data
+          {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
         - name: linkwarden
           image: ghcr.io/linkwarden/linkwarden:v2.17.0@sha256:7c11fde57d1a0c819b6de0079966eba3a33584d718464af7dacde22bd470ae46
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
-              drop:
-                - ALL
-              add:
-                # The image starts as root; Chromium needs to fork/exec and
-                # the app writes its data directory.
-                - CHOWN
-                - DAC_OVERRIDE
-                - FOWNER
-                - SETGID
-                - SETUID
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
           ports:
             - containerPort: 3000
           readinessProbe:
@@ -71,8 +107,6 @@ spec:
           env:
             - name: NODE_USE_ENV_PROXY
               value: "1"
-            # Linkwarden's worker uses PROXY for Playwright/Chromium and
-            # safeFetch (the generic HTTP(S)_PROXY vars are not enough).
             - name: PROXY
               value: {{ include "infra.proxyBroadUrl" . | quote }}
             - name: PROXY_BYPASS
@@ -83,7 +117,7 @@ spec:
                   name: linkwarden-secrets
                   key: POSTGRES_PASSWORD
             - name: DATABASE_URL
-              value: postgresql://postgres:$(POSTGRES_PASSWORD)@linkwarden-postgresql:5432/linkwarden
+              value: postgresql://postgres:$(POSTGRES_PASSWORD)@127.0.0.1:5432/linkwarden
             - name: NEXTAUTH_URL
               value: https://links.{{ .Values.SERVICES_DOMAIN }}/api/v1/auth
             - name: NEXTAUTH_SECRET
@@ -92,7 +126,7 @@ spec:
                   name: linkwarden-secrets
                   key: NEXTAUTH_SECRET
             - name: MEILI_HOST
-              value: http://linkwarden-meilisearch:7700
+              value: http://127.0.0.1:7700
             - name: MEILI_MASTER_KEY
               valueFrom:
                 secretKeyRef:
@@ -102,10 +136,6 @@ spec:
               value: data
             - name: ARCHIVE_TAKE_COUNT
               value: "{{ .Values.LINKWARDEN_ARCHIVE_TAKE_COUNT }}"
-            # Full inlining (audio/video/fonts/CSS/images) minus JS, which the
-            # static-page snapshot can't execute anyway. Monolith buffers assets
-            # in RAM, so keep ARCHIVE_TAKE_COUNT=1 + 16Gi limit for media-heavy
-            # pages. Per-link escape hatch: toggle "monolith" off in the link UI.
             - name: MONOLITH_CUSTOM_OPTIONS
               value: "-j -q"
             - name: NEXT_PUBLIC_DISABLE_REGISTRATION
@@ -126,14 +156,17 @@ spec:
           volumeMounts:
             - name: linkwarden-data
               mountPath: /data/data
-          # The ceiling is deliberately far above the 4x rule: Linkwarden
-          # spawns headless Chromium to preserve pages, and a burst of
-          # archiving is the one thing that can actually consume it.
           {{- include "infra.resources" (dict "tier" "xlarge" "memLimit" "16Gi") | nindent 10 }}
       volumes:
         - name: linkwarden-data
           persistentVolumeClaim:
             claimName: linkwarden-data-pvc
+        - name: db-data
+          persistentVolumeClaim:
+            claimName: linkwarden-db-pvc
+        - name: meili-data
+          persistentVolumeClaim:
+            claimName: linkwarden-meili-pvc
 ---
 apiVersion: v1
 kind: Service
@@ -148,75 +181,6 @@ spec:
     - port: 3000
       targetPort: 3000
 ---
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: linkwarden-postgresql
-  namespace: apps
-  labels:
-    app: linkwarden-postgresql
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: linkwarden-postgresql
-  template:
-    metadata:
-      labels:
-        app: linkwarden-postgresql
-      annotations:
-        checksum/linkwarden-db-password: {{ .Values.LINKWARDEN_DB_PASSWORD | sha256sum }}
-    spec:
-      automountServiceAccountToken: false
-      securityContext:
-        seccompProfile:
-          type: RuntimeDefault
-      # No root chown: the NFS PVC root is 0777 and PostgreSQL runs as 999.
-      # A first boot on a fresh claim can create its data directory directly.
-      containers:
-        - name: postgresql
-          image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
-          securityContext:
-            runAsUser: 999
-            runAsGroup: 999
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-          ports:
-            - containerPort: 5432
-          readinessProbe:
-            exec:
-              command:
-                - pg_isready
-                - -U
-                - postgres
-            periodSeconds: 30
-            timeoutSeconds: 5
-            failureThreshold: 3
-            initialDelaySeconds: 15
-          env:
-            - name: POSTGRES_USER
-              value: postgres
-            - name: POSTGRES_DB
-              value: linkwarden
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: linkwarden-secrets
-                  key: POSTGRES_PASSWORD
-          volumeMounts:
-            - name: data
-              mountPath: /var/lib/postgresql/data
-          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: linkwarden-db-pvc
----
 apiVersion: v1
 kind: Service
 metadata:
@@ -224,74 +188,12 @@ metadata:
   namespace: apps
 spec:
   selector:
-    app: linkwarden-postgresql
+    app: linkwarden
   ports:
     - protocol: TCP
       port: 5432
       targetPort: 5432
 ---
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: linkwarden-meilisearch
-  namespace: apps
-  labels:
-    app: linkwarden-meilisearch
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: linkwarden-meilisearch
-  template:
-    metadata:
-      labels:
-        app: linkwarden-meilisearch
-      annotations:
-        checksum/linkwarden-meili-key: {{ .Values.LINKWARDEN_MEILI_MASTER_KEY | sha256sum }}
-    spec:
-      automountServiceAccountToken: false
-      securityContext:
-        seccompProfile:
-          type: RuntimeDefault
-      containers:
-        - name: meilisearch
-          image: getmeili/meilisearch:v1.60.2@sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-          ports:
-            - containerPort: 7700
-          readinessProbe:
-            tcpSocket:
-              port: 7700
-            periodSeconds: 30
-            timeoutSeconds: 5
-            failureThreshold: 3
-            initialDelaySeconds: 10
-          env:
-            - name: MEILI_MASTER_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: linkwarden-secrets
-                  key: MEILI_MASTER_KEY
-            # Meilisearch bumps its on-disk DB format on minor releases; the
-            # engine refuses to start otherwise. Keep this so Renovate tag
-            # bumps self-migrate on startup.
-            - name: MEILI_UPGRADE_DB
-              value: "true"
-          volumeMounts:
-            - name: meili-data
-              mountPath: /meili_data
-          {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
-      volumes:
-        - name: meili-data
-          persistentVolumeClaim:
-            claimName: linkwarden-meili-pvc
----
 apiVersion: v1
 kind: Service
 metadata:
@@ -299,50 +201,11 @@ metadata:
   namespace: apps
 spec:
   selector:
-    app: linkwarden-meilisearch
+    app: linkwarden
   ports:
     - protocol: TCP
       port: 7700
       targetPort: 7700
----
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-linkwarden-meilisearch-ingress
-  namespace: apps
-spec:
-  podSelector:
-    matchLabels:
-      app: linkwarden-meilisearch
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app: linkwarden
-      ports:
-        - port: 7700
-  policyTypes:
-    - Ingress
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-linkwarden-postgresql-ingress
-  namespace: apps
-spec:
-  podSelector:
-    matchLabels:
-      app: linkwarden-postgresql
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app: linkwarden
-      ports:
-        - port: 5432
-  policyTypes:
-    - Ingress
 ---
 apiVersion: v1
 kind: Secret
@@ -355,6 +218,43 @@ stringData:
   POSTGRES_PASSWORD: "{{ .Values.LINKWARDEN_DB_PASSWORD }}"
   MEILI_MASTER_KEY: "{{ .Values.LINKWARDEN_MEILI_MASTER_KEY }}"
   AUTHELIA_CLIENT_SECRET: "{{ .Values.AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHABLE }}"
+---
+# Dedicated NFS exports for the Kata microVM. Linkwarden runs as root on
+# /linkwarden-data; PostgreSQL runs as UID 999 on /linkwarden-db (root_squash
+# maps client root to 999); Meilisearch uses the existing /meili export.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: linkwarden-data-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: srv0-apps
+    meta.helm.sh/release-namespace: apps
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#linkwarden-data#linkwarden-data-pv#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /linkwarden-data
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: linkwarden-data-pvc
+    namespace: apps
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -370,6 +270,41 @@ spec:
     requests:
       storage: 5Gi
   storageClassName: nfs-apps
+  volumeName: linkwarden-data-pv
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: linkwarden-db-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: srv0-apps
+    meta.helm.sh/release-namespace: apps
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#linkwarden-db#linkwarden-db-pv#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /linkwarden-db
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: linkwarden-db-pvc
+    namespace: apps
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -385,6 +320,7 @@ spec:
     requests:
       storage: 5Gi
   storageClassName: nfs-apps
+  volumeName: linkwarden-db-pv
 ---
 # Dedicated no_root_squash export for Meilisearch's root-owned data tree.
 apiVersion: v1
@@ -426,8 +362,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: linkwarden-meili-pvc
   namespace: apps
-  labels:
-    auto-backup: "true"
+  annotations:
+    helm.sh/resource-policy: keep
 spec:
   accessModes:
     - ReadWriteMany

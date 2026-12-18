@@ -88,6 +88,7 @@ spec:
         checksum/server-config: {{ include "ntfy.server.config" . | sha256sum }}
         checksum/ntfy-auth: {{ include "ntfy.auth" . | sha256sum }}
     spec:
+      runtimeClassName: kata-qemu-runtime-rs
       securityContext:
         fsGroup: {{ .Values.MY_UID }}
         seLinuxOptions:

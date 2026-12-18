@@ -284,7 +284,42 @@ spec:
   volumeName: jellyfin-youtube-pv
 ---
 # Shared arr media (downloads/Movies/TV). Deliberately NOT labelled
-# auto-backup: it is replaceable bulk media, not app state.
+# auto-backup: it is replaceable bulk media, not app state. The dedicated
+# export maps root requests to UID 1000 so the Kata microVM can write it.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: arrstack-media-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: srv0-apps
+    meta.helm.sh/release-namespace: apps
+spec:
+  capacity:
+    storage: 4096Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#arrstack-media#arrstack-media-pv#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /arrstack-media
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: arrstack-media-pvc
+    namespace: apps
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -297,3 +332,4 @@ spec:
     requests:
       storage: 4096Gi
   storageClassName: nfs-apps
+  volumeName: arrstack-media-pv

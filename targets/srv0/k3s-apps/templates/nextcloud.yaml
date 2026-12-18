@@ -10,25 +10,8 @@
 {{- end }}
 ---
 ---
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-nextcloud-db-ingress
-  namespace: apps
-spec:
-  podSelector:
-    matchLabels:
-      app: nextcloud-postgresql
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app: nextcloud
-      ports:
-        - port: 5432
-  policyTypes:
-    - Ingress
----
+# Nextcloud app + PostgreSQL share one Kata microVM. The app connects to the
+# private database over localhost.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -47,29 +30,53 @@ spec:
         app: nextcloud
         egress-proxy: "true"
       annotations:
-        # Admin + DB passwords arrive as env secretKeyRefs.
         checksum/nextcloud-secrets: {{ printf "%s|%s|%s" .Values.NEXTCLOUD_ADMIN_USER .Values.NEXTCLOUD_ADMIN_PASSWORD .Values.NEXTCLOUD_DB_PASSWORD | sha256sum }}
     spec:
+      runtimeClassName: kata-qemu-runtime-rs
       automountServiceAccountToken: false
       securityContext:
         seccompProfile:
           type: RuntimeDefault
       containers:
+        - name: postgresql
+          image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+          securityContext:
+            runAsUser: 999
+            runAsGroup: 999
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: [pg_isready, -U, nextcloud]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+            initialDelaySeconds: 15
+          env:
+            - name: POSTGRES_USER
+              value: nextcloud
+            - name: POSTGRES_DB
+              value: nextcloud
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-db-secret
+                  key: password
+          volumeMounts:
+            - name: nextcloud-db
+              mountPath: /var/lib/postgresql/data
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
         - name: nextcloud
           image: nextcloud:35.0.4@sha256:96cdc543cdb9f211d6fbd68fc0fdc81e002fe796f053f20b4b36d8d89591be60
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
-              drop:
-                - ALL
-              add:
-                # Apache starts as root and drops to www-data.
-                - CHOWN
-                - DAC_OVERRIDE
-                - FOWNER
-                - SETGID
-                - SETUID
-                - NET_BIND_SERVICE
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, NET_BIND_SERVICE]
           ports:
             - containerPort: 80
           readinessProbe:
@@ -92,7 +99,7 @@ spec:
                   name: nextcloud-admin-secret
                   key: NEXTCLOUD_ADMIN_PASSWORD
             - name: POSTGRES_HOST
-              value: nextcloud-postgresql
+              value: 127.0.0.1
             - name: POSTGRES_DB
               value: nextcloud
             - name: POSTGRES_USER
@@ -103,8 +110,6 @@ spec:
                   name: nextcloud-db-secret
                   key: password
             - name: NEXTCLOUD_TRUSTED_DOMAINS
-              # Space-separated; the bare service name is used by in-cluster
-              # clients. Only applied on first install.
               value: "nextcloud.{{ .Values.SERVICES_DOMAIN }} nextcloud"
             - name: APACHE_DISABLE_REWRITE_IP
               value: "1"
@@ -122,6 +127,9 @@ spec:
         - name: nextcloud-data
           persistentVolumeClaim:
             claimName: nextcloud-data-pvc
+        - name: nextcloud-db
+          persistentVolumeClaim:
+            claimName: nextcloud-db-pvc
 ---
 apiVersion: v1
 kind: Service
@@ -135,6 +143,19 @@ spec:
   ports:
     - port: 80
       targetPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nextcloud-postgresql
+  namespace: apps
+spec:
+  selector:
+    app: nextcloud
+  ports:
+    - protocol: TCP
+      port: 5432
+      targetPort: 5432
 ---
 apiVersion: v1
 kind: Secret
@@ -208,6 +229,42 @@ spec:
   storageClassName: nfs-apps
   volumeName: nextcloud-data-pv
 ---
+# Dedicated NFS export for the microVM PostgreSQL (UID 999). root_squash maps
+# virtiofsd's host-root I/O to UID 999 without giving it NFS root.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nextcloud-db-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: srv0-apps
+    meta.helm.sh/release-namespace: apps
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#nextcloud-db#nextcloud-db-pv#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /nextcloud-db
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: nextcloud-db-pvc
+    namespace: apps
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -222,85 +279,4 @@ spec:
     requests:
       storage: 5Gi
   storageClassName: nfs-apps
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: nextcloud-postgresql
-  namespace: apps
-  labels:
-    app: nextcloud-postgresql
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels:
-      app: nextcloud-postgresql
-  template:
-    metadata:
-      labels:
-        app: nextcloud-postgresql
-      annotations:
-        checksum/nextcloud-db-password: {{ .Values.NEXTCLOUD_DB_PASSWORD | sha256sum }}
-    spec:
-      automountServiceAccountToken: false
-      securityContext:
-        seccompProfile:
-          type: RuntimeDefault
-      # No root chown: the NFS PVC root is 0777 and PostgreSQL runs as 999.
-      # A first boot on a fresh claim can create its data directory directly.
-      containers:
-        - name: postgresql
-          image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
-          securityContext:
-            runAsUser: 999
-            runAsGroup: 999
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-          ports:
-            - containerPort: 5432
-          readinessProbe:
-            exec:
-              command:
-                - pg_isready
-                - -U
-                - nextcloud
-            periodSeconds: 30
-            timeoutSeconds: 5
-            failureThreshold: 3
-            initialDelaySeconds: 15
-          env:
-            - name: POSTGRES_USER
-              value: nextcloud
-            - name: POSTGRES_DB
-              value: nextcloud
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: nextcloud-db-secret
-                  key: password
-          volumeMounts:
-            - name: data
-              mountPath: /var/lib/postgresql/data
-          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
-      volumes:
-        - name: data
-          persistentVolumeClaim:
-            claimName: nextcloud-db-pvc
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: nextcloud-postgresql
-  namespace: apps
-spec:
-  selector:
-    app: nextcloud-postgresql
-  ports:
-    - protocol: TCP
-      port: 5432
-      targetPort: 5432
+  volumeName: nextcloud-db-pv

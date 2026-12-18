@@ -274,11 +274,18 @@ check_d4ta_images() {
 # infra.resources ladder, never from raw keys.
 check_resource_tiers() {
     local target_dir="$1"
-    local hits
-    hits=$(grep -rnE '^[[:space:]]+(memory|cpu):[[:space:]]*[^[:space:]]' \
-        "$target_dir"/k3s-base/templates/*.yaml \
+    local hits files=()
+    local f
+    for f in "$target_dir"/k3s-base/templates/*.yaml \
         "$target_dir"/k3s-apps/templates/*.yaml \
-        "$target_dir"/k3s-edge/templates/*.yaml 2>/dev/null || true)
+        "$target_dir"/k3s-edge/templates/*.yaml; do
+        [ -f "$f" ] || continue
+        # RuntimeClass overhead.podFixed is not container resources.
+        [ "$(basename "$f")" = "kata-runtime.yaml" ] && continue
+        files+=("$f")
+    done
+    hits=$(grep -rnE '^[[:space:]]+(memory|cpu):[[:space:]]*[^[:space:]]' \
+        "${files[@]}" 2>/dev/null || true)
     if [ -n "$hits" ]; then
         _err "ERROR: raw memory/cpu values in templates — use include \"infra.resources\""
         printf '%s\n' "$hits" >&2
@@ -334,7 +341,7 @@ check_app_security() {
     while IFS=$'\t' read -r name automount; do
         [ -n "$name" ] || continue
         case "$name" in
-            logtfy | d4ta-flow) ;; # dedicated SA: pod logs / pods-exec
+            logtfy | d4ta-flow | headlamp) ;; # dedicated SA: pod logs / pods-exec / K8s API
             *)
                 if [ "$automount" != "false" ]; then
                     _err "ERROR: native app workload $name does not disable service-account token automount"
@@ -382,6 +389,57 @@ check_app_security() {
                  ($p.securityContext.seccompProfile.type // "") == "RuntimeDefault")}' \
         <<<"$rendered" 2>/dev/null | jq -r 'select(.name != null) |
         [.name, .cname, (.ape|tostring), (.drop|tostring), (.sec|tostring)] | @tsv' 2>/dev/null || true)
+
+    [ "$ok" = 1 ]
+}
+
+# check_kata_runtime <rendered> — the microVM RuntimeClass exists, and
+# microVM pods stay user-space pods: no host namespaces, hostPorts, hostPath,
+# privileged containers, host devices, or spc_t (which would move the VMM out
+# of container_kvm_t).
+check_kata_runtime() {
+    local rendered="$1" ok=1 handler kind name ns rc hostnet hostpid hostpath privileged device hostport selinux
+    handler=$(yq -N -r 'select(.kind == "RuntimeClass" and .metadata.name == "kata-qemu-runtime-rs") | .handler' \
+        <<<"$rendered" 2>/dev/null | head -1)
+    if [ "$handler" != "kata-qemu-runtime-rs" ]; then
+        _err "ERROR: RuntimeClass kata-qemu-runtime-rs is missing or has an unexpected handler"
+        ok=0
+    fi
+
+    while IFS=$'\t' read -r kind name ns rc hostnet hostpid hostpath privileged device hostport selinux; do
+        [ -n "$name" ] || continue
+        if [ "$rc" != "kata-qemu-runtime-rs" ]; then
+            _err "ERROR: $kind $name uses disallowed RuntimeClass '$rc'"
+            ok=0
+        fi
+        if [ "$hostnet" = "true" ] || [ "$hostpid" = "true" ] || [ "$privileged" = "true" ] ||
+            [ "$device" = "true" ] || [ "$hostport" = "true" ] || [ "$selinux" = "true" ]; then
+            _err "ERROR: microVM workload $kind $name uses host integration (hostNetwork=$hostnet hostPID=$hostpid privileged=$privileged device=$device hostPort=$hostport spc_t=$selinux)"
+            ok=0
+        fi
+        if [ "$hostpath" = "true" ]; then
+            _err "ERROR: microVM workload $kind $name uses hostPath"
+            ok=0
+        fi
+    done < <(yq -N -o=json '
+        select((.kind == "Deployment" or .kind == "StatefulSet" or .kind == "DaemonSet") and
+               (.spec.template.spec.runtimeClassName // "") != "") |
+        {"kind": .kind, "name": .metadata.name, "ns": (.metadata.namespace // ""),
+         "rc": .spec.template.spec.runtimeClassName, "pod": .spec.template.spec}' \
+        <<<"$rendered" 2>/dev/null |
+        jq -r 'select(.name != null) | . as $d | ($d.pod // {}) as $p |
+            (($p.containers // []) + ($p.initContainers // [])) as $cs |
+            [ $d.kind, $d.name, ($d.ns // ""), ($d.rc // ""),
+              (($p.hostNetwork // false) | tostring),
+              (($p.hostPID // false) | tostring),
+              ((($p.volumes // []) | any(.hostPath != null)) | tostring),
+              (($cs | any(.securityContext.privileged == true)) | tostring),
+              (($cs | any((((.resources.requests // {}) + (.resources.limits // {})) |
+                      keys | any(startswith("infra.local/"))))) | tostring),
+              (($cs | any((.ports // []) | any(.hostPort != null))) | tostring),
+              (((($p.securityContext.seLinuxOptions.type // "") == "spc_t") or
+                ($cs | any(((.securityContext.seLinuxOptions.type // "") == "spc_t")))) | tostring)
+            ] | @tsv' 2>/dev/null || true)
 
     [ "$ok" = 1 ]
 }
@@ -480,6 +538,7 @@ check_helm() {
 
     check_psa_namespaces "$all_out" || ok=0
     check_app_security "$all_out" || ok=0
+    check_kata_runtime "$all_out" || ok=0
 
     if command -v kubeconform >/dev/null 2>&1; then
         if ! kubeconform -strict -ignore-missing-schemas -summary - <<<"$all_out"; then
@@ -505,11 +564,8 @@ check_chart_repos() {
         "https://grafana-community.github.io/helm-charts"
         "https://prometheus-community.github.io/helm-charts"
         "https://bjw-s-labs.github.io/helm-charts"
-        "https://kubernetes-sigs.github.io/headlamp"
         "https://traefik.github.io/charts"
         "oci://ghcr.io/immich-app/immich-charts/immich"
-        "oci://ghcr.io/seerr-team/seerr/seerr-chart"
-        "https://helm.openwebui.com"
         "https://blog.pavelsklenar.com/home-assistant-helm-chart"
         "oci://ghcr.io/imranr98/charts"
         "oci://ghcr.io/rancher/local-path-provisioner/charts/local-path-provisioner"

@@ -62,7 +62,8 @@ provider.
 
 ## Accepted risks
 
-Review date: 2026-12-12 (Syncthing `hostNetwork` decision reverted 2026-12-13,
+Review date: 2026-12-18 (microVM rollout, Immich API split, and scoped NFS
+exports documented, AR-22; Syncthing `hostNetwork` decision reverted 2026-12-13,
 AR-18; FL0W upload AppSec exception added 2026-12-13). Do not re-open an item as
 a new finding unless its re-review trigger has changed or new evidence appears.
 
@@ -84,10 +85,13 @@ a new finding unless its re-review trigger has changed or new evidence appears.
 | AR-18 | `syncthing` runs with `hostNetwork: true` in `apps-privileged` | Required for LAN sync: local discovery is broadcast/multicast and does not cross a pod netns, and the `apps-privileged` egress baseline excludes RFC1918. hostNetwork restores direct LAN TCP and the node-loopback GUI (`ssh -L 8385:localhost:8384`). Residual: CNI NetworkPolicies do not apply, so the pod shares the node netns. It keeps non-root, `ALL` caps dropped, `RuntimeDefault`, no SA token, and a pinned image. | Another container joins this pod, a listener is added beyond 22000/21027 and the loopback GUI, the Syncthing image/entrypoint trust changes, or a second workload needs the node netns. |
 | AR-20 | D4TA State Backups can exec into pods in `apps` and `base` | The daily backup finds the Postgres pod for each labelled PVC and runs `pg_dump` through `pods/exec`. The permission is a namespace-scoped Role in `apps` and `base`, bound only to `apps-privileged/d4ta-flow-backup`; the flow pod already has broad hostPath access (AR-12). | The RoleBinding widens to another namespace or resource, or the service account is used outside the backup task. |
 | AR-21 | timvisee/send is publicly reachable at `send.cloud.imranr.dev`; share/download links are unauthenticated | Upload UI and `/api/upload` are behind Authelia; download/blob links are public by design. Files expire (5 GB max, 7-day expiry), are stored encrypted on vps0, under CrowdSec/geoblock. | Upload auth is removed, size/expiry limits are raised, or the vps0 disk nears capacity. |
+| AR-22 | Selected apps run in Kata microVMs: host eBPF Falco does not observe guest syscalls, and guest SELinux is disabled by Kata's default | The VM boundary isolates the host kernel and sibling pods for the listed user-facing apps and their bundled PostgreSQL/Meilisearch/Pipelines/Redis containers, including the arr-stack bundle and the Immich public API. The installer uses privileged `spc_t` one-shot Jobs instead of loading a host SELinux module, and stock `container_kvm_t` confines the VMM/virtiofsd. Because virtiofsd opens shared paths as host root, writable microVM NFS uses dedicated exports: `no_root_squash` for root-running apps (Linkwarden data, Open WebUI Pipelines, Nextcloud data, Meilisearch, FreshRSS) and `root_squash,anonuid/anongid` mappings for fixed-UID data (Linkwarden/Nextcloud Postgres 999; arr media, Immich library, and read-only Immich external media 1000); `/exports/apps` and all other exports remain scoped to LAN_CIDR plus the pod CIDR. HostPath/hostNetwork/hardware workloads stay on runc, including Jellyfin, the Immich GPU worker/ML, and the low-priority admin dashboards. | Another workload moves onto the microVM RuntimeClass, a microVM workload gains host mounts/devices/host networking, or microVM log/Falco coverage is added. |
 
 Resolved controls that remain in force: NFS `/exports/apps` uses `root_squash`
-with the four dedicated `no_root_squash` exceptions (AR-8); Home Assistant uses
-the filtered `ha-dbus-proxy` (AR-9); K3s audit logging, secrets encryption, and the
+with the six dedicated `no_root_squash` exceptions (AR-8) and the five
+dedicated mapped `root_squash` exports for microVM Postgres, arr media, and
+Immich library/media; Home
+Assistant uses the filtered `ha-dbus-proxy` (AR-9); K3s audit logging, secrets encryption, and the
 PSA split are enabled (AR-10); Traefik is namespaced to `edge` with no ClusterRole
 (AR-6), with its remaining Secret-read exposure recorded as AR-16. Re-review
 triggers for these are the corresponding changes described in
@@ -113,6 +117,10 @@ triggers for these are the corresponding changes described in
   are websecure-only and carry `private-access`.
 - `srv0` root is LUKS; SELinux and firewalld are active. `vps0` UFW defaults deny;
   Docker containers are unprivileged; Dozzle actions are disabled.
+- The Kata microVM rollout installs with privileged `spc_t` Jobs in
+  `kube-system` (or a configured `KATA_NAMESPACE`) and does not change host
+  SELinux policy, booleans, or file labels; the VMM/virtiofsd use the stock
+  `container_kvm_t` policy.
 
 ## Re-review commands
 

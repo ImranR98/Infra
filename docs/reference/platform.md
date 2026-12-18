@@ -45,6 +45,73 @@ kept so additional nodes can be added. Before adding one:
 - use `k3s-join.sh --hostpath-main` only when replacing the Main-data owner,
   then remove the old node's label.
 
+### MicroVM runtime
+
+`targets/srv0/k3s-base/templates/kata-runtime.yaml` defines the
+`kata-qemu-runtime-rs` RuntimeClass (Kata Containers, QEMU runtime-rs shim).
+The runtime version is pinned by `KATA_VERSION` in `scripts/kata-runtime.sh`
+and tracked by Renovate. Nodes must carry `katacontainers.io/kata-runtime=true`;
+`scripts/k3s-server.sh` and `scripts/k3s-join.sh` install Kata and add the label
+by default (`--skip-kata` opts out). MicroVM workloads opt in by hardcoding
+`runtimeClassName: kata-qemu-runtime-rs` in their pod YAML; there are no
+per-app runtime-class variables.
+
+Current microVM workloads:
+
+- bundled app pods: `linkwarden` (app + PostgreSQL + Meilisearch), `nextcloud`
+  (app + PostgreSQL), `open-webui` (app + Pipelines + Redis), `arr-stack`
+  (Radarr + Sonarr + Prowlarr + Seerr + FlareSolverr);
+- single-app pods: `fmd`, `freshrss`, `navidrome`, `opodsync`,
+  `immich-server` (API-only worker; `immich-worker` and
+  `immich-machine-learning` remain runc with the GPU), `ntfy`.
+
+The low-priority admin dashboards (`fmd-stats`, `crowdsec-web-ui`, `headlamp`,
+`grafana`) moved back to runc to reclaim VM overhead for the Immich API split.
+Immich's external library uses a scheduled scan every 10 minutes with inotify
+watching disabled, because NFS does not deliver inotify events reliably.
+
+The RuntimeClass adds one VMM overhead (320Mi memory / 250m CPU) per pod.
+`scripts/validate.sh` rejects privileged workloads, host devices, hostPorts,
+hostNetwork/hostPID, hostPath, and `spc_t` on microVM pods.
+
+Node setup installs the runtime automatically. To update or reinstall on a
+node (needs kubectl and helm access; run with kubectl unlocked):
+
+```bash
+bash scripts/kata-runtime.sh install srv0
+bash scripts/kata-runtime.sh uninstall srv0
+```
+
+A merged `KATA_VERSION` Renovate PR is inert until `install` runs on every
+Kata-labelled node and the microVM workloads are restarted to pick up the new
+runtime; `renovate-pr-ops` documents that deploy step. The script renders the
+pinned upstream `kata-deploy` chart's per-node Job templates and runs its staged
+install/cleanup actions as privileged one-shot Jobs in `kube-system` (override
+with `KATA_NAMESPACE`) with `seLinuxOptions.type: spc_t`. It deliberately does not
+set kata-deploy's `selinux.enabled` option, because that loads a host SELinux
+policy module: no host SELinux policy, boolean, or file label is changed, and
+`/opt/kata` keeps its default label. Host SELinux confines the VMM and
+virtiofsd through the stock `container-selinux` policy (`container_kvm_t`);
+guest SELinux is left at Kata's default (disabled), so the VM boundary is the
+isolation control.
+
+NFS caveat: virtiofsd `open()` performs host I/O with host-root credentials
+even when the guest process has another UID, so a plain NFS `root_squash`
+export maps those opens to `nobody` and existing non-world-writable files fail.
+Writable microVM NFS therefore uses dedicated per-PVC exports over the same
+host directories: `no_root_squash` for root-running apps (Linkwarden data,
+Open WebUI Pipelines, Nextcloud data, Meilisearch, FreshRSS extensions) and
+`root_squash,anonuid=<uid>,anongid=<gid>` for fixed-UID data (PostgreSQL 999
+for Linkwarden/Nextcloud; arr media, Immich library, and read-only external
+media UID 1000). The parent `/exports/apps` stays `root_squash`. Workloads that
+still need hostPath, hostNetwork, host devices, or host services stay on runc:
+qBittorrent (wireguard kernel module unavailable in the guest; config still on
+`/exports/apps`), FileBrowser/D4TA (hostPath), Syncthing (`hostNetwork`/hostPath),
+Jellyfin, the Immich GPU worker/ML, and hardware workloads. Authelia also stays
+on runc because the upstream chart cannot set `runtimeClassName`; its
+PostgreSQL and Redis run as extra containers in the same Authelia pod. Host
+eBPF Falco sees the VMM process, not syscalls inside the guest.
+
 ## Releases and namespaces
 
 | Release | Namespaces | Contents |
@@ -210,9 +277,13 @@ ownership, snapshot, and restore walkthrough is
 ### NFS exports and ownership
 
 The NFS server exports `/exports` (pseudo-root), `/exports/media` (read-only
-media), `/exports/apps` (dynamic `nfs-apps`, `root_squash`), and four dedicated
-`no_root_squash` exports (`nextcloud`, `meili`, `freshrss`, `remote-access`) for
-root entrypoints over the same host directories. Exports are narrowed to
+media), `/exports/apps` (dynamic `nfs-apps`, `root_squash`), and dedicated
+per-app exports over the same host directories: the six `no_root_squash`
+exports (`nextcloud`, `meili`, `freshrss`, `remote-access`,
+`linkwarden-data`, `open-webui-pipelines`) and the five mapped `root_squash`
+exports (`linkwarden-db` and `nextcloud-db` with `anonuid/anongid=999`;
+`arrstack-media`, `immich-library`, and read-only `immich-media` with
+`anonuid/anongid=1000`). Exports are narrowed to
 `LAN_CIDR` plus `10.42.0.0/16`; no wildcard client. New `nfs-apps` PVs carry
 `mountPermissions: "0777"`; do not add another `no_root_squash` export without
 reviewing the entrypoint and documenting it in

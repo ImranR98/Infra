@@ -284,7 +284,7 @@ FRESHRSS_PASSWORD: "change_me" # openssl rand -base64 32
 LINKWARDEN_NEXTAUTH_SECRET: "change_me" # openssl rand -base64 32
 # The postgres PVC stores this at first initdb; changing it here afterwards
 # requires updating the DB too (local socket is trust):
-#   kubectl -n apps exec -i linkwarden-postgresql-<pod> -c postgresql -- \
+#   kubectl -n apps exec -i deploy/linkwarden -c postgresql -- \
 #     psql -U postgres   # then: ALTER USER postgres PASSWORD '<new>'; \q
 # and restarting linkwarden, or it fails with Prisma P1000.
 LINKWARDEN_DB_PASSWORD: "change_me" # openssl rand -hex 16
