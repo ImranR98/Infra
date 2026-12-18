@@ -245,7 +245,7 @@ services:
     # (files/public-exposure/forwards.conf). Host effects are lifecycle-bound:
     # stopping the container removes the interface, DNAT and firewall rules.
     public-exposure-server-wg:
-        image: lscr.io/linuxserver/wireguard:latest@sha256:cec2e8d6ea0502079f8f175e5bfe07f4d89511cd036a3536fe2a5e3d117df4cb
+        image: lscr.io/linuxserver/wireguard:latest@sha256:8788ed1dbd7987b8bd2bf099bc0b5fe575d6ed3182001ffd9f8bd04b99911f0b
         container_name: public-exposure-server-wg
         <<: *hardening
         restart: always
@@ -272,7 +272,7 @@ services:
 
     # Prints one line per preboot-client handshake so logtfy can alert on it.
     public-exposure-watch:
-        image: lscr.io/linuxserver/wireguard:latest@sha256:cec2e8d6ea0502079f8f175e5bfe07f4d89511cd036a3536fe2a5e3d117df4cb
+        image: lscr.io/linuxserver/wireguard:latest@sha256:8788ed1dbd7987b8bd2bf099bc0b5fe575d6ed3182001ffd9f8bd04b99911f0b
         container_name: public-exposure-watch
         <<: *hardening
         restart: unless-stopped
@@ -567,7 +567,7 @@ services:
 
     # Plausible - Web Analytics
     plausible_db:
-        image: postgres:16.16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+        image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         container_name: plausible_db
         user: "$MY_UID:$MY_UID"
         restart: unless-stopped
@@ -872,7 +872,7 @@ services:
     our-times:
         container_name: our-times
         <<: *hardening
-        image: ghcr.io/imranr98/our-times:latest@sha256:b29cd84ec9c94c6f99b884cfbb860caf1a6232741f2dba5d99e5b3729d32ba95
+        image: ghcr.io/imranr98/our-times:latest@sha256:1156955d5fbcc18b8dc33cced7f57cc42c1f898bb9ff8d9629c19688502b00fe
         user: "$MY_UID:$MY_UID"
         depends_on:
             - traefik
@@ -1025,7 +1025,7 @@ services:
             - "traefik.http.services.shlink.loadbalancer.server.port=8080"
         logging: *logging
     shlink_db:
-        image: postgres:17.12-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
+        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         container_name: shlink_db
         restart: unless-stopped
         user: "$MY_UID:$MY_UID"
@@ -1139,7 +1139,7 @@ services:
     d4ta-agent:
         profiles:
             - d4ta-agent
-        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:80edb4b9e3e13464ad805c5a10eb4478922434b208b1de85edbd5982fb8e88e9
+        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:303461c8dea3145291ef86d05af64c7fce74f6409f71f07471633b26ae3500f7
         container_name: d4ta-agent
         restart: unless-stopped
         network_mode: host
