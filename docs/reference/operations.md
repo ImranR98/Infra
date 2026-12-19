@@ -8,54 +8,21 @@ Configuration and secret layout live in
 
 ## First boot
 
-Host provisioning is Ansible, run locally on each host after SSH'ing in. There
-is no inventory or controller connection setup. Bootstrap Ansible itself once
-per host first (it cannot install itself):
+Run on each machine:
 
 ```bash
-cd ~/Main/Infra
-bash scripts/bootstrap-ansible.sh
+bash scripts/prereqs.sh
+bash scripts/init-config.sh srv0 --detect   # vps0/bigpc: omit --detect
 ```
 
-This supports Debian/Ubuntu (`apt-get`, used on vps0) and Fedora (`dnf`, used on
-the other devices), installs the latest `ansible-core` in a per-user venv,
-symlinks the CLI tools into `/usr/local/bin`, and installs the collections from
-`ansible/requirements.yml`. Then run the matching playbook:
-
-```bash
-# On srv0 or any K3s host
-cd ~/Main/Infra/ansible
-ansible-playbook k3s-host.yml --ask-become-pass
-# optional: skip Kata reinstall if already installed
-ansible-playbook k3s-host.yml --ask-become-pass -e k3s_host_kata_enabled=false
-
-# On vps0, bigpc, rpi, pc, or deck
-cd ~/Main/Infra/ansible
-ansible-playbook compose-host.yml --ask-become-pass
-```
-
-The playbooks target the current host, derive the repo root from the playbook
-location, and use the hostname (`srv0`, `vps0`, etc.) to select target-specific
-tasks. Override `-e target_name=...`, `-e my_uid=...`, or `-e home_dir=...` when
-needed. `k3s-host.yml` also provisions Docker/state-dir/Compose facts before
-K3s because srv0 runs the public-exposure Compose sidecar.
-
-Fill `config/<target>/` from its
-template with `scripts/init-config.sh` (see
-[Deploy and config flow](../deep-dives/deploy-and-config-flow.md#2-configuration-and-secrets-model)),
-then validate:
+Fill `config/<target>/` from its `config_template/` (see
+[Deploy and config flow](../deep-dives/deploy-and-config-flow.md#2-configuration-and-secrets-model)).
+Then validate:
 
 ```bash
 bash scripts/validate.sh srv0
 bash scripts/validate.sh vps0
 ```
-
-Ansible is idempotent. It never deletes `~/infra_state/`, never changes the
-root-only K3s kubeconfig mode, and does not print secret values. On K3s servers,
-`k3s-host.yml` installs the pinned deploy/validation tools from `versions.env`
-into `/usr/local/bin` (Helm, Helmfile, Kyverno CLI, kubeconform, yq), installs
-the Helm diff and unittest plugins and the Helmfile chart repositories for the
-deploy user, and then configures K3s and Kata.
 
 ## Deploy
 
@@ -67,23 +34,13 @@ The admin kubeconfig is root-only. Open a session in one terminal:
 bash scripts/kubeconfig-unlock.sh
 ```
 
-In another terminal, from a clean committed checkout:
+In another terminal:
 
 ```bash
-bash scripts/deploy.sh diff     # validate + show Helmfile diff
-bash scripts/deploy.sh apply    # Helmfile apply + verify-srv0 health gate
-```
+bash scripts/validate.sh srv0
 
-`deploy.sh` requires a clean tree, validates the repo, records the Git revision
-in `srv0-deploy-info`, applies `helmfile.yaml.gotmpl` in dependency order, and
-waits for workloads and K3s HelmChart Jobs. `helmfile.yaml.gotmpl` owns
-`srv0-base`, `srv0-kyverno`, `srv0-apps`, `srv0-edge` and
-`srv0-deploy-meta`. See `docs/decisions/0001-local-push-deployment.md`.
-
-One-time bootstrap before the first Helmfile deploy (or when SUC changes):
-
-```bash
-# Official SUC controller (base chart owns the Plans).
+# Official SUC controller. Idempotent; re-run when the pinned release changes.
+# The base chart owns the Plans, so install the controller first.
 SUC_VERSION=v0.21.1
 kubectl apply --server-side --force-conflicts -f \
   "https://github.com/rancher/system-upgrade-controller/releases/download/${SUC_VERSION}/crd.yaml"
@@ -94,14 +51,39 @@ kubectl label namespace system-upgrade \
   pod-security.kubernetes.io/audit=restricted \
   pod-security.kubernetes.io/warn=restricted --overwrite
 kubectl -n system-upgrade rollout status deployment/system-upgrade-controller --timeout=180s
+
+# On first install and before any Traefik chart bump (before srv0-base):
 bash scripts/apply-traefik-crds.sh
+
+helm upgrade --install srv0-base targets/srv0/k3s-base -n base --create-namespace \
+  -f targets/srv0/k3s-base/values.yaml -f config/srv0/values.yaml \
+  --dependency-update --timeout 15m
+
+helm upgrade --install srv0-apps targets/srv0/k3s-apps -n apps --create-namespace \
+  -f targets/srv0/k3s-apps/values.yaml -f config/srv0/values.yaml \
+  --dependency-update --timeout 15m
+
+helm upgrade --install srv0-edge targets/srv0/k3s-edge -n edge \
+  -f targets/srv0/k3s-edge/values.yaml -f config/srv0/values.yaml \
+  --timeout 10m
 ```
 
-The first base upgrade after a kubectl-applied state still needs
-`--take-ownership`; normal Helmfile upgrades do not.
+Apply the controller, then `base`, then `apps`, then `edge`; delete in reverse.
+See [Deploy and config flow](../deep-dives/deploy-and-config-flow.md) for the config/validation
+pipeline, async `HelmChart` behavior, dependency charts, and update model. The
+controller commands are idempotent and only need to run when `SUC_VERSION`
+changes; the base chart owns the Plans. `srv0-base` is a normal Helm release; its
+release Secret in `base` contains the rendered Secret values (accepted; see
+[Security](security.md#accepted-risks)). `srv0-base` and `srv0-apps` build chart
+dependencies into the gitignored `charts/` directory (`validate.sh` does this;
+`--dependency-update` covers direct runs). `srv0-edge` has no dependencies but
+needs the `edge` namespace from `srv0-base`.
 
-Kata microVM runtime remains an operational helper because the upstream
-kata-deploy chart is adapted for srv0's SELinux context:
+The first `helm upgrade --install srv0-base` after a kubectl-applied state needs
+`--take-ownership`; normal upgrades do not.
+
+Kata microVM runtime (installed by node setup; update/reinstall with kubectl
+unlocked):
 
 ```bash
 bash scripts/kata-runtime.sh install srv0
@@ -109,11 +91,17 @@ kubectl get runtimeclass kata-qemu-runtime-rs
 kubectl get node srv0 -L katacontainers.io/kata-runtime
 ```
 
-Ansible invokes the same helper during provisioning. After a merged
-`KATA_VERSION` PR, run `install` on every Kata-labelled node and restart the
-microVM workloads. `uninstall` removes the runtime, restarts K3s, and removes
-the node label. The `srv0-base` chart owns the RuntimeClass and `srv0-apps`
-opts the selected microVM workload pods in.
+`scripts/k3s-server.sh` and `scripts/k3s-join.sh` install Kata and label the
+node by default (`--skip-kata` opts out). `scripts/kata-runtime.sh` pins Kata
+Containers in `KATA_VERSION` (tracked by Renovate via a custom manager) and runs
+the upstream `kata-deploy` per-node install/cleanup stages as privileged
+`spc_t` Jobs in `kube-system`; it does not load a host SELinux policy module or
+relabel host paths. After a merged `KATA_VERSION` PR, run `install` on every
+Kata-labelled node and restart the microVM workloads; a merged PR alone does not
+change the node runtime. `uninstall` removes the runtime, restarts K3s, and
+removes the node label. The `srv0-base` chart owns the RuntimeClass and
+`srv0-apps` opts the selected microVM workload pods in; K3s restarts in the CRI
+stage, so expect a brief node NotReady interval.
 
 After a HelmChart upgrade, drop the installer identity the k3s helm-controller
 leaves behind:
@@ -139,9 +127,7 @@ see [Edge routing and authentication](../deep-dives/edge-and-auth.md).
 
 ### Compose targets
 
-First converge the host with `ansible-playbook compose-host.yml --ask-become-pass`
-(on srv0 use `k3s-host.yml`). Then deploy from the repo root, on the target, with
-sudo:
+Run from the repo root, on the target, with sudo:
 
 ```bash
 # vps0
@@ -244,9 +230,9 @@ auto-merged: review, validate, merge, then deploy.
 - After a Compose deploy that replaced an image, prune old images:
   `sudo docker image prune -af --filter until=336h`. The vps0
   `docker-image-prune.timer` does this monthly; Kubernetes uses kubelet GC.
-- Tool pins live in `versions.env` and are used by CI and local deployment
-  tooling; install matching versions on the host before deploying. Helm chart
-  versions are pinned in `targets/srv0/k3s-*/Chart.yaml` / `Chart.lock`.
+- Tooling pins such as `HELM_VERSION` in `scripts/prereqs.sh` apply on the next
+  `bash scripts/prereqs.sh` run on each machine; it upgrades an existing helm
+  when the version differs. No cluster rollout applies them.
 - K3s upgrades are handled by the `server-plan`/`agent-plan` in
   `targets/srv0/k3s-base/templates/system-upgrade.yaml`; the controller itself is
   installed from the pinned official Rancher release. Treat either version bump
@@ -281,8 +267,7 @@ verify app startup, login, a write, and sequence health.
 
 - **Node IP change**: `sudo bash scripts/update-node-ip.sh [--ip X] [--force]`.
   It updates the K3s node-ip config, etcd member peer URLs, flannel annotation, and
-  waits for the cluster. Normal provisioning and node configuration come from
-  Ansible (`ansible/k3s-host.yml`).
+  waits for the cluster.
 - **LUKS preboot**: `bash scripts/preboot.sh public-exposure|crypt-ssh` installs
   the initramfs unlock module. `public-exposure` uses the `pre0` tunnel key;
   `crypt-ssh` opens dropbear on the LAN.
@@ -316,11 +301,8 @@ verify app startup, login, a write, and sequence health.
 - **Falco exceptions**: use the `falco-exception-triage` skill (Falco runs in
   `platform`); scope exceptions narrowly and never suppress a high-signal rule
   globally. See [Observability and alerting](../deep-dives/observability-and-alerting.md#7-detection).
-- **Docker cleanup**: the Ansible `compose_host` role installs the monthly
-  `docker-image-prune.timer` on vps0; pinned digests leave old images behind.
-- **vps0 external watchdog**: Prometheus + blackbox-exporter + Alertmanager run
-  in the vps0 Compose stack and post to `ntfy.sh/${NTFY_FALLBACK_PREFIX}external_watchdog`.
-  Uptime Kuma and its state dir were retired.
+- **Docker cleanup**: keep `targets/vps0/docker-prune` installed on vps0; pinned
+  digests leave old images behind.
 
 ## Observability and alerting
 
@@ -368,8 +350,8 @@ Preboot alerts arrive through the `ntfy.sh` fallback topic
 `<NTFY_FALLBACK_PREFIX>logtfy` (trailing `_`); see
 [Public-exposure tunnel](../deep-dives/public-exposure-tunnel.md) and
 [Observability and alerting](../deep-dives/observability-and-alerting.md) for topic/subscription
-details. Prometheus + blackbox-exporter + Alertmanager on `vps0` are the
-external watchdog via `ntfy.sh`; logtfy and Renovate also post notifications.
+details. Uptime Kuma on `vps0` is the external watchdog via `ntfy.sh`; logtfy and
+Renovate also post notifications.
 
 ### Dashboards and operational UIs
 
@@ -378,7 +360,7 @@ external watchdog via `ntfy.sh`; logtfy and Renovate also post notifications.
 | Grafana | `grafana.<SERVICES_DOMAIN>` | Authelia OIDC; dashboards and alerting |
 | Headlamp | `k8s.<SERVICES_DOMAIN>` | Read-only Kubernetes UI via a scoped ClusterRole |
 | Dozzle | `docker.<CLOUD_SERVICES_DOMAIN>` | vps0 container logs; read-only Docker socket proxy |
-| Uptime | — | Replaced by Prometheus/blackbox/Alertmanager on vps0 (no public UI) |
+| Uptime Kuma | `uptime.<CLOUD_SERVICES_DOMAIN>` | External checks for srv0 Grafana/ntfy and vps0 apps |
 | CrowdSec Web UI | `crowdsec.<SERVICES_DOMAIN>` / `crowdsec.<CLOUD_SERVICES_DOMAIN>` | LAPI dashboards on both edges |
 | ntfy | `ntfy.<SERVICES_DOMAIN>` | Notification service for apps and alerts |
 
@@ -392,32 +374,29 @@ Loki, and exposes metrics; custom rules live in
 to an external `ntfy.sh` topic; it is outside the Authelia/CrowdSec edge. See
 [Observability and alerting](../deep-dives/observability-and-alerting.md#7-detection).
 
-If Grafana or ntfy is down, `vps0`'s Prometheus/blackbox/Alertmanager watchdog
-is the out-of-band alert. If Prometheus is down, rules emit `DatasourceError`
-through Grafana. A stuck Grafana alert scheduler with a healthy HTTP endpoint
-remains an accepted gap.
+If Grafana or ntfy is down, Uptime Kuma is the out-of-band alert. If Prometheus
+is down, rules emit `DatasourceError` through Grafana. A stuck Grafana alert
+scheduler with a healthy HTTP endpoint remains an accepted gap.
 
 ## Scripts
 
 | Script | Where | Purpose |
 |---|---|---|
-| `bootstrap-ansible.sh` | any machine | Install latest ansible-core + collections (apt-get/dnf) |
-| `deploy.sh` | srv0 | Validate, Helmfile diff/apply, health gate, record Git SHA |
-| `verify-srv0.sh` | srv0 | Wait for workloads and report failed HelmChart Jobs |
+| `prereqs.sh` | any machine | Packages, Helm, Docker, machine-fact `.env`, state dirs |
 | `init-config.sh` | any machine | Copy config templates; `--detect` sets srv0 `MY_UID` |
-| `validate.sh` | any machine | Deploy preflight: config, Helm schema/tests, Kyverno CLI, image policy |
+| `validate.sh` | any machine | Deploy preflight: config, Helm render, image and security policy |
 | `kubeconfig-unlock.sh` | srv0 | Temporary dev kubeconfig; root-only admin config stays 0600 |
-| `kata-runtime.sh` | srv0 | Operational Kata runtime install helper (also invoked by Ansible) |
+| `k3s-server.sh` / `k3s-join.sh` | node | Provision/replace K3s nodes |
+| `k3s-node-prep.sh` | node | Sysctls/firewall; called by the K3s scripts |
+| `kata-runtime.sh` | srv0 | Install/uninstall the pinned Kata microVM runtime |
 | `egress-report.sh` | any machine with kubectl | Squid client-IP → pod → domain report |
-| `update-node-ip.sh` | srv0 | Rare node-IP/etcd/flannel maintenance |
+| `update-node-ip.sh` | srv0 | Node-IP/etcd/flannel update |
 | `preboot.sh` | srv0 | Initramfs LUKS unlock |
 | `public-exposure-keygen.sh` | srv0 | Tunnel keys + confs |
 | `remote-access-client.sh` | unlocked host | Fetch an AmneziaWG client profile |
 | `renovate.sh` | any machine | On-demand Renovate run |
 | `repos.sh` | any machine | Repo list from `config/srv0/values.yaml` |
+| `state-restore.sh` | srv0 | List/stage/restore backups |
 | `check-images.sh` | any machine | Image pinning policy |
 | `apply-traefik-crds.sh` | any machine with Helm | Re-render and apply pinned Traefik CRDs |
 | `render-vps0-authelia.sh` | any machine | Render vps0 Authelia config from `config/` |
-
-Host provisioning lives under `ansible/`; run `ansible/k3s-host.yml` locally on
-K3s hosts and `ansible/compose-host.yml` locally on Compose hosts.

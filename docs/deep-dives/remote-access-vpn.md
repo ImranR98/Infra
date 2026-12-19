@@ -200,8 +200,8 @@ CIDR `10.42.0.0/16`, never `*`) backed by
 state tree; keygen writes as root while `/exports/apps` uses `root_squash`, so
 do not widen this exception or add another without review. Keygen uses
 `umask 077`, `chmod 700 /wg`, and `chmod 600` on key/profile files. The chart
-PVC is labelled `auto-backup: "true"`; keep that label when changing the
-claim.
+comment calls the PVC auto-backup, but the PVC manifest has no
+`auto-backup: "true"` label; verify backup coverage if you rely on it.
 
 ### Pod shape
 
@@ -325,7 +325,7 @@ iptables -I FORWARD 1 -d 10.100.0.0/24 -j ACCEPT
   kube-router only accepts pod traffic, so VPN ↔ LAN/WAN forwarding needs these
   subnet-scoped accepts.
 
-`ansible/roles/k3s_host` adds `10.100.0.0/24` (alongside `10.42.0.0/16` and
+`scripts/k3s-node-prep.sh` adds `10.100.0.0/24` (alongside `10.42.0.0/16` and
 `10.43.0.0/16`) as a trusted-zone source for firewalld, or as
 `ufw allow from 10.100.0.0/24` for UFW. `ra-amneziawg0` appears at runtime so
 firewalld never binds it to a zone; trusting the source subnet covers it. The
@@ -591,7 +591,7 @@ dig @10.100.0.1 example.com A
 | Handshake times out; no recent handshake in `awg show` | Wrong/stale client `Endpoint`; vps0 forwarding line edited or container not restarted; public-exposure tunnel down; pod down; PSK/obfuscation mismatch | The `udp 51820 10.99.0.2 51830 masq` line and its `masq`; endpoint must match client profiles |
 | Handshake works but service URLs don't resolve | Client DNS not `10.100.0.1`; `remote-access-dns` init waiting for `ra-amneziawg0`; Corefile/zone edited | `bind 10.100.0.1` (tunnel-only), wildcard `*` answer, `wait-for-amneziawg` |
 | Private app HTTPS returns 403 | `private-access` missing `10.100.0.0/24` (a `private: true` rule on a public host returns 403 from outside LAN/VPN; an `exposure: private` host is absent from 8443 and returns 404 there) | `private-access` ranges, private route placement (`exposure: private` omits 8443; `private: true` only gates the rule) |
-| Cluster works but LAN/internet broken | MASQUERADE or FORWARD accepts removed/reordered; firewalld/ufw trust removed | `MASQUERADE` on `! -o ra-amneziawg0`; FORWARD accepts; `10.100.0.0/24` trust in the Ansible `k3s_host` role |
+| Cluster works but LAN/internet broken | MASQUERADE or FORWARD accepts removed/reordered; firewalld/ufw trust removed | `MASQUERADE` on `! -o ra-amneziawg0`; FORWARD accepts; `10.100.0.0/24` trust in `k3s-node-prep.sh` |
 | LAN/internet works but Traefik sees srv0's outgoing address instead of `10.100.0.x` | Pod/service RETURN rules removed or placed after MASQUERADE, so srv0's catch-all MASQUERADE rewrites the client source | Keep both RETURN rules before the catch-all MASQUERADE |
 | HTTPS connects but large responses hang | MTU raised above nested path budget | Keep `MTU = 1180` on server/clients; outer public-exposure stays 1280 |
 | Pod stuck; DNS never starts; or old/new pod fight | Keygen/PVC/SELinux issue, `ra-amneziawg0` absent; `Recreate` changed or pod off exposed node/host network | `spc_t`/`s0`, `NET_ADMIN` only on server, `Recreate`, `hostNetwork: true`, exposed node selector |
@@ -600,7 +600,7 @@ dig @10.100.0.1 example.com A
 
 Other invariants: changing `10.100.0.0/24` requires coordinated updates in
 keygen/start scripts, edge `allow-traefik-ingress`, `private-access`,
-the Ansible `k3s_host` role trust, and CoreDNS bind/zone. Hand-editing obfuscation on
+`k3s-node-prep.sh` trust, and CoreDNS bind/zone. Hand-editing obfuscation on
 one side breaks the handshake. Keep `/exports/remote-access` narrow (`LAN_CIDR`
 + pod CIDR; never `*`), do not touch `~/infra_state/`, and remember changing a
 static PV's share requires stopping the workload and recreating the PV/PVC.
@@ -614,7 +614,7 @@ static PV's share requires stopping the workload and recreating the PV/PVC.
 | Default `PLATFORM_NAMESPACE`; endpoint/client-list placeholders | `targets/srv0/k3s-base/values.yaml`, `targets/srv0/config_template/values.yaml` |
 | `/exports/remote-access` `no_root_squash` export and host path | `targets/srv0/k3s-base/templates/nfs-server.yaml` |
 | Client profile fetch script | `scripts/remote-access-client.sh` |
-| srv0 firewall trusted CIDRs / ufw rules | `ansible/roles/k3s_host` |
+| srv0 firewall trusted CIDRs / ufw rules | `scripts/k3s-node-prep.sh` |
 | UDP 51820 → 51830 mapping/`masq`, DNAT/FORWARD/MASQUERADE | `targets/vps0/compose/files/public-exposure/{forwards.conf,apply-forwards.sh}` |
 | srv0 public-exposure tunnel startup and raw firewall accepts | `targets/srv0/compose/files/public-exposure/client-entrypoint.sh` |
 | Traefik listeners/hostPorts and `websecure-proxy` trust | `targets/srv0/k3s-base/templates/traefik.yaml` |

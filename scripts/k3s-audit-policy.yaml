@@ -1,11 +1,15 @@
----
 apiVersion: audit.k8s.io/v1
 kind: Policy
-# srv0 K3s API audit policy. Logs stay host-local under
-# /var/lib/rancher/k3s/server/logs and rotate with the apiserver settings.
+# srv0 K3s API audit policy.
+#
+# Goals: record who changed what and every interactive pod path, while never
+# writing Secret/ConfigMap bodies or token values to disk. Logs stay host-local
+# under /var/lib/rancher/k3s/server/logs and are rotated by kube-apiserver
+# (7 days / 7 files / 100 MiB each).
 omitStages:
   - RequestReceived
 rules:
+  # Health and discovery probes are high-volume and carry no security signal.
   - level: None
     nonResourceURLs:
       - /healthz
@@ -26,6 +30,8 @@ rules:
       - /apis/*
       - /openapi/*
       - /swagger*
+  # Interactive pod access: record the request and response bodies (the
+  # command/output path) for forensics.
   - level: RequestResponse
     resources:
       - group: ""
@@ -33,12 +39,16 @@ rules:
           - pods/exec
           - pods/attach
           - pods/portforward
+  # Secret and ConfigMap access is recorded at metadata level only: never write
+  # secret bodies, tokens, or config payloads to the audit log.
   - level: Metadata
     resources:
       - group: ""
         resources:
           - secrets
           - configmaps
+  # RBAC and authentication changes: record the request body (the subject and
+  # permissions being granted) but not response bodies.
   - level: Request
     verbs:
       - create
@@ -56,9 +66,11 @@ rules:
       - group: authentication.k8s.io
         resources:
           - tokenreviews
+  # Service account token minting/reading.
   - level: Metadata
     resources:
       - group: ""
         resources:
           - serviceaccounts/token
+  # Everything else: metadata only.
   - level: Metadata

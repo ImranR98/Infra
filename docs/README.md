@@ -3,9 +3,9 @@
 This is the starting page for the documentation. It gives the system overview,
 request paths, and a map of the deep dives and reference pages.
 
-The documented targets run two orchestrators and one public edge. `srv0` and
-`vps0` are the required pair (Kubernetes workloads and public entry point);
-`bigpc`, `pc`, `deck`, and `rpi` are optional Compose satellites.
+The documented targets run two orchestrators and one public edge. `srv0` runs the
+Kubernetes workloads; `vps0` is the public entry point; `bigpc`, `pc`, `deck`, and
+`rpi` are Compose satellites.
 
 ## Docs map
 
@@ -22,7 +22,7 @@ The detailed plain-English walkthroughs live in the deep dives:
 Reference pages: [Platform](reference/platform.md) for platform contracts and tables,
 [Operations](reference/operations.md) for runbook commands, [Apps](reference/apps.md) for app
 special cases, and [Security](reference/security.md) for accepted risks and reviewed
-controls. Architecture decisions are recorded under [decisions/](decisions/README.md).
+controls.
 
 ## Targets
 
@@ -81,12 +81,8 @@ without a forward-auth filter where they provide their own authentication.
   non-major updates after `test`, Infra PRs are a manual gate.
 - **Backup/archive jobs** run on a schedule in `apps` and write snapshots under
   `state_backups/`.
-- **External watchdog** on `vps0`: Prometheus + blackbox-exporter + Alertmanager
-  probe srv0 health endpoints and notify through the `ntfy.sh` fallback topic.
 - **Syncthing** on `srv0`, `pc`, `bigpc`, and `deck` replicates selected data.
 - **NFS** on `srv0` backs the `nfs-apps` StorageClass for shared app state.
-- **Secrets** stay in gitignored `config/`; there is no encrypted-secrets-in-Git
-  workflow.
 
 ## Tunnels and remote access
 

@@ -122,7 +122,7 @@ Paths come from `targets/srv0/k3s-common/templates/_paths.tpl`:
 restores use the deploy user's tree, not root's `HOME`. `scripts/common.sh`
 exports `STATE_ROOT` (default `INFRA_STATE_DIR`), `COMPOSE_STATE_DIR`
 (`$STATE_ROOT/compose_live_state`), and `K3S_STATE_DIR`
-(`$STATE_ROOT/k3s_live_state`). `ansible/k3s-host.yml` / `ansible/compose-host.yml` create the state dirs
+(`$STATE_ROOT/k3s_live_state`). `scripts/prereqs.sh` creates the state dirs
 (`compose_live_state`, `k3s_live_state`, `k3s_live_state/app-data`) and installs
 NFS client packages (`nfs-utils`/`nfs-common`).
 
@@ -154,10 +154,10 @@ use `storageClassName: hostpath`, `local.path`, `Retain`, and `nodeAffinity`
 for `infra.local/hostpath-main=true` or `infra.local/external-exposed=true`.
 Despite the name they are Kubernetes `local` PVs pre-bound with `volumeName`.
 One PV binds one PVC, so sharing a tree with another namespace needs a second
-pair. `ansible/roles/k3s_host` sets both labels via
-`k3s_host_hostpath_main`/`k3s_host_external_exposed` (default true for a server,
-false for an agent); it does not remove labels from an old node. Keep one
-`hostpath-main` node; the NFS server and static PVs belong there.
+pair. `scripts/k3s-server.sh` sets both node labels;
+`scripts/k3s-join.sh --hostpath-main` labels the joining node; it does not
+remove the label from the old node. Keep one `hostpath-main` node; the NFS
+server and static PVs belong there.
 
 | PV/PVC base | Host path | Namespace |
 |---|---|---|
@@ -210,9 +210,8 @@ state (the D4TA agent also mounts the whole `${COMPOSE_STATE_DIR}` read-only at
 `/data/state`); `bigpc` has D4TA agent state and `rpi` go2rtc
 config/password. `srv0`'s
 Compose file is only the public-exposure sidecar with read-only config/script
-binds (no state bind today), though restore supports `srv0`. `ansible/compose-host.yml`
-(or `ansible/k3s-host.yml` on srv0) creates `$STATE_ROOT/` bind dirs owned by
-`<MY_UID>`, chowns mounted secret
+binds (no state bind today), though restore supports `srv0`. `prereqs.sh`
+creates `$STATE_ROOT/` bind dirs owned by `<MY_UID>`, chowns mounted secret
 files so containers running as `<MY_UID>` can read them, and seeds
 `traefik/acme/acme.json` (0600) for the vps0 `/acme` mount. Docker-created root
 bind dirs are a common permission failure. Binds outside the state tree (Syncthing homes, llama
@@ -372,7 +371,7 @@ risk AR-12).
 `vps0`'s Traefik mounts `${COMPOSE_STATE_DIR}/traefik/acme` at `/acme` and logs
 at `/var/log/traefik/`. The container sees `/acme/acme.json`; the host sees
 `<INFRA_STATE_DIR>/compose_live_state/traefik/acme/acme.json` (under the
-checkout owner's `~/infra_state`). `ansible/compose-host.yml` creates the bind dir owned by
+checkout owner's `~/infra_state`). `prereqs.sh` creates the bind dir owned by
 `<MY_UID>` and seeds `traefik/acme/acme.json` (0600). A root-created dir breaks
 writes until fixed.
 
@@ -387,13 +386,11 @@ listed in `backup.infra/exclude` (documented as tokens/globs of rebuildable cach
 `logs MediaCover Backups logs.db`, `cache favicons`, `metadata log`,
 `model_cache backup.db`, `index-*.db index-v2`, `backups wyoming-piper-data
 wyoming-whisper-data`). Both `nfs-apps` and `local-apps` PVCs are labelled in
-the templates (nextcloud DB/data, Linkwarden data/DB, Immich DB, Authelia DB,
-Grafana, qBittorrent config, Syncthing config, Home Assistant config, Frigate
-config, Jellyfin config, Radarr/Sonarr/Prowlarr configs, FreshRSS
-data/extensions, ntfy, Seerr, OpenPodSync, FMD, FMD Stats, FileBrowser,
-Navidrome data, Mosquitto, Open WebUI data, remote-access VPN, D4TA TAG5).
-Charts that cannot label an inline PVC get a separately created PVC (e.g.
-`seerr-config` in `arr-apps.yaml`). Also
+the templates (nextcloud DB/data, Linkwarden data/DB/Meili, Immich DB,
+qBittorrent config, Syncthing config, Home Assistant config, Frigate config,
+Jellyfin config, Radarr/Sonarr/Prowlarr configs, FreshRSS data/extensions,
+ntfy, Seerr, OpenPodSync, FMD, FMD Stats, D4TA TAG5). Charts that cannot label
+an inline PVC get a separately created PVC (e.g. `seerr-config` in `arr-apps.yaml`). Also
 captured:
 
 - **DB dumps** under `db-dumps/<ns>/<pvc>/`: `postgres.dump` for Postgres,
@@ -409,12 +406,11 @@ captured:
 
 ### What is not backed up
 
-- **Unlabelled or `auto-backup: "false"` PVCs.** The documented discovery
-  mechanism is the PVC label. Examples include bulk media/recordings
-  (`jellyfin-tv`, `jellyfin-youtube`, `arrstack-media`, `frigate-media`),
-  Immich library/ML cache, Prometheus/Loki, Authelia session, Open WebUI
-  pipelines, Linkwarden Meilisearch, Navidrome music, CrowdSec, D4TA
-  helper/home claims, and the static hostPath Main-tree claims. Bulk media,
+- **Unlabelled PVCs.** The documented discovery mechanism is the PVC label. Unlabelled
+  examples include bulk media/recordings (`jellyfin-tv`, `jellyfin-youtube`,
+  `arrstack-media`, `frigate-media`), Immich library/ML cache, Prometheus/Loki,
+  Authelia DB/session, Open WebUI, FileBrowser, Navidrome, Mosquitto,
+  CrowdSec, and D4TA's hostPath config/ledger/WATXT claims. Bulk media,
   recordings, and rebuildable caches are deliberately left out.
 - **HostPath Main-tree data** (documents, media, backups, D4TA config/ledger,
   etc.) is not copied by the PVC-label task; accepted-risk Syncthing sync
@@ -465,8 +461,9 @@ point-in-time recovery.
 
 - **Labels go on the PVC**, not the PV or Deployment; charts that do not label
   inline PVCs need an outer-chart PVC (Seerr is the precedent).
-- **`remote-access-amneziawg-pvc`** is labelled `auto-backup: "true"` in
-  `vpn.yaml`; keep that label when changing the claim.
+- **`remote-access-amneziawg-pvc` is unlabelled.** `vpn.yaml` and the config
+  template comment call it `auto-backup`, but the PVC manifest has no
+  `auto-backup: "true"` label (`docs/deep-dives/remote-access-vpn.md` flags this too).
 - **Exclusion syntax is external.** Most annotations are space-separated, but
   `d4ta-tags-pvc` uses commas (`"thumbs,previews,face-thumbs,models"`); verify
   the D4TA parser rather than assuming both forms work identically.
@@ -643,7 +640,7 @@ deploy flags.
 7. **Capacity/restore drill**: check root disk free and snapshot growth (sizes
    advisory; two snapshots kept), and after schema/data changes stage a
    snapshot and rehearse a scratch-DB restore plus sequence check.
-8. **Compose**: rerun `ansible/compose-host.yml` (or `k3s-host.yml` on srv0) after adding bind dirs or secret
+8. **Compose**: rerun `scripts/prereqs.sh` after adding bind dirs or secret
    mounts; verify `<MY_UID>` ownership; stop the stack before live restore.
 
 ---
@@ -664,7 +661,7 @@ deploy flags.
 | D4TA chart (FL0W/RBAC/schedules/mounts) | `targets/srv0/k3s-apps/charts/d4ta-0.1.9.tgz` |
 | Config template comments/paths | `targets/srv0/config_template/values.yaml` |
 | Restore/env/prereqs/UID scripts | `scripts/{state-restore,common,prereqs,init-config}.sh` |
-| K3s node labels | `ansible/roles/k3s_host` |
+| K3s node labels | `scripts/k3s-server.sh`, `scripts/k3s-join.sh` |
 | Storage/backup alerts | `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml` |
 | Syncthing ignore/Compose services | `.stignore`, `targets/{pc,bigpc,deck}/compose/compose.yaml` |
 | Compose state bind mounts | `targets/vps0/compose/compose.yaml`, `targets/{bigpc,rpi}/compose/compose.yaml` |

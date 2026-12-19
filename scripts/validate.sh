@@ -178,7 +178,7 @@ check_compose_config() {
     for f in "$target_dir"/compose/compose.yaml "$target_dir"/compose/compose.private.yaml; do
         [ -f "$f" ] && args+=(-f "$f")
     done
-    # The machine-fact .env is generated on the target by Ansible.
+    # The machine-fact .env is generated on the target by prereqs.sh.
     if [ ! -f "$target_dir/compose/.env" ]; then
         return 0
     fi
@@ -283,7 +283,7 @@ check_psa_namespaces() {
                     ok=0
                 fi
                 ;;
-            base | apps | kyverno)
+            base | apps)
                 if [ "$enforce" != "baseline" ]; then
                     _err "ERROR: $name PSA enforce is '$enforce' (expected baseline)"
                     ok=0
@@ -514,53 +514,6 @@ check_helm() {
         fi
     fi
 
-    if command -v kyverno >/dev/null 2>&1 && [ -f "$target_dir/k3s-kyverno/templates/policies.yaml" ]; then
-        local policy_file policy_out resources_file
-        policy_file="$(umask 077; mktemp)"
-        resources_file="$(umask 077; mktemp)"
-        printf '%s\n' "$all_out" >"$resources_file"
-        if ! policy_out=$(helm template srv0-kyverno "$target_dir/k3s-kyverno" -n kyverno \
-            -f "$target_dir/k3s-kyverno/values.yaml" --show-only templates/policies.yaml 2>&1) ||
-            ! printf '%s\n' "$policy_out" >"$policy_file"; then
-            _err "ERROR: rendering Kyverno policies failed:"
-            printf '%s\n' "$policy_out" >&2
-            ok=0
-        elif ! kyverno apply "$policy_file" --resource "$resources_file" >/dev/null 2>&1; then
-            _err "ERROR: rendered manifests failed Kyverno policy checks"
-            kyverno apply "$policy_file" --resource "$resources_file" >&2 || true
-            ok=0
-        fi
-        rm -f "$policy_file" "$resources_file"
-    fi
-
-    if command -v helm >/dev/null 2>&1 && helm plugin list 2>/dev/null | grep -q '^unittest[[:space:]]'; then
-        local test_chart
-        for test_chart in k3s-base k3s-apps k3s-edge; do
-            if ! helm unittest "$target_dir/$test_chart" >/dev/null 2>&1; then
-                _err "ERROR: helm unittest failed ($test_chart)"
-                helm unittest "$target_dir/$test_chart" >&2 || true
-                ok=0
-            fi
-        done
-    fi
-
-    local extra_chart="k3s-kyverno" extra_ns="kyverno"
-    if [ -d "$target_dir/$extra_chart" ]; then
-        if ensure_chart_deps "$target_dir/$extra_chart"; then
-            if ! helm lint "$target_dir/$extra_chart" -f "$target_dir/$extra_chart/values.yaml" >/dev/null 2>&1; then
-                _err "ERROR: helm lint failed ($extra_chart)"
-                ok=0
-            fi
-            if ! helm template "$TARGET-$extra_ns" "$target_dir/$extra_chart" \
-                -n "$extra_ns" -f "$target_dir/$extra_chart/values.yaml" >/dev/null 2>&1; then
-                _err "ERROR: helm template failed ($extra_chart)"
-                ok=0
-            fi
-        else
-            ok=0
-        fi
-    fi
-
     [ "$ok" = 1 ]
 }
 
@@ -583,7 +536,6 @@ check_chart_repos() {
         "https://blog.pavelsklenar.com/home-assistant-helm-chart"
         "oci://ghcr.io/imranr98/charts"
         "oci://ghcr.io/rancher/local-path-provisioner/charts/local-path-provisioner"
-        "https://kyverno.github.io/kyverno"
     )
     local ok=1 f repo chart chart_file
     _allowed() {
@@ -645,13 +597,6 @@ check_shell_yaml() {
             ok=0
         fi
     fi
-    if command -v ansible-lint >/dev/null 2>&1; then
-        if ! (cd "$INFRA_ROOT/ansible" && ansible-lint . >/dev/null 2>&1); then
-            _err "ERROR: ansible-lint failed"
-            (cd "$INFRA_ROOT/ansible" && ansible-lint . >&2) || true
-            ok=0
-        fi
-    fi
     if command -v yamllint >/dev/null 2>&1; then
         local yaml_out
         if ! yaml_out=$(yamllint -c "$INFRA_ROOT/.yamllint" \
@@ -663,12 +608,7 @@ check_shell_yaml() {
             "$INFRA_ROOT"/targets/srv0/k3s-edge/Chart.yaml \
             "$INFRA_ROOT"/targets/srv0/k3s-apps/values.yaml \
             "$INFRA_ROOT"/targets/srv0/k3s-apps/Chart.yaml \
-            "$INFRA_ROOT"/targets/srv0/k3s-common/Chart.yaml \
-            "$INFRA_ROOT"/targets/srv0/k3s-kyverno/Chart.yaml \
-            "$INFRA_ROOT"/targets/srv0/k3s-kyverno/values.yaml \
-            "$INFRA_ROOT"/targets/srv0/k3s-deploy-meta/Chart.yaml \
-            "$INFRA_ROOT"/targets/srv0/k3s-deploy-meta/values.yaml \
-            "$INFRA_ROOT"/ansible 2>&1); then
+            "$INFRA_ROOT"/targets/srv0/k3s-common/Chart.yaml 2>&1); then
             echo "$yaml_out" >&2
             _err "ERROR: yamllint failed"
             ok=0

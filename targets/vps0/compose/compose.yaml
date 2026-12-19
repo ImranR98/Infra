@@ -33,85 +33,6 @@ x-hardening: &hardening
 # the public-exposure tunnel conf as a real 0600 file under
 # ../../../config/vps0/public-exposure/.
 configs:
-    blackbox_config:
-        content: |
-            modules:
-              http_2xx:
-                prober: http
-                timeout: 5s
-                http:
-                  method: GET
-                  preferred_ip_protocol: ip4
-                  valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
-                  valid_status_codes: [200]
-    prometheus_config:
-        content: |
-            global:
-              scrape_interval: 30s
-              evaluation_interval: 30s
-            rule_files:
-              - /etc/prometheus/rules.yml
-            alerting:
-              alertmanagers:
-                - static_configs:
-                    - targets: ["alertmanager:9093"]
-            scrape_configs:
-              - job_name: external-blackbox
-                metrics_path: /probe
-                params:
-                  module: [http_2xx]
-                static_configs:
-                  - targets:
-                      - https://grafana.home.${BASE_SERVICES_DOMAIN}/api/health
-                      - https://ntfy.home.${BASE_SERVICES_DOMAIN}/v1/health
-                relabel_configs:
-                  - source_labels: [__address__]
-                    target_label: __param_target
-                  - source_labels: [__param_target]
-                    target_label: instance
-                  - target_label: __address__
-                    replacement: blackbox-exporter:9115
-    prometheus_rules:
-        content: |
-            groups:
-              - name: external-watchdog
-                rules:
-                  - alert: ExternalProbeFailing
-                    expr: probe_success == 0
-                    for: 2m
-                    labels:
-                      severity: critical
-                    annotations:
-                      summary: "External probe failing: {{ $$labels.instance }}"
-                  - alert: ExternalProbeSlow
-                    expr: probe_duration_seconds > 5
-                    for: 5m
-                    labels:
-                      severity: warning
-                    annotations:
-                      summary: "External probe slow: {{ $$labels.instance }}"
-                  - alert: ExternalProbeDataMissing
-                    expr: absent(probe_success)
-                    for: 5m
-                    labels:
-                      severity: critical
-                    annotations:
-                      summary: "External watchdog is not receiving probe metrics"
-    alertmanager_config:
-        content: |
-            global:
-              resolve_timeout: 5m
-            route:
-              receiver: ntfy
-              group_by: [alertname, instance]
-              group_wait: 30s
-              group_interval: 5m
-              repeat_interval: 4h
-            receivers:
-              - name: ntfy
-                webhook_configs:
-                  - url: https://ntfy.sh/${NTFY_FALLBACK_PREFIX}external_watchdog
-                    send_resolved: true
     traefik_dynamic:
         content: |
             http:
@@ -874,7 +795,7 @@ services:
         # Fetch Plausible stats over the local edge, not Cloudflare (Bot Fight Mode
         # can't be skipped there and would challenge this server-side request).
         extra_hosts:
-            - "plausible.${BASE_SERVICES_DOMAIN}:host-gateway"
+            - "plausible.imranr.dev:host-gateway"
         labels:
             - "traefik.enable=true"
             - "traefik.http.routers.obtainium_apps.rule=Host(`apps.obtainium.$BASE_SERVICES_DOMAIN`)"
@@ -1177,97 +1098,40 @@ services:
             - admin
         logging: *logging
 
-    # External watchdog: Prometheus probes srv0's public health endpoints via
-    # blackbox-exporter and Alertmanager sends alerts to the ntfy.sh fallback
-    # topic. This stays on vps0 so an srv0/Grafana/ntfy outage still alerts.
-    monitoring-fixperms:
-        image: alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
-        container_name: monitoring-fixperms
-        restart: no
-        cap_drop:
-            - ALL
-        cap_add:
-            - CHOWN
-            - FOWNER
-            - DAC_OVERRIDE
-        security_opt:
-            - no-new-privileges
-        volumes:
-            - ${COMPOSE_STATE_DIR}/monitoring/prometheus:/var/lib/prometheus
-            - ${COMPOSE_STATE_DIR}/monitoring/alertmanager:/var/lib/alertmanager
-        command: chown -R 65534:65534 /var/lib/prometheus /var/lib/alertmanager
-    blackbox-exporter:
-        image: docker.io/prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
-        container_name: blackbox-exporter
-        <<: *hardening
-        restart: unless-stopped
-        mem_limit: 128M
-        cpus: 0.25
-        command:
-            - --config.file=/etc/blackbox_exporter/blackbox.yml
-        configs:
-            - source: blackbox_config
-              target: /etc/blackbox_exporter/blackbox.yml
-        tmpfs:
-            - /tmp
-        networks:
-            - admin
-        logging: *logging
-
-    prometheus:
-        image: docker.io/prom/prometheus:v3.9.1@sha256:1f0f50f06acaceb0f5670d2c8a658a599affe7b0d8e78b898c1035653849a702
-        container_name: prometheus-vps0
-        user: "65534:65534"
+    # Uptime Kuma - Service Uptime Monitoring
+    uptime:
+        image: louislam/uptime-kuma:2.5.13@sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e
+        container_name: uptime
         <<: *hardening
         restart: unless-stopped
         mem_limit: 512M
         cpus: 0.5
-        command:
-            - --config.file=/etc/prometheus/prometheus.yml
-            - --storage.tsdb.path=/prometheus
-            - --storage.tsdb.retention.time=30d
+        healthcheck:
+            test: ["CMD", "node", "-e", "const net=require('net');const s=net.connect(3001,'127.0.0.1');s.on('connect',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),4000)"]
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 30s
         depends_on:
-            blackbox-exporter:
-                condition: service_started
-            monitoring-fixperms:
-                condition: service_completed_successfully
-        configs:
-            - source: prometheus_config
-              target: /etc/prometheus/prometheus.yml
-            - source: prometheus_rules
-              target: /etc/prometheus/rules.yml
+            - traefik
+        environment:
+            - PUID=$MY_UID
+            - PGID=$MY_UID
         volumes:
-            - ${COMPOSE_STATE_DIR}/monitoring/prometheus:/prometheus
-        tmpfs:
-            - /tmp
+            - ${COMPOSE_STATE_DIR}/uptime:/app/data/
+        labels:
+            - "traefik.docker.network=vps0_admin"
+            - "traefik.enable=true"
+            - "traefik.http.routers.uptime.rule=Host(`uptime.$CLOUD_SERVICES_DOMAIN`)"
+            - "traefik.http.routers.uptime.entrypoints=websecure"
+            - "traefik.http.routers.uptime.tls.certresolver=le"
+            - "traefik.http.routers.uptime.tls=true"
+            - "traefik.http.routers.uptime.middlewares=crowdsec-bouncer@file,authelia@file,geoblock@file"
+            - "traefik.http.services.uptime.loadbalancer.server.port=3001"
         networks:
             - admin
         logging: *logging
-
-    alertmanager:
-        image: docker.io/prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
-        container_name: alertmanager-vps0
-        user: "65534:65534"
-        <<: *hardening
-        restart: unless-stopped
-        mem_limit: 128M
-        cpus: 0.25
-        command:
-            - --config.file=/etc/alertmanager/alertmanager.yml
-            - --storage.path=/alertmanager
-        depends_on:
-            monitoring-fixperms:
-                condition: service_completed_successfully
-        configs:
-            - source: alertmanager_config
-              target: /etc/alertmanager/alertmanager.yml
-        volumes:
-            - ${COMPOSE_STATE_DIR}/monitoring/alertmanager:/alertmanager
-        tmpfs:
-            - /tmp
-        networks:
-            - admin
-        logging: *logging
+        # If services are unreachable: ufw allow from 172.19.0.0/24 to any port 443 proto tcp
 
     # D4TA archive agent: streams the vps0 Compose state to D4TA over the
     # public-exposure tunnel. The same generic image as the bigpc Compose

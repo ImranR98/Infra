@@ -158,105 +158,14 @@
     },
     {
       "customType": "regex",
-      "description": "Pinned Helm unittest plugin version in versions.env",
+      "description": "Pinned helm version in prereqs.sh",
       "managerFilePatterns": [
-        "/^versions\\.env$/"
+        "/scripts\\/prereqs\\.sh$/"
       ],
       "matchStrings": [
-        "HELM_UNITTEST_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
-      ],
-      "depNameTemplate": "helm-unittest/helm-unittest",
-      "datasourceTemplate": "github-releases",
-      "versioningTemplate": "semver"
-    },
-    {
-      "customType": "regex",
-      "description": "Pinned ansible-lint version in versions.env",
-      "managerFilePatterns": [
-        "/^versions\\.env$/"
-      ],
-      "matchStrings": [
-        "ANSIBLE_LINT_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
-      ],
-      "depNameTemplate": "ansible/ansible-lint",
-      "datasourceTemplate": "github-releases",
-      "versioningTemplate": "semver"
-    },
-    {
-      "customType": "regex",
-      "description": "Pinned Helm version in versions.env",
-      "managerFilePatterns": [
-        "/^versions\\.env$/"
-      ],
-      "matchStrings": [
-        "HELM_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+        "HELM_VERSION=\"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
       ],
       "depNameTemplate": "helm/helm",
-      "datasourceTemplate": "github-releases",
-      "versioningTemplate": "semver"
-    },
-    {
-      "customType": "regex",
-      "description": "Pinned Helmfile version in versions.env",
-      "managerFilePatterns": [
-        "/^versions\\.env$/"
-      ],
-      "matchStrings": [
-        "HELMFILE_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"
-      ],
-      "depNameTemplate": "helmfile/helmfile",
-      "datasourceTemplate": "github-releases",
-      "versioningTemplate": "semver"
-    },
-    {
-      "customType": "regex",
-      "description": "Pinned Kyverno CLI version in versions.env",
-      "managerFilePatterns": [
-        "/^versions\\.env$/"
-      ],
-      "matchStrings": [
-        "KYVERNO_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
-      ],
-      "depNameTemplate": "kyverno/kyverno",
-      "datasourceTemplate": "github-releases",
-      "versioningTemplate": "semver"
-    },
-    {
-      "customType": "regex",
-      "description": "Pinned kubeconform version in versions.env",
-      "managerFilePatterns": [
-        "/^versions\\.env$/"
-      ],
-      "matchStrings": [
-        "KUBECONFORM_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
-      ],
-      "depNameTemplate": "yannh/kubeconform",
-      "datasourceTemplate": "github-releases",
-      "versioningTemplate": "semver"
-    },
-    {
-      "customType": "regex",
-      "description": "Pinned yq version in versions.env",
-      "managerFilePatterns": [
-        "/^versions\\.env$/"
-      ],
-      "matchStrings": [
-        "YQ_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
-      ],
-      "depNameTemplate": "mikefarah/yq",
-      "datasourceTemplate": "github-releases",
-      "versioningTemplate": "semver"
-    },
-    {
-      "customType": "regex",
-      "description": "Pinned actionlint version in versions.env",
-      "managerFilePatterns": [
-        "/^versions\\.env$/"
-      ],
-      "matchStrings": [
-        "ACTIONLINT_VERSION=v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
-      ],
-      "depNameTemplate": "rhysd/actionlint",
       "datasourceTemplate": "github-releases",
       "versioningTemplate": "semver"
     },

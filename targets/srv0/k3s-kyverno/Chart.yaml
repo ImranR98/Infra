@@ -1,5 +1,0 @@
-apiVersion: v2
-name: srv0-kyverno-policies
-description: srv0 CEL policy set applied after the upstream Kyverno release.
-type: application
-version: 0.1.0

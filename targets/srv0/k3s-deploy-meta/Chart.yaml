@@ -1,5 +1,0 @@
-apiVersion: v2
-name: srv0-deploy-meta
-description: Records the locally deployed Git revision for srv0.
-type: application
-version: 0.1.0

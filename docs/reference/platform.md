@@ -10,30 +10,25 @@ target table shows one node.
 
 - One control plane with embedded etcd (`cluster-init: true`),
   `flannel-backend: wireguard-native`.
-- `ansible/k3s-host.yml` (role `k3s_host`) installs K3s, writes the common
-  server config and audit policy, starts the server, and labels the node
+- `scripts/k3s-server.sh` installs K3s, writes the common server config, applies
+  the audit policy, starts the server, and labels the node
   `infra.local/hostpath-main=true` and `infra.local/external-exposed=true`.
-- The same role applies sysctls and firewall ports/trusted CIDRs (API, etcd,
-  flannel, Traefik, kubelet, VPN subnets). Optional agent installs take explicit
-  `-e k3s_host_role=agent -e k3s_host_server_ip=<ip> -e k3s_host_token=<token>`.
-  `k3s_host_hostpath_main` and `k3s_host_external_exposed` default to true for
-  a server and false for an agent; override only when replacing the Main-data
-  owner. Ansible overwrites labels but does not clear an old node's label.
-  On server hosts it also installs the pinned deploy/validation tools from
-  `versions.env` plus the Helm plugins and chart repositories for the deploy
-  user.
+- `scripts/k3s-node-prep.sh` applies sysctls and firewall ports/trusted CIDRs
+  (API, etcd, flannel, Traefik, kubelet, VPN subnets).
+- `scripts/k3s-join.sh` adds a server or agent. `--hostpath-main` labels the
+  joining node; it does not remove the label from an old node, so remove that
+  manually when replacing the Main-data node. The label is a singleton.
 - `descheduler` stays deployed for multi-node taint cleanup; with one node it is
   a no-op. `system-upgrade-controller` owns K3s upgrades through the
   `server-plan`/`agent-plan` in `templates/system-upgrade.yaml`; install the
   controller with the official release manifests in
   [Operations: deploy](operations.md#deploy).
 - The admin kubeconfig is root-only; use `scripts/kubeconfig-unlock.sh`.
-- API audit logging is enabled by `ansible/roles/k3s_host/files/audit-policy.yaml`: exec/attach/
+- API audit logging is enabled by `scripts/k3s-audit-policy.yaml`: exec/attach/
   portforward are `RequestResponse`, Secrets/ConfigMaps are `Metadata` only, and
   the rest is metadata. The log is host-local at
   `/var/lib/rancher/k3s/server/logs/audit.log`, rotated by kube-apiserver
   (7 days, 7 backups, 100 MiB each); it is not shipped to Loki.
-- `scripts/update-node-ip.sh` remains only for the rare node-IP/etcd maintenance path.
 - etcd secrets encryption is enabled (`secrets-encryption: true`). The generated
   key lives in `/var/lib/rancher/k3s/server/cred/encryption-config.json`; it is
   covered by etcd snapshots and must travel with the server data dir when a
@@ -47,8 +42,8 @@ kept so additional nodes can be added. Before adding one:
 - verify etcd ports `2379/2380` and flannel ports;
 - keep exactly one node with `infra.local/hostpath-main=true`;
 - keep `nfs-server` and the static `hostpath` PVs on that Main-data node;
-- on the new control-plane node, set `k3s_host_hostpath_main=true` only when
-  replacing the Main-data owner; then remove the old node's label.
+- use `k3s-join.sh --hostpath-main` only when replacing the Main-data owner,
+  then remove the old node's label.
 
 ### MicroVM runtime
 
@@ -56,8 +51,8 @@ kept so additional nodes can be added. Before adding one:
 `kata-qemu-runtime-rs` RuntimeClass (Kata Containers, QEMU runtime-rs shim).
 The runtime version is pinned by `KATA_VERSION` in `scripts/kata-runtime.sh`
 and tracked by Renovate. Nodes must carry `katacontainers.io/kata-runtime=true`;
-the Ansible `k3s_host` role invokes the pinned runtime helper and adds the label by
-default (`k3s_host_kata_enabled` controls it). MicroVM workloads opt in by hardcoding
+`scripts/k3s-server.sh` and `scripts/k3s-join.sh` install Kata and add the label
+by default (`--skip-kata` opts out). MicroVM workloads opt in by hardcoding
 `runtimeClassName: kata-qemu-runtime-rs` in their pod YAML; there are no
 per-app runtime-class variables.
 
@@ -297,18 +292,15 @@ reviewing the entrypoint and documenting it in
 [Security review](security.md#accepted-risks). PVCs labelled
 `auto-backup: "true"` are copied by the backup task; use
 `backup.infra/exclude` for rebuildable caches and leave replaceable bulk data
-unlabelled (explicit `false` labels are also accepted).
+unlabelled.
 
 ## Helm
 
 Official upstream project charts and the maintained `bjw-s/app-template` are
 allowed; unmaintained or abandoned charts are not. `validate.sh` enforces the
-allowlist, validates values schemas, runs Helm unit tests, renders app-template
-HelmChart CRs, and runs Kyverno CLI policies. Pin
-`image.repository`/`image.tag` on app-version-sensitive charts so Renovate
-tracks the app, not just the chart. CRD-bearing infrastructure charts
-(Kyverno) are direct Helmfile releases under `targets/srv0/k3s-kyverno` with
-committed `Chart.lock` files; srv0 deployment is `scripts/deploy.sh`.
+allowlist and renders app-template HelmChart CRs so pod-security checks still
+apply. Pin `image.repository`/`image.tag` on app-version-sensitive charts so
+Renovate tracks the app, not just the chart.
 
 ## Compose targets
 

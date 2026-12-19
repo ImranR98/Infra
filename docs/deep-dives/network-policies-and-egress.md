@@ -55,17 +55,17 @@ Squid on `egress-proxy.base.svc.cluster.local:3128` (allowlist) or `:3129`
 
 Pods get addresses from the **pod CIDR** `10.42.0.0/16`; Services from the
 **service CIDR** `10.43.0.0/16` (K3s defaults, referenced throughout the repo and
-not overridden in `ansible/roles/k3s_host/templates/config.yaml.j2`). A Service ClusterIP
+not overridden in `scripts/k3s-server-config-common.yaml`). A Service ClusterIP
 is virtual: the dataplane DNATs a connection to it into one to a backend pod IP.
 `kube-dns` in `kube-system` resolves names such as
 `egress-proxy.base.svc.cluster.local` or `nextcloud` to Service IPs.
 
 `srv0` uses `flannel-backend: wireguard-native`
-(`ansible/roles/k3s_host/templates/config.yaml.j2`). Flannel is the **CNI** (Container
+(`scripts/k3s-server-config-common.yaml`). Flannel is the **CNI** (Container
 Network Interface): it assigns pod IPs and moves cross-node pod traffic,
 encrypted with WireGuard. The documented target table shows one node today, so
 most pod traffic is local veth/bridge traffic; multi-node plumbing is kept.
-`ansible/roles/k3s_host` opens the flannel ports `51820/udp`, `51821/udp`
+`scripts/k3s-node-prep.sh` opens the flannel ports `51820/udp`, `51821/udp`
 (commented "flannel-wireguard") and `8472/udp` ("flannel VXLAN", kept open
 even though the configured backend is `wireguard-native`).
 
@@ -126,7 +126,7 @@ outside the pod network need `ipBlock`.
 
 ## 2. Host and CNI plumbing on srv0
 
-`ansible/roles/k3s_host` configures the host firewall once per node. On
+`scripts/k3s-node-prep.sh` configures the host firewall once per node. On
 firewalld (srv0 uses firewalld + SELinux, `docs/reference/security.md`):
 
 1. Opens in the **default zone**: `80/tcp`, `443/tcp` (Traefik), `6443/tcp`
@@ -614,7 +614,7 @@ From LAN/VPN or srv0 host, test Traefik:
 ### Things that break traffic if changed accidentally
 
 - Removing `10.42.0.0/16`, `10.43.0.0/16`, or `10.100.0.0/24` from firewalld `trusted` or removing `lan-to-pods`.
-- Changing/removing K3s/flannel ports in the Ansible `k3s_host` role; removing the `9100` drop exposes unauthenticated node-exporter.
+- Changing/removing K3s/flannel ports in `k3s-node-prep.sh`; removing the `9100` drop exposes unauthenticated node-exporter.
 - Restoring broad `10.42/10.43` app egress, removing proxy ingress/`allow-egress-proxy`, or switching to `enforce` without ACLs/testing.
 - Renaming/moving namespaces (`PLATFORM_NAMESPACE`, `APPS_PRIVILEGED_NAMESPACE`, app namespaces) without updating policies/PVCs/PVs.
 - Changing `LAN_CIDR`/`BIGPC_HOST` without updating policies, `private-access`, NFS, HA/Frigate, llama-cpp EndpointSlice, and NO_PROXY. (Firewalld rules use fixed pod/service/VPN CIDRs, not these values.)
@@ -652,7 +652,7 @@ From LAN/VPN or srv0 host, test Traefik:
 | Per-component destination ingress | `targets/srv0/k3s-base/templates/{ntfy,authelia,crowdsec,cert-manager,monitoring-network-policies,falco,infra-health-exporter,nfs-server}.yaml` and app templates |
 | Traefik hostPorts/no Service/PROXY trust | `targets/srv0/k3s-base/templates/traefik.yaml` |
 | VPN hostNetwork server/DNS + NAT/firewall rules | `targets/srv0/k3s-base/templates/vpn.yaml`, `targets/srv0/k3s-base/files/ra-amneziawg-start.sh` |
-| Firewall ports/zones, `lan-to-pods`, sysctls; flannel backend/K3s config | `ansible/roles/k3s_host`, `ansible/roles/k3s_host/templates/config.yaml.j2` |
+| Firewall ports/zones, `lan-to-pods`, sysctls; flannel backend/K3s config | `scripts/k3s-node-prep.sh`, `scripts/k3s-server-config-common.yaml` |
 | Egress report script | `scripts/egress-report.sh` |
 | Edge routes/host inventory/private-access | `targets/srv0/k3s-edge/values.yaml`, `targets/srv0/k3s-edge/templates/{edge-routes,edge-middlewares}.yaml` |
 | Design docs | `docs/reference/platform.md#networkpolicy-model`, `docs/reference/security.md`, `docs/reference/operations.md#egress-proxy`, `docs/reference/apps.md`, `docs/deep-dives/edge-and-auth.md`, `docs/deep-dives/remote-access-vpn.md`, `docs/deep-dives/public-exposure-tunnel.md` |

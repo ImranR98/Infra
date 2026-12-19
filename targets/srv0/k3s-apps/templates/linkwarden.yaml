@@ -361,8 +361,6 @@ kind: PersistentVolumeClaim
 metadata:
   name: linkwarden-meili-pvc
   namespace: apps
-  labels:
-    auto-backup: "false"
   annotations:
     helm.sh/resource-policy: keep
 spec:

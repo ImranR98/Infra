@@ -1,4 +1,4 @@
-# Managed by Ansible (ansible/roles/compose_host).
+# Installed by targets/vps0/host-hardening/install.sh
 [DEFAULT]
 backend = systemd
 bantime = 1h

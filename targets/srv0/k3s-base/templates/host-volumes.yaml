@@ -46,8 +46,6 @@ kind: PersistentVolumeClaim
 metadata:
   name: {{ $pvc }}
   namespace: {{ .ns }}
-  labels:
-    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany
@@ -91,8 +89,6 @@ kind: PersistentVolumeClaim
 metadata:
   name: hostpath-main-node-media-pvc
   namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
-  labels:
-    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany

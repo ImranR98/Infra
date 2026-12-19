@@ -334,15 +334,13 @@ spec:
   policyTypes:
     - Ingress
 ---
-# Frigate recordings/clips. Explicitly excluded from backups: they are
+# Frigate recordings/clips. Deliberately NOT labelled auto-backup: they are
 # bulk, retention-managed media, not app state.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: frigate-media-pvc
   namespace: {{ .Values.APPS_PRIVILEGED_NAMESPACE }}
-  labels:
-    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany

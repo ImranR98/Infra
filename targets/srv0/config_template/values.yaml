@@ -225,7 +225,7 @@ FRIGATE_ADDITIONAL_CONFIG: |
       #   doorbell:
       #     ffmpeg:
       #       inputs:
-      #         - path: rtsp://user:password@<LAN_IP>:554/stream1
+      #         - path: rtsp://user:password@192.168.8.XX:554/stream1
       #           roles:
       #             - detect
       #             - record
@@ -256,7 +256,7 @@ FRIGATE_ADDITIONAL_CONFIG: |
       #   old_cam:
       #     ffmpeg:
       #       inputs:
-      #         - path: http://<LAN_IP>/cgi-bin/video.cgi?type=mjpeg
+      #         - path: http://192.168.8.XX/cgi-bin/video.cgi?type=mjpeg
       #           roles:
       #             - detect
       # Example 4: camera behind an exotic source via Frigate's go2rtc

@@ -1,8 +1,0 @@
-# Committed defaults for the srv0 Kyverno policy release. The upstream Kyverno
-# controller is installed first from its own release; these switches control
-# the CEL policies rendered by this chart.
-policies:
-  enabled: true
-  appSecurity: Deny
-  appResources: Audit
-  pvcBackupLabel: Audit

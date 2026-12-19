@@ -16,26 +16,15 @@ stated re-review trigger.
 
 ## Hard rules
 
-- **Provision hosts only via the local Ansible role playbooks** — if
-  `ansible-playbook` is missing, run `scripts/bootstrap-ansible.sh` once on the
-  host first, then run `ansible/k3s-host.yml` on K3s hosts and
-  `ansible/compose-host.yml` on Compose hosts after SSH'ing into the host; no
-  raw installers or ad-hoc joins. The old `scripts/k3s-*.sh` / `prereqs.sh`
-  bootstrap scripts were retired. See `docs/reference/platform.md#k3s-on-srv0`
-  and `docs/decisions/0003-ansible-provisioning.md`.
-- **Deploy srv0 from a clean local checkout with Helmfile** — use
-  `scripts/deploy.sh diff|apply`; never rely on a remote Git source or an
-  in-cluster Git poller. Existing K3s `HelmChart` CRs are health-gated by the
-  deploy verification step. See `docs/decisions/0001-local-push-deployment.md`.
+- **Provision nodes only via `scripts/k3s-server.sh`/`k3s-join.sh`** — no raw
+  installers or ad-hoc joins. See `docs/reference/platform.md#k3s-on-srv0`.
 - **Get kubeconfig access through `scripts/kubeconfig-unlock.sh`** — the admin
   kubeconfig stays root-only (0600). Never restore group/world access or a permanent
   `KUBECONFIG`.
 - **Leave `~/infra_state/` alone** — it holds `compose_live_state/` and
   `k3s_live_state/`.
 - **Keep secrets out of git** — `config/`, `compose.private.yaml`, and
-  `targets/*/compose/.env` are ignored. Optional backup config (`backup:`) lives
-  in the same gitignored config file; the chart keeps the stack disabled until it
-  is filled. See `docs/decisions/0002-gitignored-config.md` and
+  `targets/*/compose/.env` are ignored. See
   `docs/deep-dives/deploy-and-config-flow.md#2-configuration-and-secrets-model`.
 - **Don't read `config/` without explicit, section-scoped consent** — if a task
   can be done without reading anything under `config/`, do that instead of reading
@@ -52,21 +41,7 @@ stated re-review trigger.
   `memory:`/`cpu:` keys are rejected by `validate.sh`. Native app workloads also keep
   the security baseline (no token automount unless the API is used,
   `allowPrivilegeEscalation: false`, drop `ALL`, `RuntimeDefault` seccomp); validation
-  and Kyverno policies fail on regressions.
-- **Policy as code** — Kyverno 1.20 CEL policies live in
-  `targets/srv0/k3s-kyverno` and are tested with the same Kyverno CLI applied in
-  validation/CI. Use `policies.kyverno.io/v1` `ValidatingPolicy` resources, not
-  legacy `ClusterPolicy`. Pod Security Admission remains the namespace baseline.
-- **Backups** — scheduled D4TA State Backups write snapshots under
-  `state_backups/` (Syncthing-replicated). Label PVCs `auto-backup: "true"` for
-  snapshot discovery and use `backup.infra/exclude` for rebuildable caches;
-  replaceable bulk data stays unlabelled. Keep the `d4ta-flow-backup` RBAC in
-  `srv0-base`/`srv0-apps` scoped to Postgres dumps. See
-  `docs/decisions/0004-state-backups.md`.
-- **External watchdog** — vps0 runs Prometheus + blackbox-exporter +
-  Alertmanager with config in `targets/vps0/compose/compose.yaml` and alerts to
-  the external ntfy.sh fallback topic. Uptime Kuma was retired; do not add
-  UI-managed monitor state.
+  fails on regressions.
 - **Storage**: `nfs-apps` is the default RWX class, `local-apps` is the RWO local
   twin, and the static `hostpath` PV/PVCs pin the Main tree. Don't add other dynamic
   PVs or raw hostPath app data. Keep NFS exports narrow (LAN + pod CIDR; never `*`).
@@ -88,15 +63,8 @@ stated re-review trigger.
   auto-merged. Never hand-pin an app digest. See `docs/reference/operations.md#updates`.
 - **Helm**: official upstream project charts and maintained `bjw-s/app-template` are
   allowed; unmaintained charts are not. `validate.sh` renders app-template CRs through
-  the policy gate, validates values schemas, and runs Helm unit tests and Kyverno CLI.
-  Pin app-version-sensitive chart images so Renovate tracks the app. New
-  CRD-bearing infrastructure charts are installed as direct Helmfile releases with
-  `targets/srv0/k3s-*/Chart.yaml` lock files; Pin tool versions in `versions.env`.
-  See `docs/reference/platform.md#helm` and `docs/decisions/0001-local-push-deployment.md`.
-- **Routing and storage decisions are settled** — Traefik IngressRoutes and
-  in-cluster NFS are intentional (`docs/decisions/0006-traefik-and-nfs.md`).
-  Don't migrate to Gateway API or replace NFS without meeting the stated
-  re-review triggers.
+  the same pod-security gate. Pin app-version-sensitive chart images so Renovate
+  tracks the app. See `docs/reference/platform.md#helm`.
 - **D4TA is one suite, one host** — `data.<SERVICES_DOMAIN>` carries the dashboard and
   modules. Don't reintroduce per-app hosts/deployment names. Chart `0.1.5+` owns
   proxy env/labels; FL0W and its browser are broad, the other modules are strict.
@@ -118,11 +86,10 @@ stated re-review trigger.
   server-side on upgrades. Do not re-enable the addon or add a Traefik ClusterRole.
 - **PSA split** — `platform` and `apps-privileged` are the workload exception
   namespaces; `edge` is privileged because Traefik needs hostPorts, and
-  `system-upgrade`/`kube-system` are system exceptions. `base`, `apps` and
-  `kyverno` enforce `baseline`. Put new
-  hostNetwork/hostPath/hostPort/added-capability/`spc_t`/root workloads in the
-  exception namespaces, never back into `base`/`apps`. Keep the stable
-  `nfs-server.base.svc.cluster.local` alias for existing PVs when moving NFS.
+  `system-upgrade`/`kube-system` are system exceptions. `base` and `apps` enforce
+  `baseline`. Put new hostNetwork/hostPath/hostPort/added-capability/`spc_t`/root
+  workloads in the exception namespaces, never back into `base`/`apps`. Keep the
+  stable `nfs-server.base.svc.cluster.local` alias for existing PVs when moving NFS.
 - **App egress** — `apps` and `apps-privileged` allow DNS, public internet,
   same-namespace, apiserver and `base/ntfy`; do not restore broad `10.42/10.43`
   egress. Destination ingress policies are the app-to-app boundary. The proxy has a

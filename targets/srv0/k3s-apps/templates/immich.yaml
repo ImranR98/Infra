@@ -387,8 +387,6 @@ kind: PersistentVolumeClaim
 metadata:
   name: immich-library-nfs-pvc
   namespace: apps
-  labels:
-    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany
@@ -439,8 +437,6 @@ kind: PersistentVolumeClaim
 metadata:
   name: immich-external-media-pvc
   namespace: apps
-  labels:
-    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteMany
@@ -463,8 +459,6 @@ kind: PersistentVolumeClaim
 metadata:
   name: immich-ml-cache-pvc
   namespace: apps
-  labels:
-    auto-backup: "false"
 spec:
   accessModes:
     - ReadWriteOnce

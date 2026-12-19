@@ -66,8 +66,6 @@ kind: PersistentVolumeClaim
 metadata:
   name: remote-access-amneziawg-pvc
   namespace: {{ .Values.PLATFORM_NAMESPACE }}
-  labels:
-    auto-backup: "true"
 spec:
   accessModes:
     - ReadWriteMany
