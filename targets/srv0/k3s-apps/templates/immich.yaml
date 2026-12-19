@@ -109,7 +109,7 @@ spec:
             main:
               image:
                 repository: ghcr.io/immich-app/immich-machine-learning
-                tag: v3.4.3-rocm
+                tag: v4.0.0-rocm
               securityContext:
                 allowPrivilegeEscalation: false
                 capabilities:
