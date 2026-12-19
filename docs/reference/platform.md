@@ -2,7 +2,7 @@
 
 Back to [docs index](../README.md).
 
-`srv0` runs K3s; the non-K3s targets (`vps0`, `bigpc`, `pc`, `deck`, `rpi`) run
+`srv0` runs K3s; the non-K3s targets (`vps0`, `bigpc`, `pc`, `rpi`) run
 Docker Compose. The cluster is multi-node-capable even though the documented
 target table shows one node.
 
@@ -304,11 +304,14 @@ Renovate tracks the app, not just the chart.
 
 ## Compose targets
 
-`vps0`, `bigpc`, `pc`, `deck`, and `rpi` use Docker Compose from their own
-checkout. Always pass the machine-fact `targets/<t>/compose/.env`, plus
-`config/<t>/compose.env` where a `config_template` exists (`vps0`, `bigpc`;
-`srv0`'s sidecar uses `config/srv0/compose.env`). `pc`, `deck`, and `rpi` have no
-config env.
+`vps0`, `bigpc`, `pc`, and `rpi` use Docker Compose from their own checkout.
+Each host runs its remaining Infra stack through the `infra-compose.service`
+unit installed by `scripts/prereqs.sh`; the unit includes the machine-fact
+`targets/<t>/compose/.env`, plus `config/<t>/compose.env` where a
+`config_template` exists (`vps0`, `bigpc`; `srv0`'s sidecar uses
+`config/srv0/compose.env`). `pc` and `rpi` have no config env. Compose-host
+Syncthing spokes are device-level services outside this repo; `srv0` is the
+Syncthing hub.
 
 ## Observability stack
 

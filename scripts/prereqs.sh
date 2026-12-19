@@ -1,11 +1,7 @@
 #!/bin/bash
-# DESC: Install system prerequisites on THIS machine: packages (incl. the
-# NFS client dependencies), the pinned helm binary, Docker (official
-# bootstrap), and the machine-fact .env + host bind dirs for the local compose
-# target (hostname == target). Node/npm come from the distro only when no
-# working Node and no version manager (fnm/nvm/volta/asdf/mise) is already
-# present. Idempotent — re-run after repo changes that add compose bind dirs or
-# bump the pinned tooling versions.
+# DESC: Prepare this machine for an Infra target checkout: verify host
+# prerequisites, install/update pinned Helm, create runtime state dirs,
+# machine-fact .env/bind dirs, and the target's systemd Compose unit.
 set -euo pipefail
 
 # shellcheck source=scripts/common.sh
@@ -18,10 +14,13 @@ HELM_VERSION="3.22.2"
 usage() {
     echo "Usage: $(basename "$0")"
     echo
-    echo "Machine-local (no target): installs packages (incl. the NFS"
-    echo "client deps), helm, Docker, then prepares the compose state for this"
-    echo "machine's target (hostname-matched): machine-fact .env, host bind dirs"
-    echo "owned by \$MY_UID, and the traefik acme.json seed."
+    echo "Machine-local (no target): verifies host prerequisites, installs Helm,"
+    echo "prepares repo state/compose facts for this hostname's target, and"
+    echo "installs infra-compose.service for Compose targets."
+    echo
+    echo "Host prerequisites (install manually or with a device setup repo):"
+    echo "  Docker Engine + Compose v2, git, curl, jq, yq, python3, openssl,"
+    echo "  rsync, acl (setfacl), and target-specific NFS/WireGuard packages."
     exit "${1:-1}"
 }
 
@@ -32,47 +31,30 @@ case "${1:-}" in
 esac
 [ $# -le 1 ] || { echo "Error: unexpected arguments: $*" >&2; usage 2; }
 
-# Node only backs the manual Renovate run (scripts/renovate.sh), so prefer
-# whatever is already there: installing the distro packages on top of a version
-# manager (or an existing Node) shadows it and breaks the manager's per-shell
-# versions.
-install_node=true
-node_manager=""
-if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
-    install_node=false
-    echo "==> Using existing Node at $(command -v node)"
-else
-    for candidate in "${FNM_DIR:-$HOME/.local/share/fnm}" "$HOME/.fnm" \
-        "${NVM_DIR:-$HOME/.nvm}" "$HOME/.volta" "$HOME/.asdf" \
-        "$HOME/.local/share/mise"; do
-        if [ -d "$candidate" ]; then
-            node_manager="$candidate"
-            break
-        fi
-    done
-    if [ -n "$node_manager" ]; then
-        install_node=false
-        echo "==> Found Node version manager at $node_manager — not installing distro nodejs/npm"
-        echo "    Activate it to use Node (e.g. fnm env --use-on-cd, or nvm use)."
+echo "==> Verifying host prerequisites"
+missing=0
+for tool in docker git curl jq yq python3 openssl rsync setfacl; do
+    if command -v "$tool" >/dev/null 2>&1; then
+        echo "  [OK] $tool"
+        continue
+    fi
+    echo "  [MISSING] $tool"
+    missing=1
+done
+if command -v docker >/dev/null 2>&1; then
+    if $SU docker compose version >/dev/null 2>&1; then
+        echo "  [OK] docker compose"
+    else
+        echo "  [MISSING] docker compose plugin"
+        missing=1
     fi
 fi
-
-if command -v dnf >/dev/null 2>&1; then
-    PKG_CMD=(dnf install -y)
-    PACKAGES=(yq jq curl python3 openssl shellcheck yamllint git acl nfs-utils wireguard-tools)
-elif command -v apt-get >/dev/null 2>&1; then
-    $SU apt-get update -y
-    PKG_CMD=(apt-get install -y)
-    PACKAGES=(yq jq curl python3 openssl shellcheck yamllint git acl nfs-common wireguard-tools)
-else
-    echo "Error: neither dnf nor apt-get found — cannot install packages" >&2
+if [ "$missing" = 1 ]; then
+    echo "Error: install the missing host prerequisites first (see docs/reference/operations.md#first-boot)." >&2
     exit 1
 fi
-[ "$install_node" = true ] && PACKAGES+=(nodejs npm)
 
-echo "==> Installing packages"
-$SU "${PKG_CMD[@]}" "${PACKAGES[@]}"
-
+# ---- Pinned Helm -------------------------------------------------------------
 # Manage the helm that is first in PATH when it is a regular file we can write
 # (a user-local install can shadow /usr/local/bin); otherwise manage the
 # system-wide copy.
@@ -90,11 +72,7 @@ helm_version_of() {
         sed -n 's/^v\{0,1\}\([0-9][0-9.]*\).*/\1/p' | head -1 || true
 }
 
-helm_installed_version() {
-    helm_version_of "$helm_dest"
-}
-
-installed_helm="$(helm_installed_version)"
+installed_helm="$(helm_version_of "$helm_dest")"
 if [ "$installed_helm" != "$HELM_VERSION" ]; then
     if [ -n "$installed_helm" ]; then
         echo "==> Upgrading helm v$installed_helm -> v$HELM_VERSION"
@@ -123,21 +101,14 @@ if [ "$installed_helm" != "$HELM_VERSION" ]; then
     rm -rf /tmp/helm.tar.gz "/tmp/linux-${arch}"
 fi
 
-if ! command -v docker >/dev/null 2>&1 || ! $SU docker compose version >/dev/null 2>&1; then
-    echo "==> Installing Docker (official bootstrap)"
-    curl -fsSL --connect-timeout 30 --max-time 300 https://get.docker.com -o /tmp/get-docker.sh
-    $SU sh /tmp/get-docker.sh
-    rm -f /tmp/get-docker.sh
-fi
-$SU systemctl enable --now docker
-
 # ---- Local compose target prep (hostname-matched target only) ---------------
 local_target="$(hostname)"
 target_dir="$INFRA_ROOT/targets/$local_target"
 
 if [ -d "$target_dir/compose" ] && [ -f "$target_dir/compose/compose.yaml" ]; then
     compose_files=(-f "$target_dir/compose/compose.yaml")
-    [ -f "$target_dir/compose/compose.private.yaml" ] && compose_files+=(-f "$target_dir/compose/compose.private.yaml")
+    [ -f "$target_dir/compose/compose.private.yaml" ] &&
+        compose_files+=(-f "$target_dir/compose/compose.private.yaml")
 
     env_args=()
     ensure_machine_env "$local_target"
@@ -151,9 +122,9 @@ if [ -d "$target_dir/compose" ] && [ -f "$target_dir/compose/compose.yaml" ]; th
         $SU chmod 600 "$target_dir/compose/compose.private.yaml"
     fi
     env_args+=(--env-file "$target_dir/compose/.env")
-    # VARS-driven targets take the shared config env too (later file wins —
-    # facts would override any collision, which is the point).
-    [ -f "$INFRA_ROOT/config/$local_target/compose.env" ] && env_args=(--env-file "$INFRA_ROOT/config/$local_target/compose.env" "${env_args[@]}")
+    # Deployment config env comes before machine facts (facts win collisions).
+    [ -f "$INFRA_ROOT/config/$local_target/compose.env" ] &&
+        env_args=(--env-file "$INFRA_ROOT/config/$local_target/compose.env" "${env_args[@]}")
 
     echo "==> Resolving compose host bind dirs"
     # Host bind dirs come from `docker compose config` itself (the interpolated,
@@ -192,40 +163,49 @@ if [ -d "$target_dir/compose" ] && [ -f "$target_dir/compose/compose.yaml" ]; th
             echo "==> Seeded $acme_dir/acme.json"
         fi
     fi
+
+    # Compose targets get an independent systemd service for the Infra stack.
+    if [ "$local_target" != "srv0" ]; then
+        compose_bin="$(command -v docker)"
+        unit_compose=("$compose_bin" compose -p "$local_target")
+        if [ -f "$INFRA_ROOT/config/$local_target/compose.env" ]; then
+            unit_compose+=(--env-file "config/$local_target/compose.env")
+        fi
+        unit_compose+=(-f "targets/$local_target/compose/compose.yaml")
+        if [ -f "$target_dir/compose/compose.private.yaml" ]; then
+            unit_compose+=(-f "targets/$local_target/compose/compose.private.yaml")
+        fi
+        unit_compose+=(--env-file "targets/$local_target/compose/.env")
+
+        unit_tmp="$(mktemp)"
+        cat >"$unit_tmp" <<EOF
+[Unit]
+Description=Infra Compose stack ($local_target)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=$INFRA_ROOT
+ExecStart=${unit_compose[*]} up -d --remove-orphans
+ExecStop=${unit_compose[*]} down
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target
+EOF
+        $SU install -m 0644 "$unit_tmp" /etc/systemd/system/infra-compose.service
+        rm -f "$unit_tmp"
+        $SU systemctl daemon-reload
+        $SU systemctl enable infra-compose.service >/dev/null
+        echo "==> Installed and enabled infra-compose.service"
+    fi
 fi
 
-echo "==> Verifying prerequisites"
-missing=0
-for tool in docker yq jq curl python3 openssl shellcheck yamllint node npm npx; do
-    if command -v "$tool" >/dev/null 2>&1; then
-        echo "  [OK] $tool"
-        continue
-    fi
-    case "$tool" in
-        node | npm | npx)
-            # A detected version manager owns Node; it is just not initialized
-            # in this non-interactive shell, so this is not a failed prereq.
-            if [ -n "$node_manager" ]; then
-                echo "  [SKIP] $tool (version manager at $node_manager is not initialized)"
-                continue
-            fi
-            ;;
-    esac
-    echo "  [MISSING] $tool"
-    missing=1
-done
-helm_now="$(command -v helm 2>/dev/null || true)"
-helm_now_version="$(helm_version_of "$helm_now")"
-if [ "$helm_now_version" = "$HELM_VERSION" ]; then
-    echo "  [OK] helm v$helm_now_version ($helm_now)"
-else
-    echo "  [MISMATCH] active helm v${helm_now_version:-missing} at ${helm_now:-<not found>} (want v$HELM_VERSION)"
-    missing=1
+if ! command -v npx >/dev/null 2>&1; then
+    echo "Note: npx not found; install Node.js if you run scripts/renovate.sh locally."
 fi
-if $SU docker compose version >/dev/null 2>&1; then
-    echo "  [OK] docker compose"
-else
-    echo "  [MISSING] docker compose"
-    missing=1
-fi
-exit $missing
+
+echo "==> Prerequisites ready (helm v$HELM_VERSION)"

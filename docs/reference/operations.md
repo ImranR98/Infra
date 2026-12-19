@@ -8,6 +8,25 @@ Configuration and secret layout live in
 
 ## First boot
 
+### Host prerequisites
+
+Each machine must already be bootstrapped at the OS/user level before running
+Infra setup. A separate device-provisioning repo can provide this, or install
+manually:
+
+- Docker Engine and the Compose v2 plugin (all Compose targets and the srv0
+  public-exposure sidecar)
+- packages: `git`, `curl`, `jq`, `yq`, `python3`, `openssl`, `rsync`, `acl`
+  (`setfacl`), the target distro's NFS client package (`nfs-utils`/`nfs-common`),
+  and `wireguard-tools`; optional `shellcheck`/`yamllint` for local validation
+- Node.js/`npx` only if you run `scripts/renovate.sh` locally
+- hostname matching the target name (`srv0`, `vps0`, etc.), with Docker enabled
+  and systemd available
+
+`scripts/prereqs.sh` verifies these prerequisites, installs/updates pinned Helm,
+creates runtime state dirs and Compose facts/binds, and installs/enables the
+`infra-compose.service` systemd unit for Compose targets.
+
 Run on each machine:
 
 ```bash
@@ -127,38 +146,24 @@ see [Edge routing and authentication](../deep-dives/edge-and-auth.md).
 
 ### Compose targets
 
-Run from the repo root, on the target, with sudo:
+`scripts/prereqs.sh` installs and enables a per-host
+`infra-compose.service` containing the target's Compose file, config env
+(`vps0`/`bigpc`), machine-fact `.env`, and `vps0` private overlay. After
+validating/rendering any changed config (and rerunning `scripts/prereqs.sh` if
+the target's Compose files or overlays changed), deploy/update on the target:
 
 ```bash
-# vps0
-sudo docker compose \
-  --env-file config/vps0/compose.env \
-  -f targets/vps0/compose/compose.yaml \
-  -f targets/vps0/compose/compose.private.yaml \
-  --env-file targets/vps0/compose/.env \
-  up -d --remove-orphans
-
-# bigpc
-sudo docker compose \
-  --env-file config/bigpc/compose.env \
-  -f targets/bigpc/compose/compose.yaml \
-  --env-file targets/bigpc/compose/.env \
-  up -d
-
-# deck
-sudo docker compose \
-  -f targets/deck/compose/compose.yaml \
-  --env-file targets/deck/compose/.env \
-  up -d
-
-# pc / rpi (no config env)
-sudo docker compose \
-  -f targets/pc/compose/compose.yaml \
-  --env-file targets/pc/compose/.env \
-  up -d
+bash scripts/validate.sh <target>
+sudo systemctl restart infra-compose.service
+sudo systemctl status --no-pager infra-compose.service
 ```
 
-`srv0`'s public-exposure sidecar:
+Inspect logs/containers with `sudo journalctl -u infra-compose.service` and
+`sudo docker compose ... ps/logs` using the flags embedded in the unit. On
+`vps0`, run `bash scripts/render-vps0-authelia.sh` before restarting the service
+when Authelia config changes.
+
+`srv0`'s public-exposure sidecar remains managed directly:
 
 ```bash
 sudo docker compose \
@@ -167,8 +172,6 @@ sudo docker compose \
   --env-file targets/srv0/compose/.env \
   up -d
 ```
-
-Repeat the same flags for `ps`, `logs -f`, `down`, and `up -d <service>`.
 
 ### Verify
 
@@ -382,7 +385,7 @@ scheduler with a healthy HTTP endpoint remains an accepted gap.
 
 | Script | Where | Purpose |
 |---|---|---|
-| `prereqs.sh` | any machine | Packages, Helm, Docker, machine-fact `.env`, state dirs |
+| `prereqs.sh` | any machine | Verify prerequisites, install Helm, machine-fact `.env`, state dirs, `infra-compose.service` |
 | `init-config.sh` | any machine | Copy config templates; `--detect` sets srv0 `MY_UID` |
 | `validate.sh` | any machine | Deploy preflight: config, Helm render, image and security policy |
 | `kubeconfig-unlock.sh` | srv0 | Temporary dev kubeconfig; root-only admin config stays 0600 |

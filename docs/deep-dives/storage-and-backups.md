@@ -123,8 +123,10 @@ restores use the deploy user's tree, not root's `HOME`. `scripts/common.sh`
 exports `STATE_ROOT` (default `INFRA_STATE_DIR`), `COMPOSE_STATE_DIR`
 (`$STATE_ROOT/compose_live_state`), and `K3S_STATE_DIR`
 (`$STATE_ROOT/k3s_live_state`). `scripts/prereqs.sh` creates the state dirs
-(`compose_live_state`, `k3s_live_state`, `k3s_live_state/app-data`) and installs
-NFS client packages (`nfs-utils`/`nfs-common`).
+(`compose_live_state`, `k3s_live_state`, `k3s_live_state/app-data`); host
+bootstrap must already provide NFS client packages (`nfs-utils`/`nfs-common`)
+and the other host prerequisites listed in
+[Operations: first boot](../reference/operations.md#first-boot).
 
 ### Storage classes
 **`nfs-apps`** (`csi-driver-nfs.yaml`) is the default class: `provisioner:
@@ -445,9 +447,10 @@ fires when `State Backups` or `YTMusic Downloads` is older than 48 hours
 (`172800` s), or `Wine Game Saves` is older than 8 days (`691200` s).
 
 ### Syncthing replication (AR-1)
-Syncthing runs on `srv0` (hostNetwork pod in `apps-privileged`, mounting Main
-and `deviceSync` PVs) and on `pc`, `bigpc`, `deck` (Compose, binding host home
-and extra bigpc paths). AR-1 accepts that `Main/Infra` — including `config/`
+The Syncthing hub runs on `srv0` (hostNetwork pod in `apps-privileged`, mounting
+Main and `deviceSync` PVs). Compose-host Syncthing spokes run as device-level
+services outside this repo, binding host home and extra device paths. AR-1
+accepts that `Main/Infra` — including `config/`
 and `state_backups/` — syncs to trusted remote devices as a `sendreceive`
 folder. `.stignore` contains `state_backups/restic/locks`, `*.cookies.json`,
 and `*.sync-conflict*`. Syncthing is replication, **not** a snapshot
@@ -613,8 +616,8 @@ ssh root@<VPS0_HOST> 'du -sh /root/infra_state/compose_live_state'
 
 Also check Grafana alert rules/contact points and FL0W logs/metrics for State
 Backups (e.g. `kubectl -n apps-privileged logs deploy/d4ta-flow --tail=100`);
-Compose targets use `docker compose ... ps` or `config --format yaml` with
-deploy flags.
+Compose targets use `sudo systemctl status infra-compose.service` and
+`docker compose ... ps` or `config --format yaml` with the unit's flags.
 
 ---
 ## 9. Checklist after storage changes
@@ -663,6 +666,6 @@ deploy flags.
 | Restore/env/prereqs/UID scripts | `scripts/{state-restore,common,prereqs,init-config}.sh` |
 | K3s node labels | `scripts/k3s-server.sh`, `scripts/k3s-join.sh` |
 | Storage/backup alerts | `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml` |
-| Syncthing ignore/Compose services | `.stignore`, `targets/{pc,bigpc,deck}/compose/compose.yaml` |
-| Compose state bind mounts | `targets/vps0/compose/compose.yaml`, `targets/{bigpc,rpi}/compose/compose.yaml` |
+| Syncthing ignore/hub app | `.stignore`, `targets/srv0/k3s-apps/templates/syncthing.yaml`; spoke Syncthing is device-level |
+| Compose state bind mounts | `targets/vps0/compose/compose.yaml`, `targets/{bigpc,pc,rpi}/compose/compose.yaml` |
 | Design docs | `docs/reference/platform.md#storage`, `docs/reference/operations.md#backups`, `docs/reference/apps.md`, `docs/reference/security.md`, `docs/deep-dives/remote-access-vpn.md` |

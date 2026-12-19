@@ -4,8 +4,8 @@ This is the starting page for the documentation. It gives the system overview,
 request paths, and a map of the deep dives and reference pages.
 
 The documented targets run two orchestrators and one public edge. `srv0` runs the
-Kubernetes workloads; `vps0` is the public entry point; `bigpc`, `pc`, `deck`, and
-`rpi` are Compose satellites.
+Kubernetes workloads; `vps0` is the public entry point; `bigpc`, `pc`, and `rpi`
+are Compose satellites.
 
 ## Docs map
 
@@ -31,8 +31,7 @@ controls.
 | `srv0` | Main server: K3s cluster, shared storage, observability and most long-lived apps | K3s + Compose sidecar for the public-exposure client |
 | `vps0` | Public VPS: edge, public apps and the public-exposure hub | Compose |
 | `bigpc` | Gaming PC: local model inference via llama.cpp (ROCm) and the D4TA archive agent | Compose |
-| `pc` | Developer laptop: Syncthing and local llama.cpp (Intel SYCL) | Compose |
-| `deck` | Steam Deck: Syncthing | Compose |
+| `pc` | Developer laptop: local llama.cpp (Intel SYCL) | Compose |
 | `rpi` | Raspberry Pi 400: camera stream feeding the NVR | Compose |
 
 ![Architecture overview](../architecture.svg)
@@ -81,7 +80,7 @@ without a forward-auth filter where they provide their own authentication.
   non-major updates after `test`, Infra PRs are a manual gate.
 - **Backup/archive jobs** run on a schedule in `apps` and write snapshots under
   `state_backups/`.
-- **Syncthing** on `srv0`, `pc`, `bigpc`, and `deck` replicates selected data.
+- **Syncthing** on `srv0` is the hub; Compose-host Syncthing spokes are managed outside this repo.
 - **NFS** on `srv0` backs the `nfs-apps` StorageClass for shared app state.
 
 ## Tunnels and remote access

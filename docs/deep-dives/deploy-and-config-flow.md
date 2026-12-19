@@ -12,7 +12,8 @@ template/config-split, HelmChart-CR, or Compose-sidecar model.
 
 There is **no build and no CI deploy step**: edit committed templates/charts,
 fill the gitignored config, run `bash scripts/validate.sh <target>`, then run
-`helm upgrade` on `srv0` or `docker compose up -d` on the target; most `srv0`
+`helm upgrade` on `srv0` or `systemctl restart infra-compose.service` on a
+Compose target; most `srv0`
 releases install **`HelmChart` custom resources** that K3s installs
 asynchronously, so `helm upgrade` success is only half a deploy.
 
@@ -24,9 +25,9 @@ committed change (templates, charts, Compose, docs, scripts)
       PSA/pod security · resource tiers · images · chart repos · shell/YAML style
   ├─ srv0: unlock kubeconfig → SUC → helm base → apps → edge (HelmChart CRs async)
   │        → verify helmcharts, rollouts, pods, /readyz, warnings
-  └─ Compose: docker compose --env-file config/<t>/compose.env -f targets/<t>/compose/compose.yaml
-              [ -f .../compose.private.yaml ] --env-file targets/<t>/compose/.env
-              up -d [--remove-orphans] → containers healthy
+  └─ Compose: systemctl restart infra-compose.service
+              (ExecStart runs docker compose with target env/overlay files
+              up -d --remove-orphans) → containers healthy
 ```
 
 Snippets use placeholders: `<target>`, `<SERVICES_DOMAIN>`,
@@ -43,8 +44,7 @@ committed files.
 | `srv0` | Main server: K3s, storage, observability, most long-lived apps | K3s + public-exposure Compose sidecar | `k3s-base/`, `k3s-apps/`, `k3s-edge/`, `k3s-common/`, `compose/`, `config_template/` |
 | `vps0` | Public VPS: public edge, public apps, public-exposure hub | Compose | `compose/`, `config_template/`, `docker-prune/`, `host-hardening/` |
 | `bigpc` | Gaming PC: llama.cpp (ROCm), D4TA archive agent | Compose | `compose/`, `config_template/` |
-| `pc` | Laptop: Syncthing, llama.cpp (Intel SYCL) | Compose | `compose/`, `compose/llama-models.ini` |
-| `deck` | Steam Deck: Syncthing | Compose | `compose/` |
+| `pc` | Laptop: llama.cpp (Intel SYCL) | Compose | `compose/`, `compose/llama-models.ini` |
 | `rpi` | Raspberry Pi 400: go2rtc camera stream | Compose | `compose/`, `compose/files/go2rtc/` |
 
 - `scripts/` — entrypoints/helpers (`prereqs.sh`, `init-config.sh`, `validate.sh`, `check-images.sh`, `kubeconfig-unlock.sh`, K3s bootstrap/join, keygen, Renovate, restores, `common.sh`, `config.sh`, `repos.sh`).
@@ -90,7 +90,6 @@ Per-target config files and consumers:
 | `vps0` | `compose.env`, `authelia/`, `public-exposure/`, `d4ta-agent/agent.json` | Compose; rendered Authelia config; optional D4TA agent profile |
 | `bigpc` | `compose.env`, `d4ta-agent/agent.json` | Compose; D4TA archive agent |
 | `pc` | none | machine-fact `.env` only |
-| `deck` | none | machine-fact `.env` only |
 | `rpi` | none | machine-fact `.env` only |
 
 `srv0`'s `values.yaml` is passed to `srv0-base`, `srv0-apps`, and `srv0-edge`
@@ -105,9 +104,9 @@ There is **no encryption or substitution step**. Filled files are final YAML/dot
 
 Machine facts are generated, not hand-edited. `ensure_machine_env` (`scripts/common.sh`), called by `scripts/prereqs.sh` for the hostname-matched local Compose target, writes `targets/<t>/compose/.env` (mode `0600`) with `MY_UID` (root defaults to 1000), `DOCKER_GID`, `MY_USERNAME`, `INFRA_STATE_DIR` (normally `~/infra_state`, resolved from the checkout owner's home even under sudo), `STATE_ROOT` (defaults to `INFRA_STATE_DIR`), `COMPOSE_STATE_DIR` (`$STATE_ROOT/compose_live_state`), and `K3S_STATE_DIR` (`$STATE_ROOT/k3s_live_state`). `COMPOSE_PROFILES` is not generated there; it lives in `config/vps0/compose.env`, where Compose reads it to enable the optional `d4ta-agent` profile without `--profile`. Leave `~/infra_state` alone.
 
-Compose always needs **both** env files: deployment values `--env-file config/<t>/compose.env` (where a template exists) and machine facts `--env-file targets/<t>/compose/.env` (facts last so they win collisions). Passing any `--env-file` disables automatic `.env` discovery, and the repo-root `.env` is not the target's `.env`; omitting facts interpolates `${MY_UID}`, `${COMPOSE_STATE_DIR}`, etc. as empty. `vps0`'s deploy command also passes `-f targets/vps0/compose/compose.private.yaml`, a gitignored local overlay that `prereqs.sh` chmods to `0600` only if it exists and `validate.sh` includes only when present; a checkout without the file fails the hard-coded deploy command. `pc`/`deck`/`rpi` have no config env.
+Compose always needs **both** env files: deployment values `--env-file config/<t>/compose.env` (where a template exists) and machine facts `--env-file targets/<t>/compose/.env` (facts last so they win collisions). Passing any `--env-file` disables automatic `.env` discovery, and the repo-root `.env` is not the target's `.env`; omitting facts interpolates `${MY_UID}`, `${COMPOSE_STATE_DIR}`, etc. as empty. `vps0`'s Compose files include `-f targets/vps0/compose/compose.private.yaml`, a gitignored local overlay that `prereqs.sh` chmods to `0600` only if it exists and `validate.sh` includes only when present. `pc`/`rpi` have no config env.
 
-`prereqs.sh` also installs packages, checksum-verified Helm (`HELM_VERSION`), Docker (Node only if no working Node/version manager exists), creates state dirs, creates/chowns host bind dirs found in `docker compose config` **only when they are under `$STATE_ROOT/`** (binds outside the state tree are left alone), makes `config/` files mounted by the local Compose file readable by `$MY_UID`, and seeds `${COMPOSE_STATE_DIR}/traefik/acme/acme.json` for the vps0 `/acme` mount. Rerun it after adding state bind dirs or bumping pinned tooling.
+`prereqs.sh` verifies host prerequisites (Docker/Compose and baseline tools are installed separately or by a device setup repo), installs/updates checksum-verified Helm (`HELM_VERSION`), creates state dirs, creates/chowns host bind dirs found in `docker compose config` **only when they are under `$STATE_ROOT/`** (binds outside the state tree are left alone), makes `config/` files mounted by the local Compose file readable by `$MY_UID`, seeds `${COMPOSE_STATE_DIR}/traefik/acme/acme.json` for the vps0 `/acme` mount, and installs/enables `infra-compose.service` for Compose targets. Rerun it after adding state bind dirs, Compose files/overlays, or bumping pinned tooling.
 
 ### 2.3 Real files under `config/<t>/`
 
@@ -169,7 +168,7 @@ Checks, in order:
 5. **Compose** (when `targets/<t>/compose` exists): if `config/<t>` exists, every `../../../config/...` mount source in `compose.yaml` (and `compose.private.yaml`) must exist; if `docker compose` and real env files exist (including `targets/<t>/compose/.env`), run `docker compose ... config --quiet` with config env (if present), all present Compose files, and machine facts. Skips without gitignored files.
 6. **Shell/YAML style** when installed: `shellcheck` over `scripts/` and `targets/` `*.sh`; `yamllint` (`.yamllint`) over config templates, chart values/Chart files, and `k3s-base/files`.
 
-Targets: `srv0` gets K3s/Helm + config + compose checks; `vps0` config + compose (including private overlay) + cross-target; `bigpc` config + compose; `deck`/`pc`/`rpi` compose only (all get repo-wide image/shell/YAML checks). Validation is not exhaustive: only app-template HelmChart CRs are rendered, and Compose rendering is skipped without real env files — run it on the target checkout before deploying.
+Targets: `srv0` gets K3s/Helm + config + compose checks; `vps0` config + compose (including private overlay) + cross-target; `bigpc` config + compose; `pc`/`rpi` compose only (all get repo-wide image/shell/YAML checks). Validation is not exhaustive: only app-template HelmChart CRs are rendered, and Compose rendering is skipped without real env files — run it on the target checkout before deploying.
 
 ---
 
@@ -252,10 +251,12 @@ Also check `kubectl -n edge get certificate edge-tls` and `kubectl -n edge get i
 
 ## 5. Compose targets deploy
 
-Run the canonical per-target `docker compose` commands from
-[Operations: Compose targets](../reference/operations.md#compose-targets) on the
-target host. They include the deployment env file (where a template exists) and
-the generated machine-fact `.env`; `vps0` also passes its private overlay.
+`scripts/prereqs.sh` installs a per-host `infra-compose.service` with the
+canonical per-target `docker compose` flags from
+[Operations: Compose targets](../reference/operations.md#compose-targets)
+(deployment env where present, all Compose files including `vps0`'s private
+overlay, and generated machine-fact `.env`). Deploy/update by restarting that
+service on the target host.
 
 Repeat the flags for `ps`, `logs -f`, `down`, and `up -d <service>`.
 `--remove-orphans` on vps0 removes containers from removed/renamed services.
@@ -282,12 +283,13 @@ concatenates `targets/vps0/compose/files/authelia/configuration.base.yml` +
 rules from `config/vps0/authelia/access_control.yml` + `${...}` values from
 `config/vps0/compose.env` into
 `$COMPOSE_STATE_DIR/authelia/config/configuration.yml` (`0600`). Run it before
-`docker compose up` after changing Authelia rules/env; `--check` verifies the
-live file without printing it.
+restarting `infra-compose.service` after changing Authelia rules/env; `--check`
+verifies the live file without printing it.
 
 Editing committed Compose or `config/` env values takes effect on the next
-`docker compose up -d` (Compose recreates changed containers; add service
-names to limit scope). After a Compose deploy that replaced an image, prune
+`systemctl restart infra-compose.service` (Compose recreates changed
+containers; rerun `scripts/prereqs.sh` first if Compose file paths/overlays
+changed). After a Compose deploy that replaced an image, prune
 with `sudo docker image prune -af --filter until=336h` (vps0 also runs it
 monthly via `targets/vps0/docker-prune`; Kubernetes uses kubelet GC).
 
@@ -301,8 +303,8 @@ monthly via `targets/vps0/docker-prune`; Kubernetes uses kubelet GC).
 | Add/change route | `k3s-edge/values.yaml` `EDGE_ROUTES`; middlewares in `edge-middlewares.yaml`/`rate-limits.yaml`; vps0 app labels in vps0 Compose | `validate.sh srv0` (and `vps0` if touched) | `helm upgrade --install srv0-edge ...`; edge-tls reissues; wait Certificate Ready |
 | Bump upstream chart / add HelmChart CR | chart template `HelmChart` `spec.version` (and pinned app image tag if needed); `Chart.yaml`/`Chart.lock` for deps; Traefik bump needs CRD helper | `validate.sh srv0` | Traefik: `apply-traefik-crds.sh` before `srv0-base`; deploy owning release; cleanup installer identities; verify |
 | Change platform/base resource | `k3s-base/templates/*.yaml`, `values.yaml`, or `files/` (alerting/Falco) | `validate.sh srv0` | `helm upgrade --install srv0-base ...`; verify async HelmCharts/rollouts/events |
-| Change Compose app / vps0 dynamic config | `targets/<t>/compose/compose.yaml`/`files/`; new vars in `config_template/compose.env` + `config/<t>/compose.env` | `validate.sh <t>` | exact Compose command for target; prune old images on vps0 |
-| Rotate/change secret | `config/<t>/...`; update template too for a new key; vps0 Authelia rules re-render | `validate.sh <t>` | redeploy owning release or `docker compose up -d`; keygen for tunnel keys |
+| Change Compose app / vps0 dynamic config | `targets/<t>/compose/compose.yaml`/`files/`; new vars in `config_template/compose.env` + `config/<t>/compose.env` | `validate.sh <t>` | restart `infra-compose.service` (rerun `prereqs.sh` if overlays/paths changed); prune old images on vps0 |
+| Rotate/change secret | `config/<t>/...`; update template too for a new key; vps0 Authelia rules re-render | `validate.sh <t>` | redeploy owning release or restart `infra-compose.service`; keygen for tunnel keys |
 | Add/update app image | committed pin (template/Compose/D4TA values); app repo publishes digest | `check-images.sh` / `validate.sh` | merge Renovate Infra PR after review/validate, then deploy owner |
 
 **srv0 app.** Prefer an official chart or `bjw-s/app-template`; native
@@ -358,8 +360,8 @@ in the UI.
 Traefik dynamic config is the inline `configs.traefik_dynamic.content` block;
 service labels define vps0 routers. For Authelia edit
 `config/vps0/authelia/`, run `render-vps0-authelia.sh` on vps0, then deploy.
-Rerun `prereqs.sh` if you added host bind dirs. Validate and deploy with exact
-flags (vps0 includes private overlay and `--remove-orphans`).
+Rerun `prereqs.sh` if you added host bind dirs or Compose files/overlays.
+Validate and deploy by restarting `infra-compose.service` on the target.
 
 **Secret rotation.** Update `config/<t>/...` (template first for new keys).
 Validate (key names only). Redeploy the owning release/target. Startup-read
@@ -586,7 +588,7 @@ kubectl -n base logs deploy/egress-proxy --tail=100
 Use `kubectl get secret -o name` for names only; never `-o yaml`/`json` on
 Secrets or `helm get values`/`helm get manifest` on a shared screen.
 
-Compose targets (same flags as deploy; omit config env for deck/pc/rpi, add
+Compose targets (omit config env for pc/rpi, add
 `-f compose.private.yaml` for vps0):
 
 ```bash
@@ -611,7 +613,7 @@ which can expose environment secrets.
 | Config/secrets layout, first boot | `docs/deep-dives/deploy-and-config-flow.md` sections 1–2, `AGENTS.md` |
 | Validation/preflight/CI | `scripts/validate.sh`, `scripts/check-images.sh`, `.github/workflows/validate.yml` |
 | Config init, shared env/readers | `scripts/init-config.sh`, `scripts/common.sh`, `scripts/config.sh`, `scripts/repos.sh` |
-| Machine prerequisites/tools | `scripts/prereqs.sh` |
+| Machine prerequisites/tools | host-provided Docker/Compose + packages; `scripts/prereqs.sh` verifies, installs Helm, prepares state and `infra-compose.service` |
 | K3s bootstrap/node config | `scripts/k3s-server.sh`, `k3s-node-prep.sh`, `k3s-join.sh`, `k3s-server-config-common.yaml`, `k3s-audit-policy.yaml` |
 | Kubeconfig unlock/lock | `scripts/kubeconfig-unlock.sh` |
 | Base chart | `targets/srv0/k3s-base/` |
@@ -623,7 +625,7 @@ which can expose environment secrets.
 | SUC Plans / K3s pins | `targets/srv0/k3s-base/templates/system-upgrade.yaml`, `docs/reference/operations.md#deploy` |
 | Renovate CronJob + wrappers | `targets/srv0/k3s-base/templates/renovate.yaml`, `targets/srv0/k3s-base/files/renovate-run.sh`, `targets/srv0/k3s-base/files/renovate-notify.js` |
 | Renovate policy/on-demand | `renovate.json`, `renovate-preset.json`, `scripts/renovate.sh`, `scripts/repos.sh` |
-| Compose targets | `targets/{vps0,bigpc,pc,deck,rpi}/` |
+| Compose targets | `targets/{vps0,bigpc,pc,rpi}/` |
 | vps0 Authelia renderer | `scripts/render-vps0-authelia.sh`, `targets/vps0/compose/files/authelia/` |
 | Public-exposure keys/confs | `scripts/public-exposure-keygen.sh`, `scripts/preboot.sh`, `docs/deep-dives/public-exposure-tunnel.md` |
 | Remote-access profiles | `scripts/remote-access-client.sh`, `docs/deep-dives/remote-access-vpn.md` |

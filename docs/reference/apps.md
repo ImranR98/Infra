@@ -19,8 +19,7 @@ deep dives on [edge/auth](../deep-dives/edge-and-auth.md),
   include Plausible, Uptime Kuma and the public-exposure hub.
 - **`bigpc` (Compose)** — local model inference via llama.cpp (ROCm) and the
   D4TA archive agent.
-- **`pc` (Compose)** — Syncthing and local llama.cpp (Intel SYCL).
-- **`deck` (Compose)** — Syncthing.
+- **`pc` (Compose)** — local llama.cpp (Intel SYCL).
 - **`rpi` (Compose)** — a camera stream feeding the NVR.
 
 Apps change. Do not use this page as the inventory, and do not encode the current

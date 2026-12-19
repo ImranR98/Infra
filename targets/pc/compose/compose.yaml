@@ -6,30 +6,6 @@ x-logging: &logging
         max-file: 5
 
 services:
-    syncthing:
-        image: syncthing/syncthing:2.2.0@sha256:49a99e4b6c1304ecd7b726a0fc04c6481a51aa47b5b1cecfb7b595f2ef4f9078
-        container_name: syncthing
-        restart: unless-stopped
-        mem_limit: 2G
-        # spc_t so files moved into the synced tree with foreign labels stay
-        # readable; :Z would bulk-relabel the whole home and still miss later moves.
-        security_opt:
-            - label=type:spc_t
-        environment:
-            - PUID=$MY_UID
-            - PGID=$MY_UID
-            # Loopback-only GUI (the image defaults to 0.0.0.0); use an SSH
-            # tunnel to reach it.
-            - STGUIADDRESS=127.0.0.1:8384
-        volumes:
-            - /home/$MY_USERNAME:/var/syncthing
-            # rslave so USB devices mounted by udisks after the container
-            # starts show up inside too (the default rprivate would freeze
-            # the mount tree as it was at container creation).
-            - /run/media/$MY_USERNAME:/run/media/user:rslave
-        network_mode: host
-        logging: *logging
-
     # llama.cpp router server on the Intel iGPU (SYCL). Launching without -m
     # puts it in router mode: existing GGUFs are scanned from the shared AI root
     # at ~/ai/llama, and the built-in Discover UI can search Hugging Face and
