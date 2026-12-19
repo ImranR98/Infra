@@ -73,7 +73,7 @@ spec:
             main:
               image:
                 repository: ghcr.io/immich-app/immich-server
-                tag: v3.4.3
+                tag: v4.0.0
               securityContext:
                 allowPrivilegeEscalation: false
                 capabilities:
@@ -275,7 +275,7 @@ spec:
         - name: worker
           # Tag-only: Renovate tracks immich-server via GitHub releases (it cannot
           # supply the container digest); the chart server tag above matches it.
-          image: ghcr.io/immich-app/immich-server:v3.4.3
+          image: ghcr.io/immich-app/immich-server:v4.0.0
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
