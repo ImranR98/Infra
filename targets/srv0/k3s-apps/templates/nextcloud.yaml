@@ -70,7 +70,7 @@ spec:
               mountPath: /var/lib/postgresql/data
           {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
         - name: nextcloud
-          image: nextcloud:35.0.4@sha256:96cdc543cdb9f211d6fbd68fc0fdc81e002fe796f053f20b4b36d8d89591be60
+          image: nextcloud:35.0.4@sha256:5595ae2387a168ecb18f68deb26bd6d18da38e10da689a1b229cc74a231a40cc
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

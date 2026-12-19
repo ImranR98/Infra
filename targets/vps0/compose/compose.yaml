@@ -789,7 +789,7 @@ services:
     obtainium_apps:
         container_name: obtainium_apps
         <<: *hardening
-        image: ghcr.io/imranr98/apps.obtainium.imranr.dev:latest@sha256:d9a96fb7506b355d7c0507dd1b1317ffc5cf20d1cb4e273fea987fd81dd82de1
+        image: ghcr.io/imranr98/apps.obtainium.imranr.dev:latest@sha256:e24a958b366dd0e30074548a83622e1574768423699bc53b10f21ac5e12ba1df
         depends_on:
             - traefik
         # Fetch Plausible stats over the local edge, not Cloudflare (Bot Fight Mode
@@ -872,7 +872,7 @@ services:
     our-times:
         container_name: our-times
         <<: *hardening
-        image: ghcr.io/imranr98/our-times:latest@sha256:4b6376f523a48316bdcc03f2b774869d540e9f737b2ab2565f596d2d0fad9195
+        image: ghcr.io/imranr98/our-times:latest@sha256:3143de67145848c84678efb298c66efb67b21d287d604bdc960c9e2a7bc508bf
         user: "$MY_UID:$MY_UID"
         depends_on:
             - traefik
@@ -925,7 +925,7 @@ services:
     sale-site:
         container_name: sale-site
         <<: *hardening
-        image: ghcr.io/imranr98/moving-sale-2027:latest@sha256:93670eadb5f1f565c914c59b63120918a666463130b64710662b1ac3a2ce5ddc
+        image: ghcr.io/imranr98/moving-sale-2027:latest@sha256:9c2454899da5d15d324a2342b37eca2d5420be89daaed101366a1d573b6b91e3
         depends_on:
             - traefik
         labels:
@@ -972,7 +972,7 @@ services:
 
     # Logtfy - Log Monitoring and ntfy Alerting
     logtfy:
-        image: ghcr.io/imranr98/logtfy:latest@sha256:82c5c5426bf88db7313e4ac9e74e475ace2297971a5110f75cca9adf974f152b
+        image: ghcr.io/imranr98/logtfy:latest@sha256:b1adfe744030d3b0813dbe6afa0dfcdeb9ab9eec026abcde64c391243d0c5f0d
         container_name: logtfy
         <<: *hardening
         hostname: $TARGET
@@ -1139,7 +1139,7 @@ services:
     d4ta-agent:
         profiles:
             - d4ta-agent
-        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:c4a290376ba2582c4bbc5847c6260c503387afc480c362975d812dc427094b1a
+        image: ghcr.io/imranr98/d4ta-agent:latest@sha256:bb1160d245d1a6993753921f83cc304426c0da5aef620287304b3f5843e1076a
         container_name: d4ta-agent
         restart: unless-stopped
         network_mode: host
