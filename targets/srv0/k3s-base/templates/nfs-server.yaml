@@ -68,7 +68,7 @@ spec:
               readOnly: true
       containers:
         - name: nfs-server
-          image: ghcr.io/imranr98/nfs-server:latest@sha256:15ad3972454d624929744204d809f57cc6d69a801877f35ea83b2aee9acbfeed
+          image: ghcr.io/imranr98/nfs-server:latest@sha256:cf935fdc4c9782ca2a015090f8685ef1a0c46e4d6261376f47ce350e09977b8b
           ports:
             - name: nfsv4
               containerPort: 2049

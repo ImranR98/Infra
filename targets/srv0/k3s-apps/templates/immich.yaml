@@ -508,7 +508,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: postgresql
-          image: ghcr.io/immich-app/postgres:18-vectorchord1.5.0-pgvector0.8.7@sha256:374cf2f5a14e7bdac47a49fb097f0b3d921ccdcbb9ae20d2d22abf4bc5119356
+          image: ghcr.io/immich-app/postgres:18-vectorchord1.5.0-pgvector0.8.7@sha256:144a8b17a1ad69b10086b64d5a5a76d360faf40d371f1d9818089329dfa9a122
           securityContext:
             runAsUser: 999
             runAsGroup: 999
