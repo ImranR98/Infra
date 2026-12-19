@@ -74,7 +74,7 @@
         "/targets\\/srv0\\/k3s-(base|apps)\\/.+\\.ya?ml$/"
       ],
       "matchStrings": [
-        "chart:\\s*oci://(?<depName>\\S+)\\s*\\n(?:[^\\n]*\\n){0,5}?\\s*version:\\s*(?<currentValue>\\S+)"
+        "chart:\\s*oci://(?<depName>\\S+)\\s*\\n(?:[^\\n]*\\n){0,15}?\\s*version:\\s*(?<currentValue>\\S+)"
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "semver"
