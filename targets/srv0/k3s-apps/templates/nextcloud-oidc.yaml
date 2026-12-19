@@ -79,10 +79,6 @@ spec:
           env:
             - name: SERVICES_DOMAIN
               value: "{{ .Values.SERVICES_DOMAIN }}"
-            - name: NEXTCLOUD_USER_OIDC_VERSION
-              value: "{{ .Values.NEXTCLOUD_USER_OIDC_VERSION }}"
-            - name: NEXTCLOUD_USER_OIDC_SHA256
-              value: "{{ .Values.NEXTCLOUD_USER_OIDC_SHA256 }}"
           volumeMounts:
             - name: scripts
               mountPath: /scripts

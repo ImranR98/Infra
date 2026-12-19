@@ -1,6 +1,6 @@
 #!/bin/sh
 # shellcheck shell=sh
-# shellcheck disable=SC2154  # the Job env provides SERVICES_DOMAIN and the app pin
+# shellcheck disable=SC2154  # the Job env provides SERVICES_DOMAIN
 #
 # Wait for Nextcloud to finish installing, then run the OIDC seed script inside
 # the Nextcloud pod as www-data. The client secret is mounted into this Job and
@@ -9,8 +9,6 @@
 set -eu
 
 : "${SERVICES_DOMAIN:?SERVICES_DOMAIN is required}"
-: "${NEXTCLOUD_USER_OIDC_VERSION:?NEXTCLOUD_USER_OIDC_VERSION is required}"
-: "${NEXTCLOUD_USER_OIDC_SHA256:?NEXTCLOUD_USER_OIDC_SHA256 is required}"
 
 NAMESPACE=apps
 TARGET=deploy/nextcloud
@@ -48,8 +46,7 @@ timeout 30 kubectl -n "$NAMESPACE" exec -i "$TARGET" -c "$CONTAINER" -- \
 
 echo "Configuring Nextcloud OIDC..."
 timeout 240 kubectl -n "$NAMESPACE" exec -i "$TARGET" -c "$CONTAINER" -- \
-    su -p -s /bin/sh www-data -c \
-    "sh -s -- '$SERVICES_DOMAIN' '$NEXTCLOUD_USER_OIDC_VERSION' '$NEXTCLOUD_USER_OIDC_SHA256'" \
+    su -p -s /bin/sh www-data -c "sh -s -- '$SERVICES_DOMAIN'" \
     < /scripts/remote.sh
 
 echo "Nextcloud OIDC seeded."

@@ -4,24 +4,19 @@
 # shellcheck disable=SC2016  # $j/$users are PHP, not shell
 #
 # Runs inside the Nextcloud pod as www-data. Configures Nextcloud's HTTP proxy,
-# installs the pinned user_oidc release, configures the provider, and syncs
-# Authelia users/groups (admins -> Nextcloud admin).
+# installs/updates user_oidc from the Nextcloud app store, configures the
+# provider, and syncs Authelia users/groups (admins -> Nextcloud admin).
 set -eu
 
 DOMAIN="${1:?domain argument missing}"
-VERSION="${2:?version argument missing}"
-SHA256="${3:?sha256 argument missing}"
 
 SECRET_FILE=/tmp/nextcloud-oidc-secret
 USERS_FILE=/tmp/nextcloud-oidc-users.json
 NETRC_FILE=/tmp/nextcloud-admin.netrc
 USERS_TSV=/tmp/nextcloud-oidc-users.tsv
-TARBALL=/tmp/nextcloud-user_oidc.tar.gz
-EXTRACT_DIR=/tmp/nextcloud-user_oidc
 
 cleanup() {
-    rm -f "$SECRET_FILE" "$USERS_FILE" "$NETRC_FILE" "$USERS_TSV" "$TARBALL"
-    rm -rf "$EXTRACT_DIR"
+    rm -f "$SECRET_FILE" "$USERS_FILE" "$NETRC_FILE" "$USERS_TSV"
 }
 trap cleanup 0 1 2 15
 
@@ -34,20 +29,12 @@ for host in localhost 127.0.0.1 ::1 nextcloud nextcloud-postgresql 10.42.0.0/16 
     i=$((i + 1))
 done
 
-echo "Installing/enabling pinned user_oidc ${VERSION}..."
-current_version=$(php occ app:list --output=json --no-warnings |
-    php -r '$j = json_decode(stream_get_contents(STDIN), true); echo $j["enabled"]["user_oidc"] ?? $j["disabled"]["user_oidc"] ?? "";')
-if [ "$current_version" != "$VERSION" ]; then
-    if [ -n "$current_version" ]; then
-        php occ app:disable user_oidc >/dev/null 2>&1 || true
-    fi
-    url="https://github.com/nextcloud-releases/user_oidc/releases/download/v${VERSION}/user_oidc-v${VERSION}.tar.gz"
-    curl -fsSL --max-time 180 -o "$TARBALL" "$url"
-    printf '%s  %s\n' "$SHA256" "$TARBALL" | sha256sum -c - >/dev/null
-    rm -rf "$EXTRACT_DIR" /var/www/html/custom_apps/user_oidc
-    mkdir -p "$EXTRACT_DIR"
-    tar -xzf "$TARBALL" -C "$EXTRACT_DIR"
-    mv "$EXTRACT_DIR/user_oidc" /var/www/html/custom_apps/user_oidc
+echo "Installing/updating user_oidc from the Nextcloud app store..."
+if php occ app:list --output=json --no-warnings |
+    php -r '$j = json_decode(stream_get_contents(STDIN), true); exit(isset($j["enabled"]["user_oidc"]) || isset($j["disabled"]["user_oidc"]) ? 0 : 1);'; then
+    php occ app:update user_oidc >/dev/null
+else
+    php occ app:install user_oidc >/dev/null
 fi
 php occ app:enable user_oidc >/dev/null 2>&1 || true
 php occ app:list --output=json --no-warnings |

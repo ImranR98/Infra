@@ -34,8 +34,6 @@ EGRESS_PROXY_MODE: "enforce"
 alloy-metrics:
   namespaceOverride: platform
   fullnameOverride: srv0-alloy-metrics
-  image:
-    tag: v1.22.0
   controller:
     type: daemonset
     tolerations:
@@ -80,8 +78,6 @@ alloy-metrics:
 alloy-logs:
   namespaceOverride: platform
   fullnameOverride: srv0-alloy-logs
-  image:
-    tag: v1.22.0
   controller:
     type: daemonset
     tolerations:

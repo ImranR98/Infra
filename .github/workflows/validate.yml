@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends shellcheck jq
-          python3 -m pip install --user "yamllint==1.38.0"
+          python3 -m pip install --user yamllint
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
           helm_version=$(sed -n 's/^HELM_VERSION="\([^"]*\)"/\1/p' scripts/prereqs.sh)
@@ -38,13 +38,13 @@ jobs:
           sudo mv linux-amd64/helm /usr/local/bin/helm
           helm repo add grafana https://grafana.github.io/helm-charts
 
-          sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64
+          sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
           sudo chmod +x /usr/local/bin/yq
-          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz" |
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz" |
             tar -xz -C /tmp kubeconform
           sudo mv /tmp/kubeconform /usr/local/bin/kubeconform
 
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          go install github.com/rhysd/actionlint/cmd/actionlint@latest
           echo "$HOME/go/bin" >> "$GITHUB_PATH"
 
       - name: Validate

@@ -2,13 +2,13 @@
 # DESC: Build and push the local nfs-server image (Alpine + nfs-utils +
 # entrypoint) that replaces the archived ghcr.io/trexx/docker-nfs-server image,
 # then re-pin its digest in targets/srv0/k3s-base/templates/nfs-server.yaml.
-# Rebuild after merging a Renovate bump of the Alpine base or after updating
-# the pinned nfs-utils version.
+# Rebuild after merging a Renovate bump of the Alpine base or after changing
+# nfs-utils in the Dockerfile.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 INFRA_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
-IMAGE="${IMAGE:-ghcr.io/imranr98/nfs-server:v3.22.2-2}"
+IMAGE="${IMAGE:-ghcr.io/imranr98/nfs-server:latest}"
 NFS_YAML="$INFRA_ROOT/targets/srv0/k3s-base/templates/nfs-server.yaml"
 
 if docker info >/dev/null 2>&1; then

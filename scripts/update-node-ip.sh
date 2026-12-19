@@ -53,7 +53,10 @@ _ensure_etcdctl() {
     local etcd_ver
     etcd_ver=$(curl -sk https://127.0.0.1:2379/version 2>/dev/null |
         grep -oP '"etcdserver":"\K[^"]+' | sed 's/^v//; s/+.*//; s/-k3s.*//' | head -1 || true)
-    etcd_ver="${etcd_ver:-3.6.3}"
+    if [ -z "$etcd_ver" ]; then
+        echo "Error: could not determine etcd server version for etcdctl download." >&2
+        return 1
+    fi
     curl -fsSL --connect-timeout 10 --max-time 60 \
         "https://github.com/etcd-io/etcd/releases/download/v${etcd_ver}/etcd-v${etcd_ver}-linux-amd64.tar.gz" |
         $SU tar xz -C /usr/local/bin --strip-components=1 "etcd-v${etcd_ver}-linux-amd64/etcdctl"
