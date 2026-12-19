@@ -12,8 +12,9 @@
 #   immutable version tag. They still need a digest.
 # - `rancher/k3s-upgrade` is tagless on purpose: the system-upgrade-controller
 #   derives its tag from the Plan `version`.
-# - `ghcr.io/blakeblackshear/frigate` is tag-only because it is tracked via the
-#   github-releases custom manager (variant-aware); it has no docker dep to pin.
+# - `ghcr.io/blakeblackshear/frigate` and `ghcr.io/immich-app/immich-server`
+#   are tag-only because they are tracked via github-releases managers, which
+#   cannot supply a container digest (immich's chart server image is tag-only too).
 set -euo pipefail
 
 # shellcheck source=scripts/common.sh
@@ -24,7 +25,7 @@ usage() {
     echo
     echo "Checks every raw image ref under targets/ and the nfs-server Dockerfile:"
     echo "  - explicit tag (except rancher/k3s-upgrade)"
-    echo "  - @sha256 digest on raw refs (except the github-releases-managed frigate)"
+    echo "  - @sha256 digest on raw refs (except github-releases-managed frigate/immich-server)"
     echo "  - no floating tags outside the channel-only allowlist"
     exit "${1:-1}"
 }
@@ -74,7 +75,8 @@ tagless_ok() {
 }
 
 digest_optional() {
-    [ "$1" = "ghcr.io/blakeblackshear/frigate" ]
+    [ "$1" = "ghcr.io/blakeblackshear/frigate" ] ||
+        [ "$1" = "ghcr.io/immich-app/immich-server" ]
 }
 
 is_floating() {

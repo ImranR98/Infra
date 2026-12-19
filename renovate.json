@@ -287,7 +287,7 @@
       "versioning": "regex:^(?<compatibility>\\d+)-vectorchord(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-pgvector(?<pv_major>\\d+)\\.(?<pv_minor>\\d+)\\.(?<pv_patch>\\d+)$"
     },
     {
-      "description": "immich-server: GHCR publishes ~30k tags, so the docker datasource's fetch-all-pages enumeration intermittently fails and Renovate skips the update with no-result. Look the version up from the immich GitHub releases instead (authenticated by the platform token).",
+      "description": "immich-server (chart server image and raw immich-worker Deployment): GHCR publishes ~30k tags, so the docker datasource's fetch-all-pages enumeration intermittently fails and Renovate skips the update with no-result. Look the version up from the immich GitHub releases instead (authenticated by the platform token). Both refs must stay tag-only: github-releases getDigest returns the tag commit SHA, not a sha256 container digest, so a digest pin here fails branch verification.",
       "matchDatasources": [
         "docker"
       ],

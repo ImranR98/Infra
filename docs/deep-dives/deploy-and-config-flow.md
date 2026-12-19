@@ -390,7 +390,9 @@ are skipped. Explicit tag required except `rancher/k3s-upgrade` (SUC derives
 tag from Plan `version`); exact tags need a digest (`@sha256:...`; the script
 checks for that substring/non-empty digest, not 64-hex length — only D4TA's
 split values in `validate.sh` get a 64-hex check), except
-`ghcr.io/blakeblackshear/frigate` (variant-aware GitHub-releases manager);
+`ghcr.io/blakeblackshear/frigate` (variant-aware GitHub-releases manager) and
+`ghcr.io/immich-app/immich-server` (the raw worker shares the chart's
+GitHub-releases-managed tag);
 floating tags (`latest`, `stable`, `release`, `alpine`, bare major,
 major+suffix like `3-alpine`, minor-only like `12.4`, llama.cpp channels) are
 allowed only for channel-only packages and still need a digest. Channel-only

@@ -273,7 +273,9 @@ spec:
           type: RuntimeDefault
       containers:
         - name: worker
-          image: ghcr.io/immich-app/immich-server:v3.4.3@sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440
+          # Tag-only: Renovate tracks immich-server via GitHub releases (it cannot
+          # supply the container digest); the chart server tag above matches it.
+          image: ghcr.io/immich-app/immich-server:v3.4.3
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
