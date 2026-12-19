@@ -102,7 +102,7 @@ spec:
           tty: true
           {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
         - name: redis
-          image: redis:7.4.12-alpine3.21@sha256:c5d34a98396a4775e223c74e929162c35c5a2182901ba26b50ade939941ce14b
+          image: redis:8.0.6-alpine3.21@sha256:5f61955be8ab2ccee9372b84ae4d4da2e2b156f87281e3f218544055e7ee04d4
           ports:
             - {name: http, containerPort: 6379, protocol: TCP}
           securityContext:
