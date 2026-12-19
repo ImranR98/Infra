@@ -171,8 +171,8 @@ networks such as `vps0_auth_db` are internal.
 `targetNamespace: edge`, `createNamespace: false`, `failurePolicy: abort`, `forceConflicts: true`) for chart
 `traefik` (`https://traefik.github.io/charts`, version **42.2.0**, image
 `rancher/mirrored-library-traefik:3.7.16`). The chart's `crds/` installs CRDs on first install; Helm does not
-upgrade them, so before a chart bump run `bash scripts/apply-traefik-crds.sh` (renders the exact pinned chart,
-extracts CRDs, applies server-side with `--force-conflicts`). No CRD copy is kept. `namespace-ingress-policies.yaml` gives `edge`
+upgrade them, so before a chart bump run `bash scripts/apply-traefik-crds.sh` (fetches the CRDs for the exact
+pinned chart version and applies them server-side with `--force-conflicts`). No CRD copy is kept. `namespace-ingress-policies.yaml` gives `edge`
 PSA `privileged` (hostPorts); `base`/`apps` enforce `baseline`.
 
 - **DaemonSet:** `nodeSelector: infra.local/external-exposed: "true"`, `priorityClassName:
@@ -266,8 +266,8 @@ EDGE_ROUTES:
 **Adding/changing/removing a route:** deploy the workload + Service in `base`/`apps`/`apps-privileged` (or add a
 vps0 Compose app + labels); add one `EDGE_ROUTES.<label>` entry with `exposure`, `service`, `middlewares` (and
 `rules` for path-specific backends/middlewares, `private: true` for a private path); choose auth (forward-auth,
-OIDC/app-native, or `exposure: private`) and put deployment-specific Authelia rules in `config/`, never charts; run
-`bash scripts/validate.sh srv0` (and `vps0` if touched); deploy in order `srv0-base` (if base/values changed),
+OIDC/app-native, or `exposure: private`) and put deployment-specific Authelia rules in `config/`, never charts;
+deploy in order `srv0-base` (if base/values changed),
 `srv0-apps` (for the workload), then `srv0-edge` (see [Operations: deploy](../reference/operations.md#deploy)).
 The next `srv0-edge` deploy re-renders `edge-tls` SANs and cert-manager reissues via HTTP-01; removing a key
 removes SAN, IngressRoute, and unreferenced ExternalName Services. Service/port/middleware-only changes update the
@@ -378,8 +378,8 @@ forward-auth and OIDC.
   `group:admins`, marker `# __AUTHELIA_ACCESS_RULES__`.
 - `scripts/render-vps0-authelia.sh` (run on vps0) inserts `config/vps0/authelia/access_control.yml` at the marker,
   substitutes `CLOUD_SERVICES_DOMAIN` and the four Authelia secrets from `config/vps0/compose.env`, and writes
-  `${COMPOSE_STATE_DIR}/authelia/config/configuration.yml` mode 0600; `--check` fails if missing/stale. Run before
-  `docker compose up`. First match wins; base bypass rules above the marker take precedence.
+  `${COMPOSE_STATE_DIR}/authelia/config/configuration.yml` mode 0600. Run before `docker compose up`. First match
+  wins; base bypass rules above the marker take precedence.
 - Users from read-only mount `config/vps0/authelia/users_database.yml` → `/config/users_database.yml` (template in
   `targets/vps0/config_template/authelia/`). SQLite `/config/db.sqlite3`, sessions in `authelia-db` Redis on
   internal `vps0_auth_db`, notifier `/config/notification.txt`. The `auth.<CLOUD_SERVICES_DOMAIN>` router itself
@@ -546,7 +546,6 @@ sudo docker logs authelia --tail=100
 sudo docker logs crowdsec --tail=100
 sudo docker exec crowdsec cscli decisions list
 sudo docker exec crowdsec cscli metrics
-bash scripts/render-vps0-authelia.sh --check
 curl --noproxy '*' -skI https://docker.<CLOUD_SERVICES_DOMAIN>/
 openssl s_client -connect <vps0-ip>:443 -servername docker.<CLOUD_SERVICES_DOMAIN> \
   </dev/null 2>/dev/null | openssl x509 -noout -subject -dates -ext subjectAltName
@@ -582,15 +581,15 @@ openssl s_client -connect <srv0-lan-ip>:443 -servername tv.<SERVICES_DOMAIN> \
   </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName
 ```
 
-Preflight/deploy: `bash scripts/validate.sh srv0` / `vps0`; `bash scripts/apply-traefik-crds.sh` before a Traefik
-chart bump (and first install); wait for Helm controller/rollout and `Certificate edge-tls` after `srv0-edge`; run
-`render-vps0-authelia.sh` and redeploy vps0 after Authelia changes. See [Operations: deploy](../reference/operations.md#deploy).
+Deploy: `bash scripts/apply-traefik-crds.sh` before a Traefik chart bump (and first install); wait for Helm
+controller/rollout and `Certificate edge-tls` after `srv0-edge`; run `render-vps0-authelia.sh` and redeploy vps0
+after Authelia changes. See [Operations: deploy](../reference/operations.md#deploy).
 
 ### Common failure modes
 
 | Symptom | Likely cause / check |
 |---|---|
-| Redirect loop / repeated login redirects | Authelia rule order (first match wins, default deny), stale vps0 rendered config (`--check`), cookie/domain mismatch, missing auth-domain bypass (portal relies on it) |
+| Redirect loop / repeated login redirects | Authelia rule order (first match wins, default deny), stale vps0 rendered config (rerun `render-vps0-authelia.sh`), cookie/domain mismatch, missing auth-domain bypass (portal relies on it) |
 | App loads but API writes/XHR fail or redirect to portal | Authelia forward-auth in front of HTTP Basic Auth on `Authorization` — use app-native auth or app-specific sidecar; also check OIDC redirect URI/client-secret |
 | All clients look like `10.99.0.1`; geoblock/CrowdSec/rates wrong; private route 403 publicly | PROXY trust mismatch: check vps0 `public-exposure-proxy` `proxyProtocol.version: 2`, srv0 `trustedIPs=10.99.0.1/32`, tunnel SNAT source `10.99.0.1`; check Traefik logs for PROXY errors |
 | New host 404 or wrong cert | `EDGE_ROUTES` changed without `srv0-edge` deploy (no IngressRoute / SAN missing from `edge-tls`); check Certificate Ready/SANs, IngressRoutes, ExternalName alias `<ns>-<name>`, service/port; vps0 router missing `tls.certresolver=le` (note `plausible`) |

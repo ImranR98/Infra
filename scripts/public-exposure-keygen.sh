@@ -1,57 +1,29 @@
 #!/bin/bash
 # DESC: Generate the public-exposure (WireGuard) keys and render the tunnel
-# configs into config/ (gitignored). Idempotent: existing keys are kept unless
-# --force is given (--force invalidates every client profile). Writes the vps0
-# hub conf under config/vps0/public-exposure/ (copy it to vps0), the srv0 host
-# and preboot material under config/srv0/public-exposure/, and the qBittorrent
-# keys into config/srv0/values.yaml. Never prints private keys. Run on srv0.
+# configs into config/ (gitignored). Existing keys are kept unless --force.
 set -euo pipefail
 
 # shellcheck source=scripts/common.sh
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
-usage() {
-    echo "Usage: $(basename "$0") [--force]"
-    echo
-    echo "  --force  regenerate every key (invalidates all public-exposure clients)"
-    exit "${1:-1}"
-}
-
 force=false
-case "${1:-}" in
-    "") ;;
-    --force) force=true ;;
-    -h | --help) usage 0 ;;
-    *) usage 2 ;;
-esac
+[ "${1:-}" = "--force" ] && force=true
 
-command -v wg >/dev/null 2>&1 ||
-    { echo "Error: wg not found — install wireguard-tools (dnf install wireguard-tools)" >&2; exit 1; }
-command -v yq >/dev/null 2>&1 ||
-    { echo "Error: yq not found (see docs/reference/operations.md#first-boot)" >&2; exit 1; }
-
-srv0_env="$INFRA_ROOT/config/srv0/compose.env"
 srv0_vals="$INFRA_ROOT/config/srv0/values.yaml"
 server_dir="$INFRA_ROOT/config/vps0/public-exposure"
 srv0_dir="$INFRA_ROOT/config/srv0/public-exposure"
 
-[ -f "$srv0_env" ] || { echo "Error: $srv0_env not found (copy config_template first)" >&2; exit 1; }
-[ -f "$srv0_vals" ] || { echo "Error: $srv0_vals not found (copy config_template first)" >&2; exit 1; }
-
-host="$(config_env srv0 PUBLIC_EXPOSURE_HOST || true)"
-port="$(config_env srv0 PUBLIC_EXPOSURE_PORT || true)"
+host="$(config_env srv0 PUBLIC_EXPOSURE_HOST)"
+port="$(config_env srv0 PUBLIC_EXPOSURE_PORT)"
 port="${port:-51822}"
-[ -n "$host" ] || { echo "Error: PUBLIC_EXPOSURE_HOST must be set in $srv0_env" >&2; exit 1; }
-
 host_ip=$(getent hosts "$host" | awk '{print $1; exit}')
-[ -n "$host_ip" ] || { echo "Error: cannot resolve PUBLIC_EXPOSURE_HOST '$host'" >&2; exit 1; }
 
 umask 077
 mkdir -p "$server_dir" "$srv0_dir"
 
 gen_keyfile() { # gen_keyfile <path.key> — creates the key + .pub unless kept
     local key="$1" pub="${1%.key}.pub"
-    if [ -s "$key" ] && ! $force; then
+    if [ -s "$key" ] && [ "$force" != true ]; then
         [ -s "$pub" ] || wg pubkey <"$key" >"$pub"
         return 0
     fi
@@ -59,12 +31,12 @@ gen_keyfile() { # gen_keyfile <path.key> — creates the key + .pub unless kept
     wg pubkey <"$key" >"$pub"
 }
 
-$force && echo "WARNING: --force — all existing public-exposure client profiles stop working"
+[ "$force" = true ] && echo "WARNING: --force — all existing public-exposure client profiles stop working"
 
-gen_keyfile "$server_dir/server.key"  # public-exposure-server-wg
-gen_keyfile "$srv0_dir/client.key"    # public-exposure-client-wg (srv0 host)
-gen_keyfile "$srv0_dir/qbt.key"       # qbittorrent-wg (pod)
-gen_keyfile "$srv0_dir/pre0.key"      # public-exposure-preboot-client-wg
+gen_keyfile "$server_dir/server.key"
+gen_keyfile "$srv0_dir/client.key"
+gen_keyfile "$srv0_dir/qbt.key"
+gen_keyfile "$srv0_dir/pre0.key"
 cp "$server_dir/server.pub" "$srv0_dir/server.pub"
 
 {

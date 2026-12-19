@@ -51,8 +51,7 @@ set into infrastructure decisions unless the app has a special platform contract
    caches (see [Storage and backups](../deep-dives/storage-and-backups.md)).
 8. Pin images by immutable tag/digest; let Renovate manage upgrades (see
    [Deploy and config flow](../deep-dives/deploy-and-config-flow.md)).
-9. Run `bash scripts/validate.sh <target>` and deploy through
-   [Operations: deploy](operations.md#deploy).
+9. Deploy through [Operations: deploy](operations.md#deploy).
 
 ## Backup labels
 

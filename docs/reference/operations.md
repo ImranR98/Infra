@@ -23,9 +23,9 @@ manually:
 - hostname matching the target name (`srv0`, `vps0`, etc.), with Docker enabled
   and systemd available
 
-`scripts/prereqs.sh` verifies these prerequisites, installs/updates pinned Helm,
-creates runtime state dirs and Compose facts/binds, and installs/enables the
-`infra-compose.service` systemd unit for Compose targets.
+`scripts/prereqs.sh` installs/updates pinned Helm, creates runtime state dirs and
+Compose facts/binds, and installs/enables the `infra-compose.service` systemd
+unit for Compose targets.
 
 Run on each machine:
 
@@ -36,12 +36,7 @@ bash scripts/init-config.sh srv0 --detect   # vps0/bigpc: omit --detect
 
 Fill `config/<target>/` from its `config_template/` (see
 [Deploy and config flow](../deep-dives/deploy-and-config-flow.md#2-configuration-and-secrets-model)).
-Then validate:
-
-```bash
-bash scripts/validate.sh srv0
-bash scripts/validate.sh vps0
-```
+CI runs `scripts/validate.sh srv0` and `vps0`; local validation is optional.
 
 ## Deploy
 
@@ -56,8 +51,6 @@ bash scripts/kubeconfig-unlock.sh
 In another terminal:
 
 ```bash
-bash scripts/validate.sh srv0
-
 # Official SUC controller. Idempotent; re-run when the pinned release changes.
 # The base chart owns the Plans, so install the controller first.
 SUC_VERSION=v0.21.1
@@ -149,11 +142,10 @@ see [Edge routing and authentication](../deep-dives/edge-and-auth.md).
 `scripts/prereqs.sh` installs and enables a per-host
 `infra-compose.service` containing the target's Compose file, config env
 (`vps0`/`bigpc`), machine-fact `.env`, and `vps0` private overlay. After
-validating/rendering any changed config (and rerunning `scripts/prereqs.sh` if
-the target's Compose files or overlays changed), deploy/update on the target:
+rendering any changed config (and rerunning `scripts/prereqs.sh` if the target's
+Compose files or overlays changed), deploy/update on the target:
 
 ```bash
-bash scripts/validate.sh <target>
 sudo systemctl restart infra-compose.service
 sudo systemctl status --no-pager infra-compose.service
 ```
@@ -268,7 +260,7 @@ verify app startup, login, a write, and sequence health.
 
 ## Maintenance
 
-- **Node IP change**: `sudo bash scripts/update-node-ip.sh [--ip X] [--force]`.
+- **Node IP change**: `sudo bash scripts/update-node-ip.sh [--ip X]`.
   It updates the K3s node-ip config, etcd member peer URLs, flannel annotation, and
   waits for the cluster.
 - **LUKS preboot**: `bash scripts/preboot.sh public-exposure|crypt-ssh` installs
@@ -385,9 +377,9 @@ scheduler with a healthy HTTP endpoint remains an accepted gap.
 
 | Script | Where | Purpose |
 |---|---|---|
-| `prereqs.sh` | any machine | Verify prerequisites, install Helm, machine-fact `.env`, state dirs, `infra-compose.service` |
+| `prereqs.sh` | any machine | Install Helm, machine-fact `.env`, state dirs, `infra-compose.service` |
 | `init-config.sh` | any machine | Copy config templates; `--detect` sets srv0 `MY_UID` |
-| `validate.sh` | any machine | Deploy preflight: config, Helm render, image and security policy |
+| `validate.sh` | any machine / CI | Validation checks: config, Helm render, image and security policy |
 | `kubeconfig-unlock.sh` | srv0 | Temporary dev kubeconfig; root-only admin config stays 0600 |
 | `k3s-server.sh` / `k3s-join.sh` | node | Provision/replace K3s nodes |
 | `k3s-node-prep.sh` | node | Sysctls/firewall; called by the K3s scripts |

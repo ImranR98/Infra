@@ -212,8 +212,7 @@ TLS/ACME, auth, and middleware walkthrough.
    needed.
 3. If the app lives on `vps0`, add its Traefik labels under the right domain.
 4. Choose auth: Authelia forward-auth, app-native auth, or private-only.
-5. Run `bash scripts/validate.sh srv0` (and `vps0` if touched).
-6. Deploy `srv0-edge`; the next `edge-tls` issuance covers the new SAN.
+5. Deploy `srv0-edge`; the next `edge-tls` issuance covers the new SAN.
 
 For private-only names set `exposure: private`; for a private path on a public
 host set `private: true` on that rule.

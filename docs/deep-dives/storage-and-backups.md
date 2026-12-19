@@ -91,8 +91,9 @@ the client root to the workload UID (PostgreSQL 999; arr media 1000).
 ### UIDs, `MY_UID`, fsGroup, and SELinux
 Linux files belong to numeric UIDs/GIDs. `MY_UID` is the host user's UID/GID:
 `scripts/init-config.sh srv0 --detect` writes the detected UID to config;
-`scripts/common.sh` defaults it to the invoking user's UID (1000 when root) and
-writes it into each Compose machine-fact `.env`. Many workloads run as
+`scripts/common.sh` defaults it to the invoking user's UID (`SUDO_UID` under
+sudo, otherwise 1000 for a plain root shell) and `scripts/prereqs.sh` writes it
+into each Compose machine-fact `.env`. Many workloads run as
 `runAsUser`/`runAsGroup`/`fsGroup` or `PUID`/`PGID` equal to `MY_UID`, keeping
 Main-tree files owned by the host user. Changing `MY_UID` after files exist or
 mixing container UIDs with another owner causes permission errors. `fsGroup` is
@@ -118,7 +119,7 @@ Paths come from `targets/srv0/k3s-common/templates/_paths.tpl`:
 `MAIN_PARENT_DIR` is required; `<MAIN_PARENT_DIR>/Main` is the Main tree and
 `<MAIN_PARENT_DIR>/Main/Infra` the default repo. `HOME_DIR` defaults to
 `MAIN_PARENT_DIR`; `INFRA_STATE_DIR` defaults to `<HOME_DIR>/infra_state`
-(`~/infra_state`). Scripts resolve the checkout owner's home so root-run
+(`~/infra_state`). Under sudo, scripts resolve `SUDO_USER`'s home so root-run
 restores use the deploy user's tree, not root's `HOME`. `scripts/common.sh`
 exports `STATE_ROOT` (default `INFRA_STATE_DIR`), `COMPOSE_STATE_DIR`
 (`$STATE_ROOT/compose_live_state`), and `K3S_STATE_DIR`
@@ -373,7 +374,7 @@ risk AR-12).
 `vps0`'s Traefik mounts `${COMPOSE_STATE_DIR}/traefik/acme` at `/acme` and logs
 at `/var/log/traefik/`. The container sees `/acme/acme.json`; the host sees
 `<INFRA_STATE_DIR>/compose_live_state/traefik/acme/acme.json` (under the
-checkout owner's `~/infra_state`). `prereqs.sh` creates the bind dir owned by
+invoking user's `~/infra_state`). `prereqs.sh` creates the bind dir owned by
 `<MY_UID>` and seeds `traefik/acme/acme.json` (0600). A root-created dir breaks
 writes until fixed.
 
@@ -483,9 +484,9 @@ Run it on `srv0` with `state_backups` present (it is Syncthing-replicated).
 | Command | Action |
 |---|---|
 | `bash scripts/state-restore.sh list` | Print snapshot directory names newest-first (alias `snapshots`). |
-| `bash scripts/state-restore.sh restore [snapshot] [--live] [--yes]` | Stage the whole snapshot; with `--live`, replace `$K3S_STATE_DIR/app-data/`. |
+| `bash scripts/state-restore.sh restore [snapshot] [--live]` | Stage the whole snapshot; with `--live`, replace `$K3S_STATE_DIR/app-data/`. |
 | `bash scripts/state-restore.sh db <ns/pvc> [snapshot]` | Stage `db-dumps/<ns>/<pvc>/` and print the restore command/notes. Never changes the live DB. |
-| `bash scripts/state-restore.sh compose srv0\|vps0 [snapshot] [--live] [--yes]` | Stage `compose/<target>/`; with `--live`, replace the target's `COMPOSE_STATE_DIR`. |
+| `bash scripts/state-restore.sh compose srv0\|vps0 [snapshot] [--live]` | Stage `compose/<target>/`; with `--live`, replace the target's `COMPOSE_STATE_DIR`. |
 
 `[snapshot]` defaults to `latest`; otherwise it is a directory name under
 `state_backups/snapshots/`.
@@ -496,11 +497,12 @@ snapshot into `mktemp -d` under `${TMPDIR:-/tmp}` and prints the staged
 `app-data`, `db-dumps`, and `compose` paths for inspection/copying. Temp dirs
 are not auto-removed, and a full snapshot copy needs space in `$TMPDIR`.
 
-**`--live` replaces data** and asks you to type the target name unless `--yes`
-is given (`app-data` for `restore`, `srv0`/`vps0` for `compose`).
+**`--live` replaces data** immediately (`app-data` for `restore`, `srv0`/`vps0`
+for `compose`).
 
-- `restore --live` requires root; `common.sh` resolves `INFRA_STATE_DIR` from
-  the checkout owner so root and the deploy user agree. It runs
+- `restore --live` needs write permission to `$K3S_STATE_DIR` (run with sudo when
+  required); `common.sh` resolves `INFRA_STATE_DIR` from the invoking user's
+  home so root and the deploy user agree. It runs
   `rsync -a --delete "$stage/app-data/" "$K3S_STATE_DIR/app-data/"`, does
   **not** restore DB dumps or Compose state (it prints the follow-up `db`
   command), and expects apps stopped. Because of `--delete`, live `app-data/`
@@ -532,7 +534,7 @@ service. For SQLite, stop the app before copying the file into place.
 
 ### Environment variables
 From `scripts/common.sh` and `scripts/state-restore.sh`: `INFRA_ROOT`,
-`INFRA_STATE_DIR` (default checkout owner's `~/infra_state`), `STATE_ROOT`,
+`INFRA_STATE_DIR` (default `~/infra_state`, or `SUDO_USER`'s home under sudo), `STATE_ROOT`,
 `COMPOSE_STATE_DIR` (`$STATE_ROOT/compose_live_state`), `K3S_STATE_DIR`
 (`$STATE_ROOT/k3s_live_state`), `STATE_BACKUP_DIR`
 (`$INFRA_ROOT/state_backups`), `TMPDIR`, `SSH_KEY_FILE`, `KNOWN_HOSTS`,
@@ -575,12 +577,12 @@ From `scripts/common.sh` and `scripts/state-restore.sh`: `INFRA_ROOT`,
   under 15% (`FilesystemSpaceLow`), disk/memory pressure (`NodeUnhealthy`),
   `Lost`/`Pending` PVCs (`PVCProblem`), and failed/stale D4TA tasks
   (`D4TAScheduledTaskFailed`, `D4TATaskStale`: 48h for State Backups and YTMusic
-  Downloads, 8 days for Wine Game Saves). Only two snapshots are kept. Never run `restore --live` with apps writing or pass `--yes` without
+  Downloads, 8 days for Wine Game Saves). Only two snapshots are kept. Never run `restore --live` with apps writing or without
   inspecting the staged `app-data/` tree.
 - **Syncthing trust boundary**: `.stignore` does not exclude `config/` or
   `state_backups/` (except restic locks); trusted remote devices receive
-  secrets and snapshots under AR-1. After restoring `vps0` state, rerun or
-  `--check` `scripts/render-vps0-authelia.sh`.
+  secrets and snapshots under AR-1. After restoring `vps0` state, rerun
+  `scripts/render-vps0-authelia.sh`.
 
 ---
 ## 8. Inspecting live state (read-only)

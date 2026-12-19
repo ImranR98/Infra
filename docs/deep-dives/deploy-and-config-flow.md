@@ -3,26 +3,23 @@
 Back to [docs index](../README.md).
 
 This page explains how a change moves through this repository: committed
-templates, charts, and Compose files plus gitignored `config/`, through
-`validate.sh`, to a live deploy on `srv0` (K3s) or a Compose target. It assumes
-you know containers, Kubernetes, and CI/CD, but not this repo's no-build,
-template/config-split, HelmChart-CR, or Compose-sidecar model.
+templates, charts, and Compose files plus gitignored `config/`, to a live
+deploy on `srv0` (K3s) or a Compose target. It assumes you know containers,
+Kubernetes, and CI/CD, but not this repo's no-build, template/config-split,
+HelmChart-CR, or Compose-sidecar model.
 
 ## The one-sentence version
 
 There is **no build and no CI deploy step**: edit committed templates/charts,
-fill the gitignored config, run `bash scripts/validate.sh <target>`, then run
-`helm upgrade` on `srv0` or `systemctl restart infra-compose.service` on a
-Compose target; most `srv0`
+fill the gitignored config, then run `helm upgrade` on `srv0` or
+`systemctl restart infra-compose.service` on a Compose target; most `srv0`
 releases install **`HelmChart` custom resources** that K3s installs
-asynchronously, so `helm upgrade` success is only half a deploy.
+asynchronously, so `helm upgrade` success is only half a deploy. CI runs
+`validate.sh`; local validation is optional.
 
 ```text
 committed change (templates, charts, Compose, docs, scripts)
   → fill gitignored config/<t>/ + generated machine facts targets/<t>/compose/.env
-  → bash scripts/validate.sh <target>
-      config/placeholders · compose · helm lint/template + app-template CRs
-      PSA/pod security · resource tiers · images · chart repos · shell/YAML style
   ├─ srv0: unlock kubeconfig → SUC → helm base → apps → edge (HelmChart CRs async)
   │        → verify helmcharts, rollouts, pods, /readyz, warnings
   └─ Compose: systemctl restart infra-compose.service
@@ -47,7 +44,7 @@ committed files.
 | `pc` | Laptop: llama.cpp (Intel SYCL) | Compose | `compose/`, `compose/llama-models.ini` |
 | `rpi` | Raspberry Pi 400: go2rtc camera stream | Compose | `compose/`, `compose/files/go2rtc/` |
 
-- `scripts/` — entrypoints/helpers (`prereqs.sh`, `init-config.sh`, `validate.sh`, `check-images.sh`, `kubeconfig-unlock.sh`, K3s bootstrap/join, keygen, Renovate, restores, `common.sh`, `config.sh`, `repos.sh`).
+- `scripts/` — entrypoints/helpers (`prereqs.sh`, `init-config.sh`, `validate.sh`, `check-images.sh`, `kubeconfig-unlock.sh`, K3s bootstrap/join, keygen, Renovate, restores, `common.sh`, `repos.sh`).
 - `config/` — **gitignored** real values, generated WireGuard keys/confs, VPN profiles, vps0 Authelia fill-ins; absent in a fresh clone and CI.
 - `docs/` — handbook pages; `.agents/skills/` — agent playbooks for Renovate onboarding/ops and Falco triage (external app-repo conventions, not deploy code).
 
@@ -57,8 +54,8 @@ No-build means committed files describe *structure* (charts, manifests, `HelmCha
 
 Create `targets/<name>/` with a `compose/` directory and, if it has secrets, a
 `config_template/`. Add the machine to the target table in
-[Architecture](../README.md#targets), run `scripts/init-config.sh <name>`,
-fill `config/<name>/`, then run `bash scripts/validate.sh <name>`.
+[Architecture](../README.md#targets), run `scripts/init-config.sh <name>`, and
+fill `config/<name>/`.
 
 ---
 
@@ -77,10 +74,9 @@ targets/<t>/compose/.env         generated machine facts (gitignored)
 
 Committed `targets/<t>/config_template/` mirrors the real `config/<t>/`.
 `bash scripts/init-config.sh <target> [--detect]` creates `config/<target>/`
-and copies the template with `cp -an` (never overwrites), then prints next
-steps. On `srv0` only, `--detect` sets `MY_UID` in `config/srv0/values.yaml`
-from `$MY_UID` or `id -u`; hardware is fixed in charts and the flag does nothing
-for other targets.
+and copies the template with `cp -an` (never overwrites). On `srv0` only,
+`--detect` sets `MY_UID` in `config/srv0/values.yaml` from `id -u`; hardware is
+fixed in charts and the flag does nothing for other targets.
 
 Per-target config files and consumers:
 
@@ -102,11 +98,11 @@ There is **no encryption or substitution step**. Filled files are final YAML/dot
 
 ### 2.2 Machine facts and Compose env files
 
-Machine facts are generated, not hand-edited. `ensure_machine_env` (`scripts/common.sh`), called by `scripts/prereqs.sh` for the hostname-matched local Compose target, writes `targets/<t>/compose/.env` (mode `0600`) with `MY_UID` (root defaults to 1000), `DOCKER_GID`, `MY_USERNAME`, `INFRA_STATE_DIR` (normally `~/infra_state`, resolved from the checkout owner's home even under sudo), `STATE_ROOT` (defaults to `INFRA_STATE_DIR`), `COMPOSE_STATE_DIR` (`$STATE_ROOT/compose_live_state`), and `K3S_STATE_DIR` (`$STATE_ROOT/k3s_live_state`). `COMPOSE_PROFILES` is not generated there; it lives in `config/vps0/compose.env`, where Compose reads it to enable the optional `d4ta-agent` profile without `--profile`. Leave `~/infra_state` alone.
+Machine facts are generated, not hand-edited. `scripts/prereqs.sh` writes `targets/<t>/compose/.env` (mode `0600`) for the hostname-matched local Compose target with `MY_UID` (`SUDO_UID` under sudo, otherwise 1000 for root), `DOCKER_GID`, `MY_USERNAME`, `INFRA_STATE_DIR` (normally `~/infra_state`, resolved from the invoking user's home under sudo), `STATE_ROOT` (defaults to `INFRA_STATE_DIR`), `COMPOSE_STATE_DIR` (`$STATE_ROOT/compose_live_state`), and `K3S_STATE_DIR` (`$STATE_ROOT/k3s_live_state`). `COMPOSE_PROFILES` is not generated there; it lives in `config/vps0/compose.env`, where Compose reads it to enable the optional `d4ta-agent` profile without `--profile`. Leave `~/infra_state` alone.
 
 Compose always needs **both** env files: deployment values `--env-file config/<t>/compose.env` (where a template exists) and machine facts `--env-file targets/<t>/compose/.env` (facts last so they win collisions). Passing any `--env-file` disables automatic `.env` discovery, and the repo-root `.env` is not the target's `.env`; omitting facts interpolates `${MY_UID}`, `${COMPOSE_STATE_DIR}`, etc. as empty. `vps0`'s Compose files include `-f targets/vps0/compose/compose.private.yaml`, a gitignored local overlay that `prereqs.sh` chmods to `0600` only if it exists and `validate.sh` includes only when present. `pc`/`rpi` have no config env.
 
-`prereqs.sh` verifies host prerequisites (Docker/Compose and baseline tools are installed separately or by a device setup repo), installs/updates checksum-verified Helm (`HELM_VERSION`), creates state dirs, creates/chowns host bind dirs found in `docker compose config` **only when they are under `$STATE_ROOT/`** (binds outside the state tree are left alone), makes `config/` files mounted by the local Compose file readable by `$MY_UID`, seeds `${COMPOSE_STATE_DIR}/traefik/acme/acme.json` for the vps0 `/acme` mount, and installs/enables `infra-compose.service` for Compose targets. Rerun it after adding state bind dirs, Compose files/overlays, or bumping pinned tooling.
+`prereqs.sh` installs/updates checksum-verified Helm (`HELM_VERSION`), creates state dirs, creates/chowns host bind dirs found in `docker compose config` **only when they are under `$STATE_ROOT/`** (binds outside the state tree are left alone), makes `config/` files mounted by the local Compose file readable by `$MY_UID`, seeds `${COMPOSE_STATE_DIR}/traefik/acme/acme.json` for the vps0 `/acme` mount, and installs/enables `infra-compose.service` for Compose targets other than `srv0`. Rerun it after adding state bind dirs, Compose files/overlays, or bumping pinned tooling.
 
 ### 2.3 Real files under `config/<t>/`
 
@@ -150,7 +146,7 @@ Caveats: AR-17 in [Security](../reference/security.md#accepted-risks) accepts th
 
 ## 3. Validation: `scripts/validate.sh <target>`
 
-It is a preflight gate, not a deploy: it does not mutate the cluster (it may build gitignored chart `.tgz` dependencies). `require_target` **warns** (not fails) when hostname differs from `<target>`, allowing cross-target validation; host-local installers use hard-failing `require_target_host`.
+CI runs this on every push/PR; running it locally is optional. It does not mutate the cluster (it may build gitignored chart `.tgz` dependencies).
 
 Checks, in order:
 
@@ -239,7 +235,7 @@ After a `HelmChart` upgrade, drop stale installer identities using the cleanup s
 
 A stale Helm release uninstall once deleted a cluster-scoped binding and silently froze workload metrics. After every base deploy run `kubectl auth can-i --as=system:serviceaccount:platform:k8s-monitoring-kube-state-metrics list pods --all-namespaces` (must print `yes`). Be cautious uninstalling/reinstalling releases to "fix" async state; Helm can delete cluster-scoped objects it tracks.
 
-Traefik CRDs: the upstream chart's `crds/` installs them on first install, but Helm never upgrades CRDs on later upgrades; the repo keeps no CRD copy. `scripts/apply-traefik-crds.sh` ensures `k3s-common` is built, renders `srv0-base` with chart + `config/srv0/values.yaml` and `--show-only templates/traefik.yaml` to read the pinned Traefik chart version, renders that upstream chart with `--include-crds`, extracts only `CustomResourceDefinition`s, and applies them server-side with `--force-conflicts` (errors on missing version/zero CRDs). Run it before a Traefik chart bump — and before the `srv0-base` deploy, since `srv0-base` owns the Traefik `HelmChart` CR. The Traefik `HelmChart` sets `forceConflicts: true` so the chart reconciles field ownership after the out-of-band CRD update.
+Traefik CRDs: the upstream chart's `crds/` installs them on first install, but Helm never upgrades CRDs on later upgrades; the repo keeps no CRD copy. `scripts/apply-traefik-crds.sh` reads the pinned Traefik chart version from `targets/srv0/k3s-base/templates/traefik.yaml`, fetches that chart's CRDs with `helm show crds`, and applies them server-side with `--force-conflicts`. Run it before a Traefik chart bump — and before the `srv0-base` deploy, since `srv0-base` owns the Traefik `HelmChart` CR. The Traefik `HelmChart` sets `forceConflicts: true` so the chart reconciles field ownership after the out-of-band CRD update.
 
 ### 4.4 Verify a `srv0` deploy
 
@@ -283,8 +279,7 @@ concatenates `targets/vps0/compose/files/authelia/configuration.base.yml` +
 rules from `config/vps0/authelia/access_control.yml` + `${...}` values from
 `config/vps0/compose.env` into
 `$COMPOSE_STATE_DIR/authelia/config/configuration.yml` (`0600`). Run it before
-restarting `infra-compose.service` after changing Authelia rules/env; `--check`
-verifies the live file without printing it.
+restarting `infra-compose.service` after changing Authelia rules/env.
 
 Editing committed Compose or `config/` env values takes effect on the next
 `systemctl restart infra-compose.service` (Compose recreates changed
@@ -297,7 +292,7 @@ monthly via `targets/vps0/docker-prune`; Kubernetes uses kubelet GC).
 
 ## 6. Change walkthroughs
 
-| Goal | Edit | Validate | Deploy/verify |
+| Goal | Edit | Validation (optional/CI) | Deploy/verify |
 |---|---|---|---|
 | Add/change `srv0` app | `k3s-apps/templates/*.yaml` and/or `values.yaml`; template + `config/srv0/values.yaml` for new values/secrets; `EDGE_ROUTES` for hostname | `bash scripts/validate.sh srv0` | unlock; `helm upgrade --install srv0-apps ...`; `srv0-edge` if routes; verify HelmCharts/rollouts |
 | Add/change route | `k3s-edge/values.yaml` `EDGE_ROUTES`; middlewares in `edge-middlewares.yaml`/`rate-limits.yaml`; vps0 app labels in vps0 Compose | `validate.sh srv0` (and `vps0` if touched) | `helm upgrade --install srv0-edge ...`; edge-tls reissues; wait Certificate Ready |
@@ -529,11 +524,12 @@ afterward; the repo has no `HelmChartConfig` resources).
   config and machine facts (facts last), plus vps0's private overlay. Don't
   edit generated `.env`; rerun `prereqs.sh` for bind-dir/UID changes.
   Clean-checkout validation skips Compose rendering.
-- **Hostname mismatch warning:** `require_target` only warns so cross-target
-  validation works; you are on the wrong host for host-local actions/deploy.
+- **Hostname mismatch:** scripts no longer check hostnames; make sure you are
+  on the target host for host-local actions/deploy.
 - **Kubeconfig unlock:** keep the session running; Ctrl-C removes ACL/symlink;
   `--lock` after a crash. Never widen permissions or set a permanent
-  `KUBECONFIG`; sudo expiry without a terminal makes the watchdog exit.
+  `KUBECONFIG`. If k3s rewrites the kubeconfig and clears the ACL, rerun the
+  unlock script.
 - **SUC/K3s:** base owns Plans; controller + namespace label first. Bumping
   SUC/Plan is maintenance-window work; re-run `kubeconfig-unlock.sh` after a
   node restart and verify Plans/HelmChart CR values (no `HelmChartConfig`
@@ -597,7 +593,6 @@ sudo docker compose [flags...] ps
 sudo docker compose [flags...] logs --tail=100 <service>
 sudo docker ps
 sudo docker image ls
-bash scripts/render-vps0-authelia.sh --check     # on vps0; no config output
 ```
 
 Prefer logs/`docker ps` over `docker inspect`/raw `docker compose config`,
@@ -612,8 +607,8 @@ which can expose environment secrets.
 | Targets, request paths, design goals | `docs/README.md` |
 | Config/secrets layout, first boot | `docs/deep-dives/deploy-and-config-flow.md` sections 1–2, `AGENTS.md` |
 | Validation/preflight/CI | `scripts/validate.sh`, `scripts/check-images.sh`, `.github/workflows/validate.yml` |
-| Config init, shared env/readers | `scripts/init-config.sh`, `scripts/common.sh`, `scripts/config.sh`, `scripts/repos.sh` |
-| Machine prerequisites/tools | host-provided Docker/Compose + packages; `scripts/prereqs.sh` verifies, installs Helm, prepares state and `infra-compose.service` |
+| Config init, shared env/readers | `scripts/init-config.sh`, `scripts/common.sh`, `scripts/repos.sh` |
+| Machine prerequisites/tools | host-provided Docker/Compose + packages; `scripts/prereqs.sh` installs Helm, prepares state and `infra-compose.service` |
 | K3s bootstrap/node config | `scripts/k3s-server.sh`, `k3s-node-prep.sh`, `k3s-join.sh`, `k3s-server-config-common.yaml`, `k3s-audit-policy.yaml` |
 | Kubeconfig unlock/lock | `scripts/kubeconfig-unlock.sh` |
 | Base chart | `targets/srv0/k3s-base/` |

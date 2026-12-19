@@ -1,23 +1,7 @@
 #!/bin/bash
 # DESC: Prepare a K3s node: sysctls and firewall ports/trusted CIDRs.
-# Runs ON the node as root (sudo). Shared by k3s-server.sh and k3s-join.sh.
+# Runs ON the node as root. Shared by k3s-server.sh and k3s-join.sh.
 set -euo pipefail
-
-# shellcheck source=scripts/common.sh
-source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
-
-usage() {
-    echo "Usage: $(basename "$0")   (run as root on a K3s node)" >&2
-    exit "${1:-1}"
-}
-case "${1:-}" in
-    -h | --help) usage 0 ;;
-    "") ;;
-    *) echo "Error: unexpected argument '$1'" >&2; usage 2 ;;
-esac
-[ $# -le 1 ] || { echo "Error: unexpected arguments: $*" >&2; usage 2; }
-
-[ "$(id -u)" -eq 0 ] || { echo "Error: must run as root (sudo $0)" >&2; exit 1; }
 
 # ---- sysctls ----------------------------------------------------------------
 cat >/etc/sysctl.d/90-k3s.conf <<'EOF'
@@ -124,7 +108,6 @@ EOF
     echo "k3s-node-prep: control-plane I/O protection applied (kubepods.slice IOWeight=10, fstrim idle priority)"
 fi
 
-# ---- K3s config dir ----------------------------------------------------------
 mkdir -p /etc/rancher/k3s
 
 echo "k3s-node-prep: done."
