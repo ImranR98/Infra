@@ -1,0 +1,106 @@
+# Immich PostgreSQL (VectorChord extension) Deployment and Service.
+
+---
+# PostgreSQL with VectorChord extension for Immich smart search
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: immich-postgresql
+  namespace: apps
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: immich-postgresql
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: immich-postgresql
+      annotations:
+        checksum/immich-db-credentials: {{ .Values.immich.dbPassword | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        # The DB PVC is NFS-backed and owned by the postgres image user (999).
+        # Run the entrypoint non-root so it does not try to chown the NFS tree,
+        # which root_squash refuses. No fsGroup: kubelet's root open of the
+        # NFS mount is squashed before it can inspect/chown it.
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgresql
+          image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0-pgvector0.8.7@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3
+          securityContext:
+            runAsUser: 999
+            runAsGroup: 999
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                # Kept for parity with the image defaults; the entrypoint runs
+                # as 999 and does not chown the NFS data.
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - SETGID
+                - SETUID
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - postgres
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+            initialDelaySeconds: 15
+          env:
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: immich-db-credentials
+                  key: password
+            - name: POSTGRES_DB
+              value: immich
+            - name: PGDATA
+              value: /var/lib/postgresql/data/19
+            - name: POSTGRES_INITDB_ARGS
+              value: --data-checksums
+            # The Immich Postgres image refuses NFS-backed PGDATA unless this
+            # is set.
+            - name: IGNORE_DATABASE_FSTYPE
+              value: "true"
+          ports:
+            - containerPort: 5432
+          {{- include "infra.resources" (dict "tier" "xlarge") | nindent 10 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: dshm
+              mountPath: /dev/shm
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: immich-db-pvc
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: immich-postgresql
+  namespace: apps
+spec:
+  selector:
+    app: immich-postgresql
+  ports:
+    - protocol: TCP
+      port: 5432
+      targetPort: 5432

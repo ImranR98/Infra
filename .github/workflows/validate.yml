@@ -56,7 +56,7 @@ jobs:
       - name: Renovate config
         run: |
           set -euo pipefail
-          renovate_version=$(sed -n 's|.*image: renovate/renovate:\([0-9][0-9.]*\).*|\1|p' targets/srv0/k3s-base/templates/renovate.yaml | head -1)
+          renovate_version=$(sed -n 's|.*image: renovate/renovate:\([0-9][0-9.]*\).*|\1|p' targets/srv0/chart/templates/base/services/renovate.yaml | head -1)
           : "${renovate_version:?renovate image version missing from renovate.yaml}"
           npx --yes -p "renovate@${renovate_version}" \
             renovate-config-validator --strict renovate.json renovate-preset.json

@@ -1,0 +1,204 @@
+# Interpolated Compose configs for vps0 (kept inline as `configs: content:` so
+# Docker Compose interpolates ${VARS} from config/vps0/compose.env; verbatim
+# bind-mounted files live under files/). Included by compose.yaml.
+configs:
+  traefik_dynamic:
+    content: |
+      http:
+        middlewares:
+          hsts:
+            headers:
+              stsSeconds: 15552000
+              stsIncludeSubdomains: false
+              stsPreload: false
+          authelia:
+            forwardAuth:
+              address: http://authelia:9091/api/verify?rd=https://auth.${CLOUD_SERVICES_DOMAIN}/
+              maxResponseBodySize: 1048576
+              trustForwardHeader: true
+              authResponseHeaders:
+                - Remote-User
+                - Remote-Groups
+                - Remote-Name
+                - Remote-Email
+          geoblock:
+            plugin:
+              geoblock:
+                silentStartUp: false
+                allowLocalRequests: true
+                logLocalRequests: false
+                logAllowedRequests: false
+                logApiRequests: false
+                api: "https://get.geojs.io/v1/ip/country/{ip}"
+                apiTimeoutMs: 750
+                cacheSize: 50000
+                forceMonthlyUpdate: true
+                allowUnknownCountries: false
+                unknownCountryApiResponse: "nil"
+                blackListMode: false
+                countries:
+                  - CA
+                  - TZ
+                  - US
+                  - GB
+          crowdsec-bouncer:
+            plugin:
+              crowdsec-bouncer-traefik-plugin:
+                enabled: true
+                logLevel: INFO
+                crowdsecMode: stream
+                crowdsecLapiScheme: http
+                crowdsecLapiHost: crowdsec:8080
+                crowdsecLapiKey: ${CROWDSEC_BOUNCER_KEY}
+                crowdsecappsecenabled: true
+                crowdsecAppsecScheme: http
+                crowdsecAppsecHost: crowdsec:7422
+                crowdsecAppsecPath: "/"
+                forwardedheaderstrustedips:
+                  - 127.0.0.1/32
+                  - 173.245.48.0/20
+                  - 103.21.244.0/22
+                  - 103.22.200.0/22
+                  - 103.31.4.0/22
+                  - 141.101.64.0/18
+                  - 108.162.192.0/18
+                  - 190.93.240.0/20
+                  - 188.114.96.0/20
+                  - 197.234.240.0/22
+                  - 198.41.128.0/17
+                  - 162.158.0.0/15
+                  - 104.16.0.0/13
+                  - 104.24.0.0/14
+                  - 172.64.0.0/13
+                  - 131.0.72.0/22
+                  - 2400:cb00::/32
+                  - 2606:4700::/32
+                  - 2803:f800::/32
+                  - 2405:b500::/32
+                  - 2405:8100::/32
+                  - 2a06:98c0::/29
+                  - 2c0f:f248::/32
+        routers:
+          http-to-public-exposure:
+            rule: "Host(`home.${BASE_SERVICES_DOMAIN}`) || Host(`*.home.${BASE_SERVICES_DOMAIN}`)"
+            entryPoints: [web]
+            service: http-public-exposure
+            priority: 100
+        services:
+          http-public-exposure:
+            loadBalancer:
+              servers:
+                - url: "http://10.99.0.2:80"
+
+      tcp:
+        serversTransports:
+          public-exposure-proxy:
+            proxyProtocol:
+              version: 2
+        routers:
+          https-to-public-exposure:
+            rule: "HostSNI(`home.${BASE_SERVICES_DOMAIN}`) || HostSNI(`*.home.${BASE_SERVICES_DOMAIN}`)"
+            entryPoints: [websecure]
+            service: https-public-exposure
+            tls:
+              passthrough: true
+        services:
+          https-public-exposure:
+            loadBalancer:
+              serversTransport: public-exposure-proxy
+              servers:
+                - address: "10.99.0.2:8443"
+  crowdsec_http_notifications:
+    content: |
+      type: http
+      name: http_default
+      log_level: debug
+      format: |
+        {{.|toJson}}
+      url: https://ntfy.home.${BASE_SERVICES_DOMAIN}/${TARGET}_services_crowdsec
+      method: POST
+      headers:
+        Authorization: Bearer ${NTFY_WRITE_ONLY_ACCOUNT_TOKEN}
+        Title: CrowdSec on ${TARGET}
+        Priority: min
+  crowdsec_plausible_whitelist:
+    content: |
+      name: plausible
+      description: "Whitelist for Plausible"
+      whitelist:
+        reason: "Plausible is a SPA: the dashboard fetches the stats API in bursts, tripping crawl scenarios"
+        expression:
+          - evt.Meta.target_fqdn == 'plausible.${BASE_SERVICES_DOMAIN}'
+          - evt.Overflow.Alert.GetScenario() in ['crowdsecurity/http-probing', 'crowdsecurity/http-crawl-non_statics']
+          - evt.Meta.http_verb == 'GET'
+          - evt.Meta.http_path matches '^/api/.+'
+  crowdsec_webui_whitelist:
+    content: |
+      name: crowdsec-webui
+      description: "Whitelist for CrowdSec Web UI"
+      whitelist:
+        reason: "The web UI is a SPA: the dashboard fetches the API in bursts, tripping crawl scenarios"
+        expression:
+          - evt.Meta.target_fqdn == 'crowdsec.${CLOUD_SERVICES_DOMAIN}'
+          - evt.Overflow.Alert.GetScenario() in ['crowdsecurity/http-probing', 'crowdsecurity/http-crawl-non_statics']
+          - evt.Meta.http_verb == 'GET'
+          - evt.Meta.http_path matches '^/api/.+'
+  crowdsec_send_whitelist:
+    content: |
+      name: send
+      description: "Whitelist for Send"
+      whitelist:
+        reason: "Send is a SPA: the browser fetches params/metadata in bursts, tripping crawl scenarios"
+        expression:
+          - evt.Meta.target_fqdn == 'send.${CLOUD_SERVICES_DOMAIN}'
+          - evt.Overflow.Alert.GetScenario() in ['crowdsecurity/http-probing', 'crowdsecurity/http-crawl-non_statics']
+          - evt.Meta.http_verb == 'GET'
+          - evt.Meta.http_path matches '^/api/.+'
+  logtfy_config:
+    content: |
+      {
+          "ntfyConfig": {
+              "configs": [
+                  {
+                      "id": "ntfy_home",
+                      "host": "https://ntfy.home.${BASE_SERVICES_DOMAIN}",
+                      "authHeader": "Bearer ${NTFY_WRITE_ONLY_ACCOUNT_TOKEN}",
+                      "topicPrefix": "${TARGET}_services_"
+                  },
+                  {
+                      "id": "ntfy_official",
+                      "host": "https://ntfy.sh",
+                      "authHeader": null,
+                      "topicPrefix": "${NTFY_FALLBACK_PREFIX}"
+                  }
+              ],
+              "defaultConfig": "ntfy_home",
+              "fallbackConfig": "ntfy_official"
+          },
+          "modulesEnabledByDefault": false,
+          "moduleCustomization": [
+              {
+                  "module": "ssh_logins",
+                  "ntfyTopic": "logtfy",
+                  "enabled": true,
+                  "loggerArg": "ssh"
+              },
+              {
+                  "module": "authelia_logins",
+                  "ntfyTopic": "logtfy",
+                  "enabled": true
+              },
+              {
+                  "module": "generic_logs",
+                  "moduleInstances": [
+                      {
+                          "name": "public_exposure_preboot",
+                          "enabled": true,
+                          "loggerArg": "public-exposure-watch stderr2stdout",
+                          "parserArg": "{\"regex\":\"PREBOOT handshake\",\"title\":\"Public exposure: preboot client online\",\"message\":\"The LUKS-unlock tunnel just handshaked:\"}",
+                          "ntfyTopic": "logtfy"
+                      }
+                  ]
+              }
+          ]
+      }

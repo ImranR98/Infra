@@ -1,0 +1,336 @@
+{{- $lanCidr := required "platform.network.lanCidr must be set in config/srv0/values.yaml" .Values.platform.network.lanCidr -}}
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jellyfin-config-pvc
+  namespace: apps
+  labels:
+    auto-backup: "true"
+  annotations:
+    backup.infra/exclude: "metadata log"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: jellyfin-tv-pv
+spec:
+  capacity:
+    storage: 4096Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: jellyfin-tv
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /media/TV
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jellyfin-tv-pvc
+  namespace: apps
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 4096Gi
+  storageClassName: nfs
+  volumeName: jellyfin-tv-pv
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: jellyfin-youtube-pv
+spec:
+  capacity:
+    storage: 4096Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: jellyfin-youtube
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /media/YouTube
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jellyfin-youtube-pvc
+  namespace: apps
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 4096Gi
+  storageClassName: nfs
+  volumeName: jellyfin-youtube-pv
+---
+# Shared arr media (downloads/Movies/TV). Deliberately NOT labelled
+# auto-backup: it is replaceable bulk media, not app state. The dedicated
+# export maps root requests to UID 1000 so the Kata microVM can write it.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: arrstack-media-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: {{ .Release.Name }}
+    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
+spec:
+  capacity:
+    storage: 4096Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#arrstack-media#arrstack-media-pv#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /arrstack-media
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: arrstack-media-pvc
+    namespace: apps
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: arrstack-media-pvc
+  namespace: apps
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 4096Gi
+  storageClassName: nfs-apps
+  volumeName: arrstack-media-pv
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jellyfin
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: jellyfin
+    app.kubernetes.io/instance: jellyfin
+    app.kubernetes.io/version: "12.2"
+spec:
+  strategy:
+    type: Recreate
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: jellyfin
+      app.kubernetes.io/instance: jellyfin
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: jellyfin
+        app.kubernetes.io/instance: jellyfin
+        app.kubernetes.io/version: "12.2"
+        egress-proxy: "true"
+    spec:
+      automountServiceAccountToken: false
+      serviceAccountName: default
+      # Jellyfin's libraries are NFS. The vaapi device resource is srv0-only,
+      # so placement stays on srv0.
+      securityContext:
+        runAsUser: {{ .Values.platform.uid }}
+        runAsGroup: {{ .Values.platform.uid }}
+        seLinuxOptions:
+          level: s0
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Jellyfin applies X-Forwarded-For only when KnownProxies is non-empty.
+        # Traefik's pod IP is dynamic, so trust the k3s pod CIDR. Idempotent:
+        # patches an existing network.xml, seeds a minimal one on a fresh volume.
+        - name: known-proxies
+          image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              file=/config/config/network.xml
+              proxy=10.42.0.0/16
+              if [ ! -f "$file" ]; then
+                mkdir -p /config/config
+                printf '%s\n' \
+                  '<?xml version="1.0" encoding="utf-8"?>' \
+                  '<NetworkConfiguration>' \
+                  "  <KnownProxies><string>$proxy</string></KnownProxies>" \
+                  '</NetworkConfiguration>' > "$file"
+                exit 0
+              fi
+              if grep -q "<string>$proxy</string>" "$file"; then
+                exit 0
+              fi
+              if grep -q '<KnownProxies />' "$file"; then
+                sed -i "s#<KnownProxies />#<KnownProxies><string>$proxy</string></KnownProxies>#" "$file"
+              else
+                sed -i "s#<KnownProxies>#<KnownProxies><string>$proxy</string>#" "$file"
+              fi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+      containers:
+        - name: jellyfin
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          image: jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
+          imagePullPolicy: IfNotPresent
+          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
+          ports:
+            - name: http
+              containerPort: 8096
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8096
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 120
+          livenessProbe:
+            tcpSocket:
+              port: 8096
+            initialDelaySeconds: 120
+            periodSeconds: 30
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: 8096
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          {{- include "infra.resources" (dict "tier" "xlarge" "device" "vaapi") | nindent 10 }}
+          volumeMounts:
+            - mountPath: /config
+              name: config
+            - mountPath: /media
+              name: media
+            - mountPath: /cache
+              name: cache
+            - mountPath: /media/TV
+              name: tv
+              readOnly: true
+            - mountPath: /media/YouTube
+              name: youtube
+              readOnly: true
+            - mountPath: /media/Arrstack
+              name: arrstack-media
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: jellyfin-config-pvc
+        - name: media
+          emptyDir: {}
+        - name: cache
+          emptyDir: {}
+        - name: tv
+          persistentVolumeClaim:
+            claimName: jellyfin-tv-pvc
+        - name: youtube
+          persistentVolumeClaim:
+            claimName: jellyfin-youtube-pvc
+        - name: arrstack-media
+          persistentVolumeClaim:
+            claimName: arrstack-media-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jellyfin
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: jellyfin
+    app.kubernetes.io/instance: jellyfin
+    app.kubernetes.io/version: "12.2"
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8096
+      protocol: TCP
+      targetPort: http
+  selector:
+    app.kubernetes.io/name: jellyfin
+    app.kubernetes.io/instance: jellyfin
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-jellyfin-ingress
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: jellyfin
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: seerr
+        - podSelector:
+            matchLabels:
+              app: radarr
+        - podSelector:
+            matchLabels:
+              app: sonarr
+        # Health exporter (platform/infra-health-exporter) probes /health to
+        # make stalled request pipelines observable.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
+          podSelector:
+            matchLabels:
+              app: infra-health-exporter
+        # kubelet readiness probes originate from the node's LAN address.
+        - ipBlock:
+            cidr: {{ $lanCidr }}
+      ports:
+        - port: 8096
+  policyTypes:
+    - Ingress

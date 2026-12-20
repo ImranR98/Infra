@@ -1,0 +1,247 @@
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: yamtrack-secrets
+  namespace: apps
+type: Opaque
+stringData:
+  SECRET: "{{ .Values.yamtrack.secret }}"
+  DB_PASSWORD: "{{ .Values.yamtrack.dbPassword }}"
+  SOCIALACCOUNT_PROVIDERS: {{ dict
+    "openid_connect" (dict
+      "OAUTH_PKCE_ENABLED" true
+      "APPS" (list (dict
+        "provider_id" "authelia"
+        "name" "Authelia"
+        "client_id" "yamtrack"
+        "secret" .Values.authelia.oidcClients.yamtrack.clientSecret
+        "settings" (dict
+          "server_url" (printf "https://auth.%s/.well-known/openid-configuration" .Values.platform.domain)))))
+    | toJson | quote }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: yamtrack-db-pvc
+  namespace: apps
+  labels:
+    auto-backup: "true"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps
+---
+# Yamtrack + PostgreSQL + Redis share one Kata microVM. The app reaches both
+# dependencies over localhost; no Services or app-to-DB NetworkPolicies are
+# needed. Yamtrack's upstream entrypoint starts as root to rewrite its UID and
+# chown its writable directories, so it keeps the capabilities it needs inside
+# the VM boundary. PostgreSQL is the durable store and is dumped by the
+# backup path; Redis only holds cache and Celery queues.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: yamtrack
+  namespace: apps
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: yamtrack
+  template:
+    metadata:
+      labels:
+        app: yamtrack
+      annotations:
+        checksum/yamtrack-secrets: {{ printf "%s|%s|%s" .Values.yamtrack.secret .Values.yamtrack.dbPassword .Values.authelia.oidcClients.yamtrack.clientSecret | sha256sum }}
+    spec:
+      runtimeClassName: kata-qemu-runtime-rs
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgresql
+          image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+          args: ["-c", "listen_addresses=127.0.0.1"]
+          securityContext:
+            runAsUser: 999
+            runAsGroup: 999
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -h
+                - 127.0.0.1
+                - -U
+                - yamtrack
+                - -d
+                - yamtrack
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+            initialDelaySeconds: 15
+          env:
+            - name: POSTGRES_USER
+              value: yamtrack
+            - name: POSTGRES_DB
+              value: yamtrack
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pg19
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: yamtrack-secrets
+                  key: DB_PASSWORD
+          volumeMounts:
+            - name: db-data
+              mountPath: /var/lib/postgresql/data
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+        - name: redis
+          image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+          args: ["--bind", "127.0.0.1", "--save", "", "--appendonly", "no"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+              drop: [ALL]
+          readinessProbe:
+            exec:
+              command: [redis-cli, -h, 127.0.0.1, ping]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+            initialDelaySeconds: 5
+          volumeMounts:
+            - name: redis-data
+              mountPath: /data
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+        - name: yamtrack
+          image: ghcr.io/fuzzygrim/yamtrack:0.26.3@sha256:78497b454b2b52d3b1062f6fd238351d714cff0895db4369e49ace36f4622e75
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health/
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: yamtrack.apps.svc.cluster.local
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+            initialDelaySeconds: 15
+          env:
+            - name: TZ
+              value: "{{ .Values.platform.timezone }}"
+            - name: SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: yamtrack-secrets
+                  key: SECRET
+            - name: URLS
+              value: https://tvtrack.{{ .Values.platform.domain }}
+            - name: ALLOWED_HOSTS
+              value: yamtrack.apps.svc.cluster.local
+            - name: ACCOUNT_DEFAULT_HTTP_PROTOCOL
+              value: https
+            - name: REDIS_URL
+              value: redis://127.0.0.1:6379/0
+            - name: DB_HOST
+              value: 127.0.0.1
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_NAME
+              value: yamtrack
+            - name: DB_USER
+              value: yamtrack
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: yamtrack-secrets
+                  key: DB_PASSWORD
+            - name: SOCIAL_PROVIDERS
+              value: allauth.socialaccount.providers.openid_connect
+            - name: SOCIALACCOUNT_PROVIDERS
+              valueFrom:
+                secretKeyRef:
+                  name: yamtrack-secrets
+                  key: SOCIALACCOUNT_PROVIDERS
+            - name: SOCIALACCOUNT_ONLY
+              value: "True"
+            # OIDC auto-provisions users on first login. The edge requires
+            # forward-auth on the local signup/login paths so anonymous users
+            # cannot bypass Authelia through the built-in account forms.
+            - name: REGISTRATION
+              value: "True"
+          volumeMounts:
+            # The upstream entrypoint chowns db/ before migrations. PostgreSQL
+            # is the real store; this scratch mount satisfies the entrypoint.
+            - name: db-dir
+              mountPath: /yamtrack/db
+          {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
+      volumes:
+        - name: db-data
+          persistentVolumeClaim:
+            claimName: yamtrack-db-pvc
+        - name: redis-data
+          emptyDir: {}
+        - name: db-dir
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: yamtrack
+  namespace: apps
+spec:
+  type: ClusterIP
+  selector:
+    app: yamtrack
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-yamtrack-ingress
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app: yamtrack
+  ingress:
+    - from:
+        # Jellyfin's Webhooks plugin posts playback events to the internal
+        # Service URL; the public edge does not bypass Yamtrack's auth.
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: jellyfin
+        # Traefik runs with host networking, and kubelet probes originate from
+        # the node's LAN address.
+        - ipBlock:
+            cidr: {{ .Values.platform.network.lanCidr }}
+      ports:
+        - protocol: TCP
+          port: 8000
+  policyTypes:
+    - Ingress

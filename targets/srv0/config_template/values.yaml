@@ -1,402 +1,195 @@
 # ====== values.yaml template for srv0 ======
-# Documented variables + generation commands. The actual values live in ONE
-# gitignored file per target:
-#   - config/srv0/values.yaml — plain YAML consumed ONLY by the k3s charts
-#     (helm upgrade -f, both k3s-base and k3s-apps). Copy this template folder
-#     (targets/srv0/config_template/) to config/srv0/, replace placeholders,
-#     done — no encryption, config/ is gitignored (see docs/deep-dives/deploy-and-config-flow.md).
-#   - The compose sidecar (public-exposure client) has its own inputs in the
-#     same folder: compose.env (dotenv: PUBLIC_EXPOSURE_HOST/PORT) plus the
-#     WireGuard key/conf files that scripts/public-exposure-keygen.sh generates
-#     into config/srv0/public-exposure/ — see the public-exposure section below.
+# Deployment configuration for the srv0 chart release, copied to gitignored
+# config/srv0/values.yaml. Copy targets/srv0/config_template/ to config/srv0/,
+# replace placeholders, done — no encryption, config/ is gitignored (see
+# docs/deep-dives/deploy-and-config-flow.md).
+#
+# ORGANIZATION: lowerCamelCase sections mirror the owning component/app.
+# Deployment-configurable keys live only here; chart values.yaml files hold
+# only committed chart structure (edge.routes, upstream Alloy subchart values,
+# Frigate model defaults and D4TA chart defaults). Do not duplicate a leaf key
+# between this file and a chart values.yaml; validate.sh enforces that.
+#
+# Consumed by the srv0 chart as a later -f
+# (helm upgrade -f targets/srv0/chart/values.yaml -f config/srv0/values.yaml),
+# so it wins on conflicts. The compose sidecar inputs live in compose.env in
+# this same folder; generated WireGuard keys/confs live under
+# config/srv0/public-exposure/ (see scripts/public-exposure-keygen.sh).
+#
 # Placeholders (change_me / changeme / abc / REPLACE_ME / <...>) are rejected
 # on deploy. Multi-line values are literal block scalars (|); bare $ and #
 # inside scalars are literal; there are NO ${NAME} references (values are
 # final — no expansion step).
-# NOTE: the *_HASHABLE keys are consumed pre-hashed: the *_HASHED key (same
-# file) holds the output of `openssl passwd -6` (or `authelia crypto hash
-# generate pbkdf2 ...`); the *_HASHABLE plaintext stays for reference.
-# NOTE: the final "Infra paths" section holds machine/env paths (INFRA_ROOT,
-# TARGET) — k3s-chart-only.
+#
+# NOTE: a client's clientSecret is the plaintext secret the app presents;
+# clientSecretHash is the precomputed hash mounted into Authelia.
 
-# ====== Domain ======
-SERVICES_DOMAIN: "home.example.org"
-DOMAIN_OWNER_EMAIL: "contact@example.org"
-TZ: "America/Toronto"
-# The hostname inventory lives in EDGE_ROUTES in
-# targets/srv0/k3s-edge/values.yaml. The edge-tls SANs and IngressRoutes are
-# generated from that map; there is no separate public/private host list.
+# ====== 1. Platform / host ======
+platform:
+  target: "srv0"
+  domain: "home.example.org"
+  ownerEmail: "contact@example.org"
+  timezone: "America/Toronto"
+  # UID/GID used by containers and hostPath ownership. Set to `id -u`; the
+  # bootstrap script fills this from the current user.
+  uid: 1000
+  hosts:
+    # Bigpc's LAN address. llama.cpp and the D4TA agent run in Compose there,
+    # so the apps chart keeps a selectorless llama-cpp Service + EndpointSlice
+    # at this address (the Models route points at that Service) and its D4TA
+    # flow egress policy is a /32. Keep it an IP.
+    bigpc: "<BIGPC_IP>"
+  # Host paths. mainParent is the required root; every other path defaults to
+  # its conventional location; set a value only when your tree differs.
+  paths:
+    mainParent: "/path/to/data"
+    # Defaults: <mainParent>/Main/Media
+    media: ""
+    # Defaults: /var/log/journal
+    journal: ""
+    # Defaults: <mainParent>
+    home: ""
+    # Defaults: <mainParent>/Main/Infra. Drives the infra hostpath PV
+    # (Renovate + FL0W) and state_backups; the PV claim, not a nodeSelector,
+    # pins the pods.
+    infraRoot: ""
+    # Runtime state root. Empty derives <home>/infra_state. Must be outside
+    # infraRoot. Holds compose_live_state and k3s_live_state (app-data volumes
+    # and K3s agent state).
+    infraState: ""
+    # D4TA host path overrides (defaults under <mainParent>/Main).
+    d4ta:
+      # Defaults: <mainParent>/Main/Code/Apps/D4TA/config
+      config: ""
+      # Defaults: <mainParent>/Main/Documents/Balance
+      ledger: ""
+      # Defaults: <mainParent>/Main/Backups/WhatsApp TXT
+      watxt: ""
+  network:
+    # LAN CIDR used by egress/NFS/readiness NetworkPolicies.
+    lanCidr: "<LAN_CIDR>"
+    # PSA exception namespaces. `platform` holds privileged infrastructure
+    # (NFS, Falco, device plugin, VPN, monitoring collectors, CrowdSec); the
+    # remaining base workloads enforce baseline. Renaming these requires a
+    # coordinated PVC/PV and NetworkPolicy migration; keep d4ta.namespace in
+    # the D4TA section in sync (validated).
+    namespaces:
+      platform: "platform"
+      appsPrivileged: "apps-privileged"
+    # Egress-proxy phase:
+    #   log-only: allow every proxy destination and keep direct app egress as
+    #             a fallback while observing which apps honor the proxy.
+    #   enforce:  only pods labeled egress-proxy=true may use the proxy, and
+    #             direct 80/443 egress is removed from those pods; Squid
+    #             applies its allowlist.
+    egressProxyMode: "enforce"
 
-# ====== Ntfy ======
-NTFY_WRITE_ONLY_ACCOUNT_TOKEN: "change_me" # "tk_$(openssl rand -hex 16)"
-# Public ntfy.sh fallback topic prefix; keep the trailing "_" (modules append
-# their topic name, e.g. <NTFY_FALLBACK_PREFIX>logtfy).
-NTFY_FALLBACK_PREFIX: "change_me_" # "$(openssl rand -hex 16)_"
-NTFY_ADMIN_PASSWORD_HASH: "change_me" # docker run --rm -it binwiederhier/ntfy user hash
-NTFY_WRITE_ONLY_ACCOUNT_PASSWORD_HASH: "change_me" # docker run --rm -it binwiederhier/ntfy user hash
+# ====== 2. Edge ======
+# The hostname inventory is chart-owned `edge.routes` in
+# targets/srv0/chart/values.yaml; there is no separate host list here.
+edge:
+  # First-boot emergency switch: true keeps public routes on websecure only
+  # until Authelia is Ready; rules marked `proxy: true` stay on
+  # websecure-proxy. Leave false after bootstrap.
+  bootstrapPrivateApps: false
+  # Indentation matters — must match spec.plugin.geoblock level in
+  # chart templates/base/network/traefik values (6 spaces).
+  geoblockConfigSubset: |
+    blackListMode: false
+    countries:
+      - CA
+      - CN
+      - CU
 
-# ====== Geoblock (Traefik middleware) ======
-# Indentation matters — must match spec.plugin.geoblock level in traefik.yaml (6 spaces).
-GEOBLOCK_CONFIG_SUBSET: |
-  blackListMode: false
-  countries:
-    - CA
-    - CN
-    - CU
-
-# ====== Host Paths ======
-# MAIN_PARENT_DIR is the required root. Every other path below defaults to its
-# conventional location; set a value only when your tree differs.
-MAIN_PARENT_DIR: "/path/to/data"
-# UID/GID used by containers and hostPath ownership. Set to `id -u`; the
-# bootstrap script fills this from the current user.
-MY_UID: 1000
-# Defaults:
-#   <MAIN_PARENT_DIR>/Main/Media
-MEDIA_DIR_PATH: ""
-#   /var/log/journal
-JOURNAL_DIR: ""
-#   <MAIN_PARENT_DIR>
-HOME_DIR: ""
-# LAN CIDR used by egress/NFS/readiness NetworkPolicies.
-LAN_CIDR: "<LAN_CIDR>"
-
-# ====== Hardware (fixed in charts) ======
-# The srv0 hardware is fixed in the charts: Frigate and Immich ML use ROCm on
-# the AMD iGPU, Jellyfin/Immich server use VAAPI, and Home Assistant always has
-# the ConBee II and Bluetooth mounts. There are no per-deployment GPU/HA values.
-# See docs/reference/platform.md#hardware.
-
-# ====== Authelia ======
+# ====== 3. Authentication (Authelia) ======
 # Use `docker run -it authelia/authelia:latest authelia crypto hash generate argon2` to generate the password hash
 # Indentation matters: needs 2 spaces more than the 4-space block scalar base (6/8/10 spaces)
 # For one-time 2FA registration: kubectl -n base exec -it "$(kubectl -n base get pod | grep -E '^authelia' | grep -Ev '(postgres|redis)' | awk '{print $1}')" -- cat /notifications/notification.txt
-AUTHELIA_USERS_DATABASE: |
-  users:
-        admin:
-          disabled: false
-          displayname: "Admin"
-          password: "$argon2id$v=19$m=65536,t=3,p=abc"
-          email: contact@example.org
-          groups:
-            - admins
-# Deployment-specific access-control rules. Inserted after the chart's built-in
-# bypass rules and before the admin catch-all; first match wins. Leave empty to
-# use only the built-in bypasses + admin catch-all. Supports Helm templating,
-# e.g. {{ .Values.SERVICES_DOMAIN }}. Example:
-# AUTHELIA_ACCESS_CONTROL_RULES: |
-#   - domain: app.{{ .Values.SERVICES_DOMAIN }}
-#     policy: one_factor
-#     subject:
-#       - 'group:admins'
-#       - 'group:family'
-AUTHELIA_ACCESS_CONTROL_RULES: ""
-AUTHELIA_DB_ENCRYPTION_KEY: "change_me" # openssl rand -hex 128
-AUTHELIA_OIDC_HMAC_SECRET: "change_me" # openssl rand -hex 128
-AUTHELIA_REDIS_PASSWORD: "change_me" # openssl rand -base64 32
-AUTHELIA_DB_PASSWORD: "change_me" # openssl rand -base64 32
-# openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null | base64 | tr -d '\n'
-# Indentation matters
-AUTHELIA_JWKS_KEY: |
-  -----BEGIN PRIVATE KEY-----
-                    change_me
-                    -----END PRIVATE KEY-----
-AUTHELIA_IMMICH_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
-AUTHELIA_OPENWEBUI_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
-AUTHELIA_HEADLAMP_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
-AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
-AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHABLE: "change_me" # also FileBrowser's OIDC client secret; hash it with: authelia crypto hash generate pbkdf2 --variant sha512 --password '<PASSWORD>'
-AUTHELIA_NEXTCLOUD_CLIENT_SECRET_HASHABLE: "change_me" # docker run --rm authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
-AUTHELIA_YAMTRACK_CLIENT_SECRET_HASHABLE: "change_me" # docker run --rm authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
-# The precomputed hashes of the *_HASHABLE values above (k3s-chart-only; the
-# chart mounts these into Authelia's OIDC client definitions).
-AUTHELIA_IMMICH_CLIENT_SECRET_HASHED: "change_me"
-AUTHELIA_OPENWEBUI_CLIENT_SECRET_HASHED: "change_me"
-AUTHELIA_HEADLAMP_CLIENT_SECRET_HASHED: "change_me"
-AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHED: "change_me"
-AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHED: "change_me" # hash of the filebrowser plaintext above
-AUTHELIA_NEXTCLOUD_CLIENT_SECRET_HASHED: "change_me" # hash of the nextcloud plaintext above
-AUTHELIA_YAMTRACK_CLIENT_SECRET_HASHED: "change_me" # hash of the yamtrack plaintext above
+authelia:
+  usersDatabase: |
+    users:
+          admin:
+            disabled: false
+            displayname: "Admin"
+            password: "$argon2id$v=19$m=65536,t=3,p=abc"
+            email: contact@example.org
+            groups:
+              - admins
+  # Deployment-specific access-control rules. Inserted after the chart's
+  # built-in bypass rules and before the admin catch-all; first match wins.
+  # Leave empty to use only the built-in bypasses + admin catch-all. Supports
+  # Helm templating, e.g. {{ .Values.platform.domain }}. Example:
+  # accessControlRules: |
+  #   - domain: app.{{ .Values.platform.domain }}
+  #     policy: one_factor
+  #     subject:
+  #       - 'group:admins'
+  #       - 'group:family'
+  accessControlRules: ""
+  dbEncryptionKey: "change_me" # openssl rand -hex 128
+  oidcHmacSecret: "change_me" # openssl rand -hex 128
+  redisPassword: "change_me" # openssl rand -base64 32
+  dbPassword: "change_me" # openssl rand -base64 32
+  # openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null | base64 | tr -d '\n'
+  # Indentation matters
+  jwksKey: |
+    -----BEGIN PRIVATE KEY-----
+                      change_me
+                      -----END PRIVATE KEY-----
+  # OIDC clients. Each client pairs the plaintext secret the app presents
+  # (clientSecret) with the precomputed hash mounted into Authelia
+  # (clientSecretHash).
+  oidcClients:
+    immich:
+      clientSecret: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
+      clientSecretHash: "change_me"
+    openWebUi:
+      clientSecret: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
+      clientSecretHash: "change_me"
+    headlamp:
+      clientSecret: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
+      clientSecretHash: "change_me"
+    linkwarden:
+      # Also Linkwarden's OIDC client secret.
+      clientSecret: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
+      clientSecretHash: "change_me"
+    filebrowser:
+      # Also FileBrowser's OIDC client secret; hash with:
+      # authelia crypto hash generate pbkdf2 --variant sha512 --password '<PASSWORD>'
+      clientSecret: "change_me"
+      clientSecretHash: "change_me"
+    nextcloud:
+      clientSecret: "change_me" # docker run --rm authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
+      clientSecretHash: "change_me"
+    yamtrack:
+      clientSecret: "change_me" # docker run --rm authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
+      clientSecretHash: "change_me"
+    grafana:
+      clientSecret: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
+      clientSecretHash: "change_me"
 
-# ====== App group mapping ======
-# Open WebUI maps these Authelia groups to its allowed/admin roles.
-OPENWEBUI_ALLOWED_ROLES: "admins"
-OPENWEBUI_ADMIN_ROLES: "admins"
-# FileBrowser's OIDC admin group.
-FILEBROWSER_ADMIN_GROUP: "admins"
-# llama.cpp backend (Compose on bigpc) and the bigpc D4TA agent are reached
-# through a selectorless Service + EndpointSlice / egress /32. Keep it an IP.
-BIGPC_HOST: "<BIGPC_IP>"
+# ====== 4. Apps (alphabetical) ======
 
-# ====== Bootstrap-private apps (optional) ======
-# Set BOOTSTRAP_PRIVATE_APPS: "true" in config/srv0/values.yaml during a first
-# bootstrap to keep public routes on the LAN/VPN listener only until Authelia
-# is Ready (rules marked `proxy: true` stay on websecure-proxy). Home Assistant
-# is always LAN/VPN-only. Leave this unset (default false) afterwards.
+crowdsec:
+  bouncerKey: "change_me" # openssl rand -hex 32
+  lapiSecret: "change_me" # openssl rand -hex 32
+  # LAPI machine password for the crowdsec-web-ui dashboard (see chart/templates/base/security/crowdsec-web-ui.yaml).
+  # Register the machine once after the first deploy (keep -f /dev/null so the
+  # container's own credentials file is not overwritten):
+  #   kubectl -n base exec deploy/crowdsec-lapi -- cscli machines add crowdsec-web-ui --password '<PASSWORD>' -f /dev/null
+  webUiLapiPassword: "change_me" # openssl rand -hex 32
 
-# ====== Crowdsec ======
-CROWDSEC_BOUNCER_KEY: "change_me" # openssl rand -hex 32
-CROWDSEC_LAPI_SECRET: "change_me" # openssl rand -hex 32
-# LAPI machine password for the crowdsec-web-ui dashboard (see k3s-base/templates/crowdsec-web-ui.yaml).
-# Register the machine once after the first deploy (keep -f /dev/null so the
-# container's own credentials file is not overwritten):
-#   kubectl -n base exec deploy/crowdsec-lapi -- cscli machines add crowdsec-web-ui --password '<PASSWORD>' -f /dev/null
-CROWDSEC_WEBUI_LAPI_PASSWORD: "change_me" # openssl rand -hex 32
-
-# ====== Immich ======
-IMMICH_DB_PASSWORD: "change_me" # openssl rand -hex 16
-
-# ====== Mosquitto ======
-# Format: mosquitto password file lines ("user:hash"), ONE LINE PER ENTRY, each line
-# indented with 4 spaces (rendered into a YAML block scalar, like AUTHELIA_USERS_DATABASE).
-# IMPORTANT: generate hashes with the SAME mosquitto_passwd version as the runtime
-# image (currently eclipse-mosquitto:2.0.23-openssl). Newer mosquitto_passwd (2.1+) emits
-# $7$1000$ hashes that 2.0.x cannot decode ("Unable to decode password salt").
-#   tmpfile=$(mktemp) && docker run --rm -v "$tmpfile":/pw eclipse-mosquitto:2.0.23-openssl mosquitto_passwd -b /pw frigate '<FRIGATE_MQTT_PASSWORD>' \
-#   && docker run --rm -v "$tmpfile":/pw eclipse-mosquitto:2.0.23-openssl mosquitto_passwd -b /pw homeassistant '<HOMEASSISTANT_PASSWORD>' && cat "$tmpfile"
-MOSQUITTO_CREDENTIALS: "change_me" # tmpfile=$(mktemp) && mosquitto_passwd -b "$tmpfile" admin 'your-password' && cat "$tmpfile" && rm "$tmpfile"
-
-# ====== Frigate (NVR) ======
-# Password of the rpi go2rtc stream: `docker logs go2rtc` on the Pi, or
-# ~/infra_state/compose_live_state/go2rtc/password. Update if the Pi password regenerates.
-FRIGATE_RTSP_PASSWORD: "change_me"
-FRIGATE_MQTT_PASSWORD: "change_me" # openssl rand -hex 16 (also add `frigate` user to MOSQUITTO_CREDENTIALS)
-# The rpi go2rtc host's LAN IP is written literally into FRIGATE_ADDITIONAL_CONFIG below.
-# Deployment-specific Frigate config (go2rtc streams, cameras) appended to the
-# hardcoded section in targets/srv0/k3s-apps/templates/frigate.yaml.
-# Multi-line YAML block scalar. {FRIGATE_*}
-# tokens are substituted by Frigate at runtime. GUI config-editor changes
-# don't survive restarts - scrape them back into here.
-FRIGATE_ADDITIONAL_CONFIG: |
-  go2rtc:
-      streams:
-        rpi: rtsp://admin:{FRIGATE_RTSP_PASSWORD}@<CAMERA_IP>:8554/rpi#timeout=5
-  cameras:
-      # Default camera: rpi go2rtc webcam stream (targets/rpi)
-      rpi:
-        ffmpeg:
-          inputs:
-            - path: rtsp://127.0.0.1:8554/rpi
-              roles:
-                - detect
-            - path: rtsp://127.0.0.1:8554/rpi
-              roles:
-                - record
-        detect:
-          width: 640
-          height: 480
-          # Frigate defaults detect.enabled to FALSE - pin it ON in the
-          # config, otherwise every Frigate restart silently disables
-          # detection (and HA mirrors the off state onto switch.rpi_detect).
-          enabled: true
-          # Detection-only fps (motion + object detection). Does NOT affect
-          # the record-role input or the go2rtc livestream - those are
-          # separate pipelines.
-          fps: 5
-        motion:
-          # Low-light webcam noise fix: improve_contrast stretches the
-          # near-black sensor noise at night into full-range "changes",
-          # producing continuous false motion (hour-long recordings).
-          # Disabling it keeps noise below the motion threshold.
-          improve_contrast: false
-          # 1.0 disables the lightning recalibration: without it, a person
-          # filling the webcam frame (>80% change) is treated as "lightning"
-          # and motion detection recalibrates, swallowing the event
-          # (Frigate docs: doorbell camera scenario).
-          lightning_threshold: 1.0
-        record:
-          enabled: true
-          motion:
-            # Keep segments that contain motion even when no object is
-            # tracked (otherwise motion-only activity has no recording).
-            days: 14
-          alerts:
-            retain:
-              days: 14
-              # Keep segments with actively tracked objects, not only
-              # motion (person standing still is still recorded).
-              mode: active_objects
-          detections:
-            retain:
-              days: 14
-              mode: active_objects
-        snapshots:
-          enabled: true
-      # -------- HOW TO ADD MORE CAMERAS (copy + uncomment a block) --------
-      # Example 1: LAN IP camera over RTSP (most common)
-      #   doorbell:
-      #     ffmpeg:
-      #       inputs:
-      #         - path: rtsp://user:password@<LAN_IP>:554/stream1
-      #           roles:
-      #             - detect
-      #             - record
-      #     detect:
-      #       width: 1280
-      #       height: 720
-      #       fps: 5
-      #     record:
-      #       enabled: true
-      #       detections:
-      #         retain:
-      #           days: 7
-      # Example 2: USB camera plugged into the frigate node itself.
-      #   Frigate is unprivileged and only gets the /dev/dri render node from
-      #   the generic-device-plugin, so a V4L2 camera needs its /dev/video*
-      #   node added to the plugin config and requested as a resource first.
-      #   local_usb:
-      #     ffmpeg:
-      #       inputs:
-      #         - path: /dev/video0
-      #           roles:
-      #             - detect
-      #     detect:
-      #       width: 1280
-      #       height: 720
-      #       fps: 5
-      # Example 3: HTTP/MJPEG source (old webcams, some NVRs)
-      #   old_cam:
-      #     ffmpeg:
-      #       inputs:
-      #         - path: http://<LAN_IP>/cgi-bin/video.cgi?type=mjpeg
-      #           roles:
-      #             - detect
-      # Example 4: camera behind an exotic source via Frigate's go2rtc
-      #   restream - add the source to go2rtc.streams above (e.g.
-      #   backyard: rtsp://...), then consume it locally:
-      #   backyard:
-      #     ffmpeg:
-      #       inputs:
-      #         - path: rtsp://127.0.0.1:8554/backyard
-      #           roles:
-      #             - detect
-      #             - record
-      #     detect:
-      #       width: 1280
-      #       height: 720
-      #       fps: 5
-
-# ====== FreshRSS ======
-FRESHRSS_PASSWORD: "change_me" # openssl rand -base64 32
-
-# ====== Linkwarden ======
-# AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHABLE (above) must be the same random
-# password Linkwarden receives as its OIDC client secret.
-LINKWARDEN_NEXTAUTH_SECRET: "change_me" # openssl rand -base64 32
-# The postgres PVC stores this at first initdb; changing it here afterwards
-# requires updating the DB too (local socket is trust):
-#   kubectl -n apps exec -i deploy/linkwarden -c postgresql -- \
-#     psql -U postgres   # then: ALTER USER postgres PASSWORD '<NEW_PASSWORD>'; \q
-# and restarting linkwarden, or it fails with Prisma P1000.
-LINKWARDEN_DB_PASSWORD: "change_me" # openssl rand -hex 16
-LINKWARDEN_MEILI_MASTER_KEY: "change_me" # openssl rand -base64 32
-# Links archived in parallel per batch (each spawns Chromium + monolith, ~1-2Gi
-# each on big pages). Low = lower peak memory at the cost of bulk-import speed.
-LINKWARDEN_ARCHIVE_TAKE_COUNT: "1"
-
-# ====== Yamtrack ======
-# AUTHELIA_YAMTRACK_CLIENT_SECRET_HASHABLE (above) must match Yamtrack's OIDC
-# client secret. OIDC auto-provisions users on first login; the edge gates the
-# local signup/login endpoints behind Authelia forward-auth.
-YAMTRACK_SECRET: "change_me" # openssl rand -base64 32
-YAMTRACK_DB_PASSWORD: "change_me" # openssl rand -hex 16
-
-# ====== FileBrowser ======
-# Session signing key (FILEBROWSER_JWT_TOKEN_SECRET). OIDC is the only login
-# method; the client secret is AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHABLE.
-FILEBROWSER_JWT_TOKEN_SECRET: "change_me" # openssl rand -base64 32
-# Paths relative to FileBrowser's /main source to exclude from indexing while
-# keeping them viewable in the UI. Set the machine-specific list in
-# config/srv0/values.yaml, e.g.:
-#   FILEBROWSER_INDEX_EXCLUDES:
-#     - "path/relative/to/main"
-FILEBROWSER_INDEX_EXCLUDES: []
-
-# ====== D4TA suite ======
-# Directory of the git-tracked Excel ledger (D$CPLN). Defaults to
-# <MAIN_PARENT_DIR>/Main/Documents/Balance.
-D4TA_LEDGER_PATH: ""
-# The private d4ta-config checkout. Defaults to
-# <MAIN_PARENT_DIR>/Main/Code/Apps/D4TA/config.
-D4TA_CONFIG_PATH: ""
-# W@TXT conversation tree. Defaults to
-# <MAIN_PARENT_DIR>/Main/Backups/WhatsApp TXT.
-D4TA_WATXT_DATA_PATH: ""
-
-# ====== FMD ======
-FMD_REGISTRATIONTOKEN: "change_me" # openssl rand -base64 32
-
-# ====== FMD Stats ======
-FMD_STATS_ADMIN_TOKEN: "change_me" # openssl rand -hex 32
-
-# ====== OpenCanary ======
-OPENCANARY_NTFY_SECRET_TOPIC: "change_me" # openssl rand -base64 32
-
-# ====== Radarr / Sonarr ======
-RADARR_API_KEY: "change_me" # openssl rand -hex 16
-SONARR_API_KEY: "change_me" # openssl rand -hex 16
-
-# ====== Prowlarr ======
-PROWLARR_API_KEY: "change_me" # openssl rand -hex 16
-
-# ====== Nextcloud ======
-# Must match an Authelia username. OIDC maps preferred_username to the
-# Nextcloud UID, so this account is the one that receives admin rights.
-NEXTCLOUD_ADMIN_USER: "admin"
-# The login page defaults to Authelia. This local password remains a
-# break-glass fallback at /login?direct=1.
-NEXTCLOUD_ADMIN_PASSWORD: "change_me" # openssl rand -hex 16
-NEXTCLOUD_DB_PASSWORD: "change_me" # openssl rand -hex 16
-
-# ====== Public-exposure tunnel (WireGuard) ======
-# Host/preboot keys and confs are REAL FILES generated by
-# scripts/public-exposure-keygen.sh into config/srv0/public-exposure/ (the hub
-# conf is staged at config/vps0/public-exposure/ for copying to vps0). The
-# qBittorrent values below are written by the same script; don't fill them in
-# by hand.
-QBITTORRENT_WG_PRIVATE_KEY: "change_me"
-QBITTORRENT_WG_PEER_PUBLIC_KEY: "change_me"
-QBITTORRENT_WG_ENDPOINT: "change_me"
-QBITTORRENT_WG_ENDPOINT_IP: "change_me"
-
-# ====== Remote-access AmneziaWG VPN ======
-# No secrets live here: the server and client keys plus the AWG obfuscation
-# parameters are generated in-cluster by the remote-access-amneziawg pod's
-# keygen init container and persisted on remote-access-amneziawg-pvc
-# (auto-backup: "true"). The public endpoint and client names are deployment
-# specific and required here. Fetch a client profile on an unlocked host with:
-#   bash scripts/remote-access-client.sh <CLIENT>
-# (clients must support AmneziaWG; vanilla WireGuard apps cannot connect).
-REMOTE_ACCESS_AMNEZIAWG_ENDPOINT: "<VPS0_HOST>:51820"
-REMOTE_ACCESS_AMNEZIAWG_CLIENTS: "client1 client2"
-
-# ====== Observability ======
-GRAFANA_ADMIN_PASSWORD: "change_me" # openssl rand -base64 32
-# Same convention as the other Authelia OIDC clients: the plaintext secret
-# Grafana presents as its OIDC client secret (the _HASHED form is mounted
-# into Authelia via authelia.yaml).
-AUTHELIA_GRAFANA_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
-AUTHELIA_GRAFANA_CLIENT_SECRET_HASHED: "change_me"
-
-# ====== TAG5 ======
-# Generate once with: npx web-push generate-vapid-keys
-TAG5_VAPID_PUBLIC_KEY: "change_me"
-TAG5_VAPID_PRIVATE_KEY: "change_me"
-TAG5_VAPID_SUBJECT: "mailto:you@example.com"
-
-# ====== D4TA chart ======
-# Environment-specific values for the D4TA Helm chart dependency. Image
-# digests live in targets/srv0/k3s-apps/values.yaml (committed) so Renovate
-# tracks them; paths, claims and the ingress host are machine-specific.
-# `check_template_values` allowlists this key because the dependency consumes
-# it directly.
+# Environment-specific overrides for the D4TA Helm chart dependency. Its chart
+# schema is consumed directly by the dependency, so keys under d4ta keep the
+# chart's names; chart-owned defaults (images, resources, proxy, flow.homeClaim,
+# namespace, ingress.enabled: false) live in targets/srv0/chart/values.yaml.
 d4ta:
   config:
     existingClaim: d4ta-config-pvc
   ingress:
-    # The route is generated from EDGE_ROUTES.data; the chart ingress is off.
-    # ingress.host is still consumed for the suite's PUBLIC_URL.
-    enabled: false
+    # The route is generated from edge.routes.data; the chart ingress is off
+    # (set in chart/values.yaml). host is still consumed for the suite's
+    # PUBLIC_URL and must match data.<platform.domain>.
     host: data.<SERVICES_DOMAIN>
   mounts:
     ledger:
@@ -466,24 +259,201 @@ d4ta:
     tokenSecretName: d4ta-ntfy-token
     tokenKey: token
 
-# ====== Infra paths (k3s-chart-only, machine/env layout) ======
-# Repo path. Defaults to <MAIN_PARENT_DIR>/Main/Infra. Drives the infra
-# hostpath PV (Renovate + FL0W) and state_backups; the PV claim, not a
-# nodeSelector, pins the pods.
-INFRA_ROOT: ""
-# Runtime state root. Defaults to <HOME_DIR>/infra_state. Must be outside
-# INFRA_ROOT. Holds compose_live_state (Compose bind state) and
-# k3s_live_state (app-data volumes and K3s agent state).
-INFRA_STATE_DIR: ""
-TARGET: "srv0"
+filebrowser:
+  # FileBrowser's OIDC admin group.
+  adminGroup: "admins"
+  # Session signing key (FILEBROWSER_JWT_TOKEN_SECRET). OIDC is the only login
+  # method; the client secret is authelia.oidcClients.filebrowser.clientSecret.
+  jwtTokenSecret: "change_me" # openssl rand -base64 32
+  # Paths relative to FileBrowser's /main source to exclude from indexing while
+  # keeping them viewable in the UI. Example:
+  #   indexExcludes:
+  #     - "path/relative/to/main"
+  indexExcludes: []
 
-# Renovate runner (targets/srv0/k3s-base/templates/renovate.yaml). Fill these in
-# config/<TARGET>/values.yaml; the token and Docker Hub credentials are secrets.
-# INFRA_REPO/APP_REPOS are the single source for the repo list: the CronJob
-# secret and local runs (scripts/repos.sh) both read them from this file.
-RENOVATE_GITHUB_TOKEN: "change_me"
-DOCKERHUB_USER: "change_me"
-DOCKERHUB_TOKEN: "change_me"
-INFRA_REPO: "owner/Infra"
-APP_REPOS: "owner/app1,owner/app2"
-RENOVATE_GIT_AUTHOR: "Renovate Bot <renovate@example.com>"
+fmd:
+  registrationToken: "change_me" # openssl rand -base64 32
+
+fmdStats:
+  adminToken: "change_me" # openssl rand -hex 32
+
+freshrss:
+  password: "change_me" # openssl rand -base64 32
+
+frigate:
+  rtspPassword: "change_me" # Password of the rpi go2rtc stream: `docker logs go2rtc` on the Pi, or ~/infra_state/compose_live_state/go2rtc/password
+  mqttPassword: "change_me" # openssl rand -hex 16 (also add `frigate` user to mosquitto.credentials)
+  # Deployment-specific Frigate config (go2rtc streams, cameras) appended to
+  # the hardcoded section in targets/srv0/chart/templates/apps/frigate.yaml.
+  # Multi-line YAML block scalar. {FRIGATE_*} tokens are substituted by Frigate
+  # at runtime. GUI config-editor changes don't survive restarts - scrape them
+  # back into here. See docs/reference/apps.md#frigate-cameras for camera source
+  # examples. The rpi go2rtc host's LAN IP is written literally below.
+  additionalConfig: |
+    go2rtc:
+        streams:
+          rpi: rtsp://admin:{FRIGATE_RTSP_PASSWORD}@<CAMERA_IP>:8554/rpi#timeout=5
+    cameras:
+        # Default camera: rpi go2rtc webcam stream (targets/rpi)
+        rpi:
+          ffmpeg:
+            inputs:
+              - path: rtsp://127.0.0.1:8554/rpi
+                roles:
+                  - detect
+              - path: rtsp://127.0.0.1:8554/rpi
+                roles:
+                  - record
+          detect:
+            width: 640
+            height: 480
+            # Frigate defaults detect.enabled to FALSE - pin it ON in the
+            # config, otherwise every Frigate restart silently disables
+            # detection (and HA mirrors the off state onto switch.rpi_detect).
+            enabled: true
+            # Detection-only fps (motion + object detection). Does NOT affect
+            # the record-role input or the go2rtc livestream - those are
+            # separate pipelines.
+            fps: 5
+          motion:
+            # Low-light webcam noise fix: improve_contrast stretches the
+            # near-black sensor noise at night into full-range "changes",
+            # producing continuous false motion (hour-long recordings).
+            # Disabling it keeps noise below the motion threshold.
+            improve_contrast: false
+            # 1.0 disables the lightning recalibration: without it, a person
+            # filling the webcam frame (>80% change) is treated as "lightning"
+            # and motion detection recalibrates, swallowing the event
+            # (Frigate docs: doorbell camera scenario).
+            lightning_threshold: 1.0
+          record:
+            enabled: true
+            motion:
+              # Keep segments that contain motion even when no object is
+              # tracked (otherwise motion-only activity has no recording).
+              days: 14
+            alerts:
+              retain:
+                days: 14
+                # Keep segments with actively tracked objects, not only
+                # motion (person standing still is still recorded).
+                mode: active_objects
+            detections:
+              retain:
+                days: 14
+                mode: active_objects
+          snapshots:
+            enabled: true
+
+grafana:
+  adminPassword: "change_me" # openssl rand -base64 32
+
+immich:
+  dbPassword: "change_me" # openssl rand -hex 16
+
+linkwarden:
+  # authelia.oidcClients.linkwarden.clientSecret must be the same random
+  # password Linkwarden receives as its OIDC client secret.
+  nextauthSecret: "change_me" # openssl rand -base64 32
+  # The postgres PVC stores this at first initdb; changing it here afterwards
+  # requires updating the DB too (local socket is trust):
+  #   kubectl -n apps exec -i deploy/linkwarden -c postgresql -- \
+  #     psql -U postgres   # then: ALTER USER postgres PASSWORD '<NEW_PASSWORD>'; \q
+  # and restarting linkwarden, or it fails with Prisma P1000.
+  dbPassword: "change_me" # openssl rand -hex 16
+  meiliMasterKey: "change_me" # openssl rand -base64 32
+  # Links archived in parallel per batch (each spawns Chromium + monolith, ~1-2Gi
+  # each on big pages). Low = lower peak memory at the cost of bulk-import speed.
+  archiveTakeCount: "1"
+
+mosquitto:
+  # Format: mosquitto password file lines ("user:hash"), ONE LINE PER ENTRY, each line
+  # indented with 4 spaces (rendered into a YAML block scalar).
+  # IMPORTANT: generate hashes with the SAME mosquitto_passwd version as the runtime
+  # image (currently eclipse-mosquitto:2.0.23-openssl). Newer mosquitto_passwd (2.1+) emits
+  # $7$1000$ hashes that 2.0.x cannot decode ("Unable to decode password salt").
+  #   tmpfile=$(mktemp) && docker run --rm -v "$tmpfile":/pw eclipse-mosquitto:2.0.23-openssl mosquitto_passwd -b /pw frigate '<FRIGATE_MQTT_PASSWORD>' \
+  #   && docker run --rm -v "$tmpfile":/pw eclipse-mosquitto:2.0.23-openssl mosquitto_passwd -b /pw homeassistant '<HOMEASSISTANT_PASSWORD>' && cat "$tmpfile"
+  credentials: "change_me" # tmpfile=$(mktemp) && mosquitto_passwd -b "$tmpfile" admin 'your-password' && cat "$tmpfile" && rm "$tmpfile"
+
+nextcloud:
+  # Must match an Authelia username. OIDC maps preferred_username to the
+  # Nextcloud UID, so this account is the one that receives admin rights.
+  adminUser: "admin"
+  # The login page defaults to Authelia. This local password remains a
+  # break-glass fallback at /login?direct=1.
+  adminPassword: "change_me" # openssl rand -hex 16
+  dbPassword: "change_me" # openssl rand -hex 16
+
+ntfy:
+  writeOnlyAccountToken: "change_me" # "tk_$(openssl rand -hex 16)"
+  # Public ntfy.sh fallback topic prefix; keep the trailing "_" (modules append
+  # their topic name, e.g. <fallbackPrefix>logtfy).
+  fallbackPrefix: "change_me_" # "$(openssl rand -hex 16)_"
+  adminPasswordHash: "change_me" # docker run --rm -it binwiederhier/ntfy user hash
+  writeOnlyAccountPasswordHash: "change_me" # docker run --rm -it binwiederhier/ntfy user hash
+
+openCanary:
+  ntfySecretTopic: "change_me" # openssl rand -base64 32
+
+openWebUi:
+  # Open WebUI maps these Authelia groups to its allowed/admin roles. The OIDC
+  # client secret lives at authelia.oidcClients.openWebUi.
+  allowedRoles: "admins"
+  adminRoles: "admins"
+
+prowlarr:
+  apiKey: "change_me" # openssl rand -hex 16
+
+qbittorrent:
+  # WireGuard peer values written by scripts/public-exposure-keygen.sh; don't
+  # fill them in by hand.
+  wireguard:
+    privateKey: "change_me"
+    peerPublicKey: "change_me"
+    endpoint: "change_me"
+    endpointIp: "change_me"
+
+radarr:
+  apiKey: "change_me" # openssl rand -hex 16
+
+remoteAccess:
+  # No secrets live here: the server and client keys plus the AWG obfuscation
+  # parameters are generated in-cluster by the remote-access-amneziawg pod's
+  # keygen init container and persisted on remote-access-amneziawg-pvc
+  # (auto-backup: "true"). The public endpoint and client names are deployment
+  # specific and required here. Fetch a client profile on an unlocked host with:
+  #   bash scripts/remote-access-client.sh <CLIENT>
+  # (clients must support AmneziaWG; vanilla WireGuard apps cannot connect).
+  amneziawg:
+    endpoint: "<VPS0_HOST>:51820"
+    clients: "client1 client2"
+
+renovate:
+  # Renovate runner (targets/srv0/chart/templates/base/services/renovate.yaml).
+  # The token and Docker Hub credentials are secrets. infraRepo/appRepos are
+  # the single source for the repo list: the CronJob secret and local runs
+  # (scripts/repos.sh) both read them from this file.
+  githubToken: "change_me"
+  dockerhubUser: "change_me"
+  dockerhubToken: "change_me"
+  infraRepo: "owner/Infra"
+  appRepos: "owner/app1,owner/app2"
+  gitAuthor: "Renovate Bot <renovate@example.com>"
+
+sonarr:
+  apiKey: "change_me" # openssl rand -hex 16
+
+tag5:
+  # Generate once with: npx web-push generate-vapid-keys
+  vapid:
+    publicKey: "change_me"
+    privateKey: "change_me"
+    subject: "mailto:you@example.com"
+
+yamtrack:
+  # authelia.oidcClients.yamtrack.clientSecret must match Yamtrack's OIDC
+  # client secret. OIDC auto-provisions users on first login; the edge gates the
+  # local signup/login endpoints behind Authelia forward-auth.
+  secret: "change_me" # openssl rand -base64 32
+  dbPassword: "change_me" # openssl rand -hex 16

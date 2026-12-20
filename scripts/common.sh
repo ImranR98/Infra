@@ -58,6 +58,11 @@ require_target() {
     set_my_uid
 }
 
+k3s_plan_version() {
+    sed -n 's/^[[:space:]]*version:[[:space:]]*"\?\(v[0-9][^"[:space:]]*\)"\?.*/\1/p' \
+        "$INFRA_ROOT/targets/srv0/chart/templates/base/cluster/system-upgrade.yaml" | head -1
+}
+
 # config_yaml <target> <yq-path> — read a value from config/<target>/values.yaml.
 config_yaml() {
     yq -r "${2} // \"\"" "$INFRA_ROOT/config/$1/values.yaml" 2>/dev/null

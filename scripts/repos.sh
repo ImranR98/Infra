@@ -1,6 +1,6 @@
 #!/bin/bash
 # DESC: Shared repository lists and local Renovate credentials. Sourced by
-# renovate.sh and the renovate-pr-ops helpers so the app set and token are
+# renovate.sh and the renovate helpers so the app set and token are
 # defined exactly once. The values live in config/srv0/values.yaml — the same
 # values the scheduled renovate-daily CronJob renders into its secret
 # (gitignored; template: targets/srv0/config_template/values.yaml).
@@ -9,16 +9,16 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 
 _values_file="$INFRA_ROOT/config/srv0/values.yaml"
 if [ -f "$_values_file" ]; then
-    APP_REPOS="$(config_yaml srv0 .APP_REPOS || true)"
-    INFRA_REPO="$(config_yaml srv0 .INFRA_REPO || true)"
+    APP_REPOS="$(config_yaml srv0 .renovate.appRepos || true)"
+    INFRA_REPO="$(config_yaml srv0 .renovate.infraRepo || true)"
     if [ -z "${RENOVATE_GITHUB_TOKEN:-}" ]; then
-        RENOVATE_GITHUB_TOKEN="$(config_yaml srv0 .RENOVATE_GITHUB_TOKEN || true)"
+        RENOVATE_GITHUB_TOKEN="$(config_yaml srv0 .renovate.githubToken || true)"
     fi
     if [ -z "${DOCKERHUB_USER:-}" ]; then
-        DOCKERHUB_USER="$(config_yaml srv0 .DOCKERHUB_USER || true)"
+        DOCKERHUB_USER="$(config_yaml srv0 .renovate.dockerhubUser || true)"
     fi
     if [ -z "${DOCKERHUB_TOKEN:-}" ]; then
-        DOCKERHUB_TOKEN="$(config_yaml srv0 .DOCKERHUB_TOKEN || true)"
+        DOCKERHUB_TOKEN="$(config_yaml srv0 .renovate.dockerhubToken || true)"
     fi
 fi
 

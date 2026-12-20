@@ -1,0 +1,91 @@
+# Baseline ingress for the edge namespace (Traefik, ACME solver; public
+# tunnel/VPN/LAN ipBlocks are documented inline).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all-ingress
+  namespace: edge
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-ingress
+  namespace: edge
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: traefik
+  ingress:
+    - from:
+        - namespaceSelector: {}
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 8000
+        - protocol: TCP
+          port: 8443
+    # public-exposure-client-wg delivers the vps0 edge traffic from the hub
+    # address (SNAT'd to 10.99.0.1); it is not a pod, so it needs an ipBlock.
+    - from:
+        - ipBlock:
+            cidr: 10.99.0.1/32
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 8443
+    # remote-access-amneziawg clients: not pods, so the VPN subnet needs an
+    # ipBlock to reach Traefik (which then proxies to the app pods).
+    - from:
+        - ipBlock:
+            cidr: 10.100.0.0/24
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
+    # LAN clients (browsers, TVs) use the websecure/web entrypoints directly;
+    # they are not pods, so the LAN needs an ipBlock too. 8443 stays excluded:
+    # it is the public-exposure listener and expects PROXY protocol from vps0.
+    - from:
+        - ipBlock:
+            cidr: {{ required "platform.network.lanCidr must be set in config/srv0/values.yaml" .Values.platform.network.lanCidr }}
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
+  policyTypes:
+    - Ingress
+---
+
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-acme-solver
+  namespace: edge
+spec:
+  podSelector:
+    matchLabels:
+      acme.cert-manager.io/http01-solver: "true"
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: edge
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - protocol: TCP
+          port: 8089

@@ -1,0 +1,371 @@
+# vps0 edge/auth infrastructure: public-exposure tunnel, Docker socket
+# proxies, Traefik, CrowdSec and Authelia. Included by compose.yaml.
+x-logging: &logging
+  options:
+    max-size: 10m
+    max-file: 5
+
+x-socket-proxy: &socket-proxy
+  image: wollomatic/socket-proxy:1.14.0@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
+  restart: unless-stopped
+  read_only: true
+  mem_limit: 128M
+  cpus: 0.5
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges
+  user: "65534:$DOCKER_GID"
+  healthcheck:
+    test: ["CMD", "./healthcheck"]
+    interval: 10s
+    timeout: 5s
+    retries: 2
+  logging: *logging
+
+# Baseline for every service that does not need to gain privileges via exec.
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+
+# Config files inlined so docker compose interpolates ${VARS} natively from
+# config/vps0/compose.env (--env-file). Verbatim files live under ./files/,
+# the public-exposure tunnel conf as a real 0600 file under
+# ../../../config/vps0/public-exposure/.
+
+services:
+
+    # Public-exposure hub (WireGuard): creates pubexp-server0 in the host netns
+    # and maps the public service ports to the tunnel via kernel DNAT
+    # (files/public-exposure/forwards.conf). Host effects are lifecycle-bound:
+    # stopping the container removes the interface, DNAT and firewall rules.
+  public-exposure-server-wg:
+    image: lscr.io/linuxserver/wireguard:latest@sha256:8788ed1dbd7987b8bd2bf099bc0b5fe575d6ed3182001ffd9f8bd04b99911f0b
+    container_name: public-exposure-server-wg
+    <<: *hardening
+    restart: always
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+    environment:
+            # Pinned traefik network address; only this container may use the
+            # home websecure-proxy SNAT path to srv0.
+      - TRAEFIK_IP=172.19.0.7
+    volumes:
+      - ../../../config/vps0/public-exposure/pubexp-server0.conf:/etc/wireguard/pubexp-server0.conf:ro
+      - ./files/public-exposure/server-entrypoint.sh:/usr/local/bin/server-entrypoint.sh:ro
+      - ./files/public-exposure/apply-forwards.sh:/usr/local/bin/apply-forwards.sh:ro
+      - ./files/public-exposure/forwards.conf:/etc/public-exposure/forwards.conf:ro
+    entrypoint: ["/bin/bash", "/usr/local/bin/server-entrypoint.sh"]
+    healthcheck:
+      test: ["CMD", "wg", "show", "pubexp-server0"]
+      interval: 30s
+      timeout: 10s
+      start_period: 15s
+      retries: 3
+    logging: *logging
+
+    # Prints one line per preboot-client handshake so logtfy can alert on it.
+
+  public-exposure-watch:
+    image: lscr.io/linuxserver/wireguard:latest@sha256:8788ed1dbd7987b8bd2bf099bc0b5fe575d6ed3182001ffd9f8bd04b99911f0b
+    container_name: public-exposure-watch
+    <<: *hardening
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - ./files/public-exposure/watch.sh:/usr/local/bin/watch.sh:ro
+    entrypoint: ["/bin/bash", "/usr/local/bin/watch.sh"]
+    mem_limit: 64M
+    cpus: 0.25
+    logging: *logging
+
+    # https://github.com/wollomatic/socket-proxy for Traefik and other read-only needs.
+    # Two sockets, so a Dozzle/logtfy compromise cannot inspect container env:
+    # - dockerproxy-traefik: Traefik's Docker provider (needs containers/{id}/json)
+    # - dockerproxy-ui: Dozzle (logs/stats only; no json/export)
+    # - dockerproxy-logtfy: logtfy (metadata + logs; separate from Dozzle)
+
+  dockerproxy-traefik:
+    <<: *socket-proxy
+    container_name: dockerproxy-traefik
+    command:
+      - "-loglevel=info"
+      - '-allowGET=(/v1\..{1,2})?/(version|info|containers/json.*|events.*|containers/[A-Za-z0-9][A-Za-z0-9_.-]*/json.*)'
+      - "-allowHEAD=/_ping"
+      - "-shutdowngracetime=5"
+      - "-watchdoginterval=600"
+      - "-stoponwatchdog"
+      - "-proxysocketendpoint=/socket/docker.sock"
+      - "-proxysocketendpointfilemode=0600"
+      - "-allowhealthcheck"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - dockerproxy-traefik:/socket/
+
+  dockerproxy-ui:
+    <<: *socket-proxy
+    container_name: dockerproxy-ui
+    command:
+      - "-loglevel=info"
+            # Dozzle only: logs and stats, never env or rootfs.
+      - '-allowGET=(/v1\..{1,2})?/(version|info|containers/json.*|events.*|containers/[A-Za-z0-9][A-Za-z0-9_.-]*/(logs|stats).*)'
+      - "-allowHEAD=/_ping"
+      - "-shutdowngracetime=5"
+      - "-watchdoginterval=600"
+      - "-stoponwatchdog"
+      - "-proxysocketendpoint=/socket/docker.sock"
+      - "-proxysocketendpointfilemode=0600"
+      - "-allowhealthcheck"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - dockerproxy-ui:/socket/
+
+  dockerproxy-logtfy:
+    <<: *socket-proxy
+    container_name: dockerproxy-logtfy
+    command:
+      - "-loglevel=info"
+            # logtfy maps container metadata (names/labels) and tails logs;
+            # keep its env-inspect capability away from Dozzle and Traefik.
+      - '-allowGET=(/v1\..{1,2})?/(version|info|containers/json.*|events.*|containers/[A-Za-z0-9][A-Za-z0-9_.-]*/(json|logs).*)'
+      - "-allowHEAD=/_ping"
+      - "-shutdowngracetime=5"
+      - "-watchdoginterval=600"
+      - "-stoponwatchdog"
+      - "-proxysocketendpoint=/socket/docker.sock"
+      - "-proxysocketendpointfilemode=0600"
+      - "-allowhealthcheck"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - dockerproxy-logtfy:/socket/
+
+    # Authelia - 2FA Authentication
+
+  authelia:
+    image: authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54
+    container_name: authelia
+    <<: *hardening
+    user: "$MY_UID:$MY_UID"
+    depends_on:
+      authelia-db:
+        condition: service_healthy
+    volumes:
+      - ${COMPOSE_STATE_DIR}/authelia/config:/config
+      - ../../../config/vps0/authelia/users_database.yml:/config/users_database.yml:ro
+    networks:
+      - admin
+      - auth-db
+    labels:
+      - "traefik.docker.network=vps0_admin"
+      - "traefik.enable=true"
+      - "traefik.http.routers.authelia.rule=Host(`auth.$CLOUD_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.authelia.entryPoints=websecure"
+      - "traefik.http.routers.authelia.tls.certresolver=le"
+      - "traefik.http.routers.authelia.tls=true"
+      - "traefik.http.routers.authelia.middlewares=crowdsec-bouncer@file,authelia@file,geoblock@file"
+    expose:
+      - 9091
+    restart: unless-stopped
+    mem_limit: 256M
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 -O - http://127.0.0.1:9091/api/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 1m
+      retries: 3
+    logging: *logging
+
+  authelia-db:
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    container_name: authelia-db
+    user: "$MY_UID:$MY_UID"
+    environment:
+      - AUTHELIA_REDIS_PASSWORD=$AUTHELIA_REDIS_PASSWORD
+    command: sh -c 'exec redis-server --requirepass "$$AUTHELIA_REDIS_PASSWORD"'
+    volumes:
+      - ${COMPOSE_STATE_DIR}/authelia/db:/data
+    networks:
+      - auth-db
+    expose:
+      - 6379
+    restart: unless-stopped
+    mem_limit: 128M
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$AUTHELIA_REDIS_PASSWORD\" --no-auth-warning ping || exit 1"]
+      start_period: 1m
+    logging: *logging
+
+    # Traefik - Reverse Proxy
+
+  traefik:
+    image: traefik:v3.8.3@sha256:06107e29a84b949f5c194b49407c5d09370ebc7e43d4fb1ae2b4652231cf7fb7
+    container_name: traefik
+    <<: *hardening
+    depends_on:
+      dockerproxy-traefik:
+        condition: service_started
+      crowdsec:
+        condition: service_started
+    command:
+      - "--api=true"
+      - "--api.dashboard=true"
+      - "--global.sendAnonymousUsage=false"
+      - "--global.checkNewVersion=true"
+      - "--log.level=INFO"
+      - "--accesslog=true"
+      - "--accesslog.filePath=/var/log/traefik/access.log"
+      - "--accesslog.format=json"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedByDefault=false"
+      - "--providers.file.filename=/etc/traefik/dynamic-configuration.yaml"
+      - "--entryPoints.web=true"
+      - "--entryPoints.web.address=:80"
+      - "--entryPoints.websecure=true"
+      - "--entryPoints.websecure.address=:443"
+      - "--entryPoints.websecure.http.middlewares=hsts@file"
+            # No vps0 host is Cloudflare-proxied (all DNS-only), so do not trust
+            # X-Forwarded-For from Cloudflare ranges. If a host is ever proxied,
+            # add the ranges AND firewall the origin to Cloudflare only.
+      - "--certificatesresolvers.le.acme.email=$DOMAIN_OWNER_EMAIL"
+      - "--certificatesresolvers.le.acme.storage=/acme/acme.json"
+            # TLS-ALPN-01 avoids intercepting /.well-known/acme-challenge/ on :80,
+            # letting srv0 cert-manager pass through the public-exposure tunnel.
+      - "--certificatesresolvers.le.acme.tlsChallenge=true"
+      - "--experimental.plugins.geoblock.modulename=github.com/PascalMinder/geoblock"
+      - "--experimental.plugins.geoblock.version=v0.3.9"
+      - "--experimental.plugins.crowdsec-bouncer-traefik-plugin.modulename=github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin"
+      - "--experimental.plugins.crowdsec-bouncer-traefik-plugin.version=v1.8.5"
+      - "--providers.docker.endpoint=unix:///socket/docker.sock"
+      - "--providers.docker.network=traefik"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ${COMPOSE_STATE_DIR}/traefik/acme:/acme
+      - ${COMPOSE_STATE_DIR}/traefik/logs:/var/log/traefik/
+      - dockerproxy-traefik:/socket/:ro
+    configs:
+      - source: traefik_dynamic
+        target: /etc/traefik/dynamic-configuration.yaml
+        mode: 0440
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.traefik-dashboard.rule=Host(`traefik.$CLOUD_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.traefik-dashboard.entrypoints=websecure"
+      - "traefik.http.routers.traefik-dashboard.tls.certresolver=le"
+      - "traefik.http.routers.traefik-dashboard.tls=true"
+      - "traefik.http.routers.traefik-dashboard.service=api@internal"
+      - "traefik.http.routers.traefik-dashboard.middlewares=crowdsec-bouncer@file,authelia@file,geoblock@file"
+      - "traefik.http.routers.catchall-redirect.rule=HostRegexp(`.+`)"
+      - "traefik.http.routers.catchall-redirect.entrypoints=web"
+      - "traefik.http.routers.catchall-redirect.priority=1"
+      - "traefik.http.routers.catchall-redirect.middlewares=redirect-to-https"
+      - "traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https"
+      - "traefik.http.middlewares.redirect-to-https.redirectscheme.permanent=true"
+    restart: unless-stopped
+    mem_limit: 384M
+    cpus: 2.0
+    networks:
+      traefik:
+                # Pinned so the public-exposure host SNAT/FORWARD rules can
+                # allow only this container to reach srv0's websecure-proxy.
+        ipv4_address: 172.19.0.7
+      admin:
+    logging: *logging
+
+    # Traefik logrotate - caps the host-mounted access log (CrowdSec's acquisition source)
+
+  traefik-logrotate:
+    image: vitess/logrotate:v24.0.6@sha256:b484b5292f04b48d543b5bdbafeea100529533dd8729535cc60b5df66c2b0e9d
+    container_name: traefik-logrotate
+    <<: *hardening
+    restart: unless-stopped
+    mem_limit: 64M
+    cpus: 0.25
+    volumes:
+      - ${COMPOSE_STATE_DIR}/traefik/logs:/var/log/traefik
+      - ./files/traefik-access-logrotate.conf:/vt/logrotate.conf:ro
+    logging: *logging
+
+    # CrowdSec - Intrusion Prevention (LAPI + agent + AppSec in one container)
+
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42
+    container_name: crowdsec
+    <<: *hardening
+    restart: unless-stopped
+    mem_limit: 512M
+    cpus: 1.0
+    networks:
+      - admin
+    expose:
+      - 8080
+      - 7422
+      - 6060
+    environment:
+      - COLLECTIONS=crowdsecurity/linux crowdsecurity/traefik crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules
+      - CUSTOM_HOSTNAME=crowdsec
+      - BOUNCER_KEY_TRAEFIK=$CROWDSEC_BOUNCER_KEY
+    volumes:
+      - ${COMPOSE_STATE_DIR}/crowdsec/config:/etc/crowdsec
+      - ${COMPOSE_STATE_DIR}/crowdsec/data:/var/lib/crowdsec/data
+      - ${COMPOSE_STATE_DIR}/traefik/logs:/var/log/traefik:ro
+      - ./files/crowdsec/acquis.yaml:/etc/crowdsec/acquis.yaml:ro
+      - ./files/crowdsec/profiles.yaml:/etc/crowdsec/profiles.yaml:ro
+      - ./files/crowdsec/internal-whitelist.yaml:/etc/crowdsec/postoverflows/s01-whitelist/internal.yaml:ro
+    configs:
+      - source: crowdsec_http_notifications
+        target: /etc/crowdsec/notifications/http.yaml
+        mode: 0400
+      - source: crowdsec_plausible_whitelist
+        target: /etc/crowdsec/postoverflows/s01-whitelist/plausible.yaml
+        mode: 0440
+      - source: crowdsec_webui_whitelist
+        target: /etc/crowdsec/postoverflows/s01-whitelist/crowdsec-webui.yaml
+        mode: 0440
+      - source: crowdsec_send_whitelist
+        target: /etc/crowdsec/postoverflows/s01-whitelist/send.yaml
+        mode: 0440
+    logging: *logging
+
+    # CrowdSec Web UI - dashboard for the local LAPI (machine password auth)
+
+  crowdsec-web-ui:
+    image: ghcr.io/theduffman85/crowdsec-web-ui:2026.12.11@sha256:bb3ef50904a113e350a9b918fecf355300f082309a848625ba55cd9c10377260
+    container_name: crowdsec-web-ui
+    <<: *hardening
+    restart: unless-stopped
+    mem_limit: 512M
+    cpus: 0.5
+    user: "$MY_UID:$MY_UID"
+    depends_on:
+      - crowdsec
+    environment:
+      - CONFIG_INSTANCE_LAPI_URL=http://crowdsec:8080
+      - CONFIG_INSTANCE_LAPI_AUTH_USERNAME=crowdsec-web-ui
+      - CONFIG_INSTANCE_LAPI_AUTH_PASSWORD=$CROWDSEC_WEBUI_LAPI_PASSWORD
+      - CONFIG_INSTANCE_METRICS_URL=http://crowdsec:6060/metrics
+    volumes:
+      - ${COMPOSE_STATE_DIR}/crowdsec-web-ui/data:/app/data
+    labels:
+      - "traefik.docker.network=vps0_admin"
+      - "traefik.enable=true"
+      - "traefik.http.routers.crowdsec-web-ui.rule=Host(`crowdsec.$CLOUD_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.crowdsec-web-ui.entrypoints=websecure"
+      - "traefik.http.routers.crowdsec-web-ui.tls.certresolver=le"
+      - "traefik.http.routers.crowdsec-web-ui.tls=true"
+      - "traefik.http.routers.crowdsec-web-ui.middlewares=crowdsec-bouncer@file,authelia@file,geoblock@file"
+      - "traefik.http.services.crowdsec-web-ui.loadbalancer.server.port=3000"
+    expose:
+      - 3000
+    networks:
+      - admin
+    logging: *logging
+
+    # Plausible - Web Analytics

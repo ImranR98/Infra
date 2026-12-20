@@ -1,0 +1,157 @@
+# Health exporter for the two signals we care about:
+#   - nfsd kernel thread states (I/R/D/S), read from the host PID namespace so
+#     the NFS server's kernel threads are visible.
+#   - Jellyfin /health time-to-first-byte, so a stalled request pipeline is
+#     observable even when the cause is elsewhere.
+# Exposed as Prometheus metrics on :9101 and scraped by Alloy via PodMonitor.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: infra-health-exporter
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+  labels:
+    app: infra-health-exporter
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: infra-health-exporter
+  template:
+    metadata:
+      labels:
+        app: infra-health-exporter
+    spec:
+      hostPID: true
+      nodeSelector:
+        kubernetes.io/hostname: srv0
+      # spc_t + root: SELinux denies container_t access to host /proc entries
+      # (node-exporter uses the same combination for host metrics).
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+        fsGroup: 0
+        seLinuxOptions:
+          type: spc_t
+      containers:
+        - name: probe
+          # Small shell/curl image; this is only a probe, not a Jellyfin server.
+          # The pod needs hostPID/root/spc_t to read host /proc; keep those and
+          # keep the image surface small.
+          image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+          imagePullPolicy: IfNotPresent
+          # A steady ~260m of CPU (it shells out on every check), but only a
+          # few MiB of memory, so the tier CPU is overridden rather than
+          # promoting the whole container a rung.
+          {{- include "infra.resources" (dict "tier" "tiny" "cpu" "250m") | nindent 10 }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -u
+              while true; do
+                out=/metrics/metrics.tmp
+                {
+                  echo '# HELP nfsd_threads Number of nfsd kernel threads by state'
+                  echo '# TYPE nfsd_threads gauge'
+                  i=0 r=0 d=0 s=0 t=0 tt=0 x=0 z=0 p=0 total=0
+                  for proc in /proc/[0-9]*; do
+                    [ "$(cat "$proc/comm" 2>/dev/null)" = "nfsd" ] || continue
+                    st=$(cut -d' ' -f3 "$proc/stat" 2>/dev/null) || true
+                    [ -n "$st" ] || continue
+                    total=$((total + 1))
+                    case "$st" in
+                      I) i=$((i + 1)) ;;
+                      R) r=$((r + 1)) ;;
+                      D) d=$((d + 1)) ;;
+                      S) s=$((s + 1)) ;;
+                      T) t=$((t + 1)) ;;
+                      t) tt=$((tt + 1)) ;;
+                      X) x=$((x + 1)) ;;
+                      Z) z=$((z + 1)) ;;
+                      P) p=$((p + 1)) ;;
+                    esac
+                  done
+                  echo "nfsd_threads{state=\"I\"} $i"
+                  echo "nfsd_threads{state=\"R\"} $r"
+                  echo "nfsd_threads{state=\"D\"} $d"
+                  echo "nfsd_threads{state=\"S\"} $s"
+                  echo "nfsd_threads{state=\"T\"} $t"
+                  echo "nfsd_threads{state=\"t\"} $tt"
+                  echo "nfsd_threads{state=\"X\"} $x"
+                  echo "nfsd_threads{state=\"Z\"} $z"
+                  echo "nfsd_threads{state=\"P\"} $p"
+                  echo "nfsd_threads_total $total"
+                  echo '# HELP jellyfin_health_ttfb_seconds Jellyfin /health time to first byte'
+                  echo '# TYPE jellyfin_health_ttfb_seconds gauge'
+                  ttfb=$(curl -s -o /dev/null -m 5 -w '%{time_starttransfer}' \
+                    http://jellyfin.apps.svc.cluster.local:8096/health 2>/dev/null) || ttfb=-1
+                  [ -n "$ttfb" ] || ttfb=-1
+                  echo "jellyfin_health_ttfb_seconds $ttfb"
+                  echo "jellyfin_health_up $([ "$ttfb" = "-1" ] && echo 0 || echo 1)"
+                } > "$out" && mv "$out" /metrics/metrics
+                sleep 10
+              done
+          volumeMounts:
+            - name: metrics
+              mountPath: /metrics
+        - name: httpd
+          image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
+          imagePullPolicy: IfNotPresent
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+          command:
+            - httpd
+            - -f
+            - -p
+            - "9101"
+            - -h
+            - /metrics
+          ports:
+            - name: metrics
+              containerPort: 9101
+              protocol: TCP
+          volumeMounts:
+            - name: metrics
+              mountPath: /metrics
+      volumes:
+        - name: metrics
+          emptyDir: {}
+---
+# Allow the Alloy metrics collector (base namespace) to scrape :9101.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: infra-health-exporter
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  podSelector:
+    matchLabels:
+      app: infra-health-exporter
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alloy-metrics
+      ports:
+        - protocol: TCP
+          port: 9101
+  policyTypes:
+    - Ingress
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: infra-health-exporter
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+  selector:
+    matchLabels:
+      app: infra-health-exporter

@@ -15,8 +15,7 @@ node_ip="$(get_node_ip)"
 echo "==> Node prep"
 $SU env K3S_ROLE=server bash "$INFRA_ROOT/scripts/k3s-node-prep.sh"
 
-k3s_version="$(sed -n 's/^[[:space:]]*version:[[:space:]]*"\?\(v[0-9][^"[:space:]]*\)"\?.*/\1/p' \
-    "$INFRA_ROOT/targets/srv0/k3s-base/templates/system-upgrade.yaml" | head -1)"
+k3s_version="$(k3s_plan_version)"
 [ -n "$k3s_version" ] || { echo "Error: could not read the K3s Plan version" >&2; exit 1; }
 
 echo "==> Installing K3s $k3s_version"
@@ -29,12 +28,12 @@ $SU mkdir -p /etc/rancher/k3s
 {
     printf 'node-ip: %s\n' "$node_ip"
     echo 'cluster-init: true'
-    cat "$INFRA_ROOT/scripts/k3s-server-config-common.yaml"
+    cat "$INFRA_ROOT/targets/srv0/k3s/server-config-common.yaml"
 } | $SU tee /etc/rancher/k3s/config.yaml >/dev/null
 
 echo "==> Installing audit policy"
 $SU install -d -m 0700 /var/lib/rancher/k3s/server/logs
-$SU install -m 0600 "$INFRA_ROOT/scripts/k3s-audit-policy.yaml" /etc/rancher/k3s/audit-policy.yaml
+$SU install -m 0600 "$INFRA_ROOT/targets/srv0/k3s/audit-policy.yaml" /etc/rancher/k3s/audit-policy.yaml
 
 echo "==> Starting K3s"
 $SU systemctl daemon-reload

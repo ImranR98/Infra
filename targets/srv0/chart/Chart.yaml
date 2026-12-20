@@ -1,0 +1,17 @@
+apiVersion: v2
+name: srv0
+description: srv0 homelab server chart — base, apps, and edge resources in one release
+type: application
+version: 0.1.0
+dependencies:
+  - name: alloy
+    alias: alloy-metrics
+    version: 1.17.0
+    repository: https://grafana.github.io/helm-charts
+  - name: alloy
+    alias: alloy-logs
+    version: 1.17.0
+    repository: https://grafana.github.io/helm-charts
+  - name: d4ta
+    version: 0.1.9
+    repository: oci://ghcr.io/imranr98/charts

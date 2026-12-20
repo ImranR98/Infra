@@ -45,134 +45,26 @@ The snippets below use `home.example.com` as a placeholder for
 
 ## 1. What WireGuard actually is
 
-WireGuard is a virtual network card plus encryption. Each machine creates a
-network interface — `pubexp-server0` on vps0 and `pubexp-client0` on srv0. From
-the kernel's point of view these are just interfaces with IP addresses:
+WireGuard is a virtual network interface plus encryption: vps0's
+`pubexp-server0` is `10.99.0.1/32`, srv0's `pubexp-client0` is `10.99.0.2/32`.
+Packets routed into the interface are encrypted into UDP to the peer's public
+endpoint; replies decrypt as if arriving on the virtual interface. Routing,
+iptables and TCP treat it as a private point-to-point link.
 
-- vps0: `10.99.0.1`
-- srv0: `10.99.0.2`
-
-Packets routed into that interface are encrypted and wrapped in a normal UDP
-packet addressed to the other machine's public IP and UDP port. Packets
-arriving in that UDP port are decrypted and appear to the kernel as if they
-arrived on the virtual interface.
-
-So routing, iptables, TCP, HTTP — none of it knows or cares about WireGuard.
-They just see a private point-to-point link between `10.99.0.1` and
-`10.99.0.2`.
-
-### Keys
-
-Each side has a Curve25519 key pair:
-
-- `server.key` / `server.pub` on vps0
-- `client.key` / `client.pub` on srv0
-- plus separate keys for the other peers (`qbt`, `pre0`)
-
-Each side keeps its private key local and is configured with the *other* side's
-public key. WireGuard proves identity with these keys; there is no certificate
-authority, username, or password. If the keys match, the packet is accepted. If
-they don't, it's dropped.
-
-### `AllowedIPs` is two things at once
-
-In WireGuard configs, `AllowedIPs` is both:
-
-1. **a routing rule** — "send packets for these destination IPs into this
-   tunnel", and
-2. **a source-IP allowlist** — "only accept packets claiming to come from
-   these IPs from this peer".
-
-The generated configs (without private keys) look like this:
-
-**vps0 hub — `pubexp-server0.conf`**
-
-```ini
-[Interface]
-Address    = 10.99.0.1/32
-ListenPort = 51822
-MTU        = 1280
-PrivateKey = <VPS0_SERVER_PRIVATE_KEY>
-
-[Peer]
-# srv0 host
-PublicKey  = <SRV0_CLIENT_PUBLIC_KEY>
-AllowedIPs = 10.99.0.2/32
-
-# ... other peers .3 and .4 ...
-```
-
-**srv0 client — `pubexp-client0.conf`**
-
-```ini
-[Interface]
-PrivateKey = <SRV0_CLIENT_PRIVATE_KEY>
-Address    = 10.99.0.2/32
-MTU        = 1280
-
-[Peer]
-PublicKey  = <VPS0_SERVER_PUBLIC_KEY>
-AllowedIPs = 10.99.0.1/32
-Endpoint   = <VPS0_PUBLIC_IP>:51822
-PersistentKeepalive = 25
-```
-
-What this means:
-
-- srv0 only sends traffic for `10.99.0.1` into the tunnel; its normal internet
-  and LAN routes are untouched. Its peer entry also accepts only packets whose
-  source is `10.99.0.1`.
-- vps0 accepts only source `10.99.0.2` from srv0's peer entry, and routes
-  replies for `10.99.0.2/32` back to that peer.
-- Together, each side owns its own tunnel IP and filters the other side's source
-  IP through the peer entry.
-
-### Handshake, NAT, and keepalive
-
-srv0 is behind the home router/CGNAT, so it has no stable inbound address. That's
-why srv0 is the **client** and vps0 is the **server**:
-
-1. srv0 sends a WireGuard handshake UDP packet from an ephemeral local port out
-   to `<VPS0_PUBLIC_IP>:51822`.
-2. The home router NAT records a mapping for that UDP flow.
-3. vps0 receives it, verifies the key, and remembers srv0's current outer
-   `IP:port`.
-4. vps0 can now send packets back through that mapping.
-
-WireGuard re-handshakes periodically and whenever traffic resumes.
-`PersistentKeepalive = 25` sends a small packet every 25 seconds so the home NAT
-mapping doesn't expire while idle. Because vps0 learns the client's outer
-address from authenticated packets, a changing home IP or NAT port works — srv0
-just dials out again. Any upstream NAT or encapsulation on the srv0 side is
-transparent to WireGuard.
-
-The server listens on UDP **51822**. On srv0, no `ListenPort` is set, so its
-outer UDP port is random. That matters later for `tunnel-watch.sh`.
-
-### Why MTU is pinned to 1280
-
-Every layer adds headers. A TCP packet inside our tunnel becomes:
-
-```text
-[ outer IP + UDP + WireGuard header (~60 bytes over IPv4) ]
-    [ inner IP + TCP + payload ]
-```
-
-If the srv0 upstream path already has its own encapsulation or a reduced MTU,
-subtract that overhead too. In the reference deployment the upstream path is
-1420, so `1420 - 60 = 1360` is the absolute maximum inner packet; 1280 leaves
-margin and is also small enough for the nested remote-access VPN
-(`ra-amneziawg0`, MTU 1180). Even on a plain 1500-byte MTU WAN, keep 1280
-unless you re-measure your own path.
-
-WireGuard won't fragment oversized inner packets, so a sender that assumes
-1500-byte packets will see connections stall or hang. The fix is **TCP MSS
-clamping**: the routers rewrite the "maximum segment size" option in TCP SYN
-packets to fit the path, so both ends agree to send smaller TCP segments. Both
-vps0 and srv0 add MSS clamp rules. This is why the MTU is static and documented
-as "do not raise without re-measuring".
-
----
+- **Keys:** Curve25519 pairs; each side keeps its private key (`server.key` /
+  `client.key` under `config/<TARGET>/public-exposure/`) and configures the
+  other's public key. No CA/username/password. `scripts/public-exposure-keygen.sh`
+  generates keys/configs; never commit or print them.
+- **`AllowedIPs`:** both a route (destinations sent into the tunnel) and a peer
+  source-IP allowlist. Server peer `10.99.0.2/32`, client peer `10.99.0.1/32`.
+- **Handshake/NAT:** srv0 is the client because it has no stable inbound address;
+  it dials `<VPS0_PUBLIC_IP>:51822` from a random outer port. vps0 learns the
+  current outer endpoint from authenticated packets, so changing home IP/NAT
+  works. `PersistentKeepalive = 25` keeps the NAT mapping alive.
+- **MTU 1280 is static:** outer WireGuard/UDP/IPv4 headers add ~60 bytes; srv0's
+  upstream path may add more, and the nested remote-access VPN is 1180. Both
+  ends add TCP MSS clamping; WireGuard does not fragment oversized inner packets,
+  so raising MTU without re-measuring causes stalls. Do not change it casually.
 
 ## 2. The two containers
 
@@ -183,7 +75,7 @@ network namespace — there is no Docker bridge in front of the tunnel.
 
 ### vps0: `public-exposure-server-wg`
 
-Defined in `targets/vps0/compose/compose.yaml`.
+Defined in `targets/vps0/compose/compose.edge.yaml`.
 
 On start:
 
@@ -236,242 +128,29 @@ limit what it sends into the tunnel.
 
 ## 3. End-to-end: what happens to `https://tv.home.example.com/`
 
-### Step 1 — DNS and arrival at vps0
+1. **DNS/TLS arrival:** `*.home.example.com` resolves to vps0's public IP.
+   Docker publishes vps0 80/443 to Traefik pinned at `172.19.0.7` on the
+   `traefik` network. Traefik's `websecure` entrypoint matches a TCP router
+   `HostSNI(home.*) || HostSNI(*.home.*)` with `tls.passthrough: true` — vps0
+   does not decrypt, manage certs, or run HTTP middlewares for `home.*`.
+2. **vps0 → tunnel:** Traefik forwards to `10.99.0.2:8443` through
+   `public-exposure-proxy` (PROXY v2 with the browser's real IP/port). Host
+   routing/NAT SNATs the source to `10.99.0.1`, routes into `pubexp-server0`,
+   and WireGuard encrypts it to srv0. DNAT/FORWARD/firewall details live in
+   `apply-forwards.sh` (section 4); the hub also DNATs remote-access VPN and
+   qBittorrent peer flows listed there.
+3. **srv0 delivery:** `pubexp-client0` decrypts; host raw iptables rules accept
+   input/forward on the runtime interface and clamp MSS. CNI hostPort DNAT maps
+   `:8443` to the edge Traefik pod while preserving source `10.99.0.1`; edge
+   NetworkPolicy allows hub `10.99.0.1/32` on 80/8443 only.
+4. **srv0 Traefik:** `websecure-proxy` trusts PROXY v2 only from
+   `10.99.0.1/32`, recovers the browser IP, terminates `edge-tls`, runs route
+   middlewares (geoblock/CrowdSec/Authelia/rate limits), and proxies via the
+   `edge` ExternalName Service to the app Service. App-namespace
+   `allow-traefik-ingress` admits Traefik; responses retrace the path.
 
-Public DNS for `*.home.example.com` points at vps0's public IP. The browser
-opens TCP to port 443. Docker publishes vps0's 80/443 to the Traefik container,
-pinned at **172.19.0.7** on the `traefik` Docker network.
-
-### Step 2 — vps0 Traefik decides "this belongs to srv0"
-
-In `targets/vps0/compose/compose.yaml` (`configs.traefik_dynamic`):
-
-```yaml
-tcp:
-  serversTransports:
-    public-exposure-proxy:
-      proxyProtocol:
-        version: 2
-  routers:
-    https-to-public-exposure:
-      rule: "HostSNI(`home.${BASE_SERVICES_DOMAIN}`) || HostSNI(`*.home.${BASE_SERVICES_DOMAIN}`)"
-      entryPoints: [websecure]
-      service: https-public-exposure
-      tls:
-        passthrough: true
-  services:
-    https-public-exposure:
-      loadBalancer:
-        serversTransport: public-exposure-proxy
-        servers:
-          - address: "10.99.0.2:8443"
-```
-
-Key points:
-
-- The rule matches **only the TLS SNI hostname**. Traefik does not decrypt the
-  connection (`tls.passthrough: true`); it just forwards raw TLS bytes. So
-  vps0's own certificates and middlewares never handle `home.*` traffic.
-- It connects to `10.99.0.2:8443` — the srv0 tunnel IP and srv0 Traefik's
-  dedicated `websecure-proxy` port.
-- `proxyProtocol: version: 2` makes vps0 prepend a small PROXY protocol header
-  before the TLS bytes, carrying the browser's real IP and port. Without it,
-  srv0 would only see `10.99.0.1` as every client's address.
-
-There's also an HTTP router on port 80:
-
-```yaml
-http:
-  routers:
-    http-to-public-exposure:
-      rule: "Host(`home.${BASE_SERVICES_DOMAIN}`) || Host(`*.home.${BASE_SERVICES_DOMAIN}`)"
-      entryPoints: [web]
-      service: http-public-exposure
-      priority: 100
-  services:
-    http-public-exposure:
-      loadBalancer:
-        servers:
-          - url: "http://10.99.0.2:80"
-```
-
-That sends plain HTTP for home hosts into the tunnel too. This matters for two
-things:
-
-- srv0's HTTP→HTTPS redirect, and
-- **cert-manager HTTP-01 challenges** for srv0's own `edge-tls` certificate.
-
-Why HTTP-01 on srv0? cert-manager (v1.21.3 in this repo) supports only HTTP-01
-and DNS-01, not TLS-ALPN-01. vps0 meanwhile uses Traefik's built-in ACME via
-TLS-ALPN-01 (ACME TLS-ALPN-01 on vps0's own listener) so it doesn't intercept
-`/.well-known/acme-challenge/` on port 80; HTTP challenges for `home.*`
-hostnames can therefore pass through the tunnel to srv0. On srv0, cert-manager
-creates an HTTP-01 solver Ingress (priority 42, beating the web→websecure
-redirect's priority 10) that routes to the solver pod on port 8089; the
-`allow-acme-solver` NetworkPolicy allows Traefik to reach that pod. So
-`http://<HOST>/.well-known/acme-challenge/...` → vps0:80 → tunnel → srv0:80 →
-solver.
-
-Priority 100 makes the `http-to-public-exposure` router beat vps0's catch-all
-HTTP→HTTPS redirect router, which has priority 1.
-
-### Step 3 — The packet leaves the Traefik container and hits vps0's host
-
-The Traefik container sends a packet from `172.19.0.7:xxxxx` to
-`10.99.0.2:8443`. `10.99.0.2` is not on Docker's `172.19.0.0/24` network, so
-the container sends it to its default gateway `172.19.0.1` — the vps0 host.
-
-The host routes it via `pubexp-server0` (because WireGuard installed a route for
-`10.99.0.2/32` through that interface). Along the way, netfilter hooks run.
-A quick glossary:
-
-- **Tables**: `nat` rewrites addresses/ports, `filter` accepts/drops packets,
-  `mangle` edits packet fields like TCP MSS.
-- **PREROUTING** — before the routing decision, for packets arriving from
-  somewhere.
-- **FORWARD** — host is passing a packet between two interfaces (here: Docker
-  bridge → tunnel).
-- **POSTROUTING** — after the routing decision, on the way out.
-- **INPUT** — packet is destined for the host itself.
-- **DNAT** — rewrite destination IP/port.
-- **SNAT** — rewrite source IP to a fixed address.
-- **MASQUERADE** — SNAT to whatever IP the outgoing interface has.
-- **Conntrack** remembers each rewrite and automatically reverses it for reply
-  packets.
-
-### Step 4 — vps0's iptables rules for the tunnel
-
-All installed by `targets/vps0/compose/files/public-exposure/apply-forwards.sh`.
-Constants at the top:
-
-```bash
-IF=pubexp-server0
-HUB_ADDR=10.99.0.1
-QBIT_ADDR=10.99.0.3
-WG_PORT=51822
-PUBLIC_IF=eth0
-TRAEFIK_IP=172.19.0.7
-HOME_PROXY_IP=10.99.0.2
-HOME_PROXY_PORT=8443
-```
-
-For the srv0 web path, `up` installs exactly these rules:
-
-1. **Accept WireGuard UDP on the host**
-
-   ```text
-   INPUT -p udp --dport 51822 -j ACCEPT
-   ```
-
-   The reference vps0 has UFW default-deny, so this raw iptables rule is what
-   lets the tunnel's UDP packets reach the host. Inserted at position 1.
-
-2. **Rewrite the source to the hub's tunnel IP**
-
-   ```text
-   nat POSTROUTING -s 172.19.0.7 -o pubexp-server0 -j SNAT --to-source 10.99.0.1
-   ```
-
-   Only the Traefik container's pinned IP is rewritten. Why:
-   - `172.19.0.7` is a Docker-private address srv0 knows nothing about.
-   - srv0's NetworkPolicy only allows `10.99.0.1/32`, and srv0 Traefik only
-     trusts PROXY protocol from `10.99.0.1/32`.
-   - Using a fixed SNAT source (not MASQUERADE) makes the source deterministic.
-
-3. **Allow only Traefik → srv0:8443 forward, both directions**
-
-   ```text
-   FORWARD -s 172.19.0.7 -o pubexp-server0 -d 10.99.0.2 -p tcp --dport 8443 -j ACCEPT
-   FORWARD -i pubexp-server0 -s 10.99.0.2 -d 172.19.0.7 -p tcp --sport 8443 -j ACCEPT
-   ```
-
-   This is intentionally not a broad `-i/-o pubexp-server0 -j ACCEPT`. Only
-   this exact TCP flow between the Traefik container and srv0:8443 is
-   forwarded. The return rule matches `--sport 8443` so it only accepts replies
-   from that service.
-
-4. **MSS clamp on packets going into the tunnel**
-
-   ```text
-   mangle FORWARD -o pubexp-server0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
-   ```
-
-So the packet is SNAT'd to `10.99.0.1`, allowed through FORWARD, and handed to
-`pubexp-server0`.
-
-> **Note on the HTTP (port 80) tunnel path:** the script's explicit FORWARD
-> accepts target TCP 8443 only. The `http-to-public-exposure` router sends
-> `home.*` HTTP traffic to `10.99.0.2:80`; that path is accepted today by
-> Docker's own per-bridge `DOCKER-FORWARD -i br-... -j ACCEPT` rule, while the
-> SNAT rule above matches on source/interface (not port) so it rewrites the
-> source to `10.99.0.1` for port 80 as well. If you tighten Docker's FORWARD
-> chain, add matching explicit port-80 accepts.
-
-### Step 5 — WireGuard encryption and the outer trip
-
-The vps0 WireGuard interface encrypts the inner packet (`10.99.0.1 →
-10.99.0.2:8443`) and sends it as a UDP packet from vps0's public IP:51822 to
-the outer endpoint it last learned from srv0. That UDP packet travels over the
-internet and through any NAT/encapsulation on the srv0 side to reach srv0.
-
-### Step 6 — srv0 decrypts and delivers it
-
-srv0's WireGuard verifies/decrypts the packet, sees source `10.99.0.1` (allowed
-for the hub peer), destination `10.99.0.2`, and injects it as arriving on
-`pubexp-client0`.
-
-- The raw iptables `INPUT` accept lets host-destined traffic in.
-- Port 8443 is a Kubernetes `hostPort` on srv0's Traefik DaemonSet pod
-  (`targets/srv0/k3s-base/templates/traefik.yaml`). The CNI DNATs it to the
-  Traefik pod, which is why the `FORWARD` accepts matter too.
-
-Before Traefik sees it, the Kubernetes NetworkPolicy in
-`targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` applies:
-
-```yaml
-- from:
-    - ipBlock:
-        cidr: 10.99.0.1/32
-  ports:
-    - protocol: TCP
-      port: 80
-    - protocol: TCP
-      port: 8443
-```
-
-This is part of the edge namespace's policy for Traefik pods. The full
-`allow-traefik-ingress` policy allows:
-
-- pods from any namespace on TCP 80, 443, 8000, 8443
-- the public-exposure hub `10.99.0.1/32` on TCP 80 and 8443
-- remote-access VPN clients `10.100.0.0/24` on TCP 80 and 443
-- LAN clients (`LAN_CIDR`) on TCP 80 and 443
-
-So from outside the cluster, `8443` is reachable only by the tunnel hub
-(`10.99.0.1`), not by LAN or VPN clients. That prevents local clients from
-bypassing the public edge's assumptions or sending fake PROXY protocol headers.
-(Cluster pods are also allowed on 8443 by the first rule.)
-
-### Step 7 — srv0 Traefik (`websecure-proxy`)
-
-From `targets/srv0/k3s-base/templates/traefik.yaml`:
-
-- Listener `websecure-proxy` on port 8443, hostPort 8443.
-- `--entryPoints.websecure-proxy.proxyProtocol.trustedIPs=10.99.0.1/32` — it
-  reads the PROXY protocol header **only** from the hub's tunnel IP. That
-  recovers the browser's real IP for geoblock/CrowdSec/Authelia and logging.
-- Same middlewares (`edge-hsts`) and provider setup as the rest;
-  `EDGE_ROUTES` generates `IngressRoute` resources. Public routes attach to 8443
-  as well as 443; private routes attach only to 443 and carry `private-access`.
-- TLS terminates here using the `edge-tls` cert (exact-SAN cert managed by
-  cert-manager). Then the matching `IngressRoute` applies geoblock/CrowdSec/
-  Authelia and forwards to the app Service.
-
-The response retraces the path in reverse. Conntrack on vps0 un-SNATs the
-destination back to `172.19.0.7`; WireGuard encrypts/decrypts each way; the
-browser gets its response.
-
----
+HTTP for `home.*` uses the same tunnel to srv0:80 for ACME HTTP-01, where
+`srv0` redirects to HTTPS except the cert-manager solver Ingress.
 
 ## 4. Every other rule in `apply-forwards.sh`
 
@@ -541,7 +220,7 @@ The current entries are:
 ### The same hub's other peers (out of scope, but why the files mention them)
 
 - **`10.99.0.3` — qBittorrent pod.**
-  `targets/srv0/k3s-apps/templates/qbittorrent.yaml` generates a Secret with
+  `targets/srv0/chart/templates/apps/qbittorrent.yaml` generates a Secret with
   `pubexp-qbt0.conf`; an init container runs `wg-quick up` inside the pod
   network namespace. It uses `Table = off` and custom `PostUp` routes:
   pod/service CIDRs and the hub's outer IP stay on `eth0`, everything else
@@ -606,7 +285,7 @@ PREBOOT handshake: public-exposure-preboot-client-wg online
 ### Turning that line into an ntfy alert
 
 vps0's `logtfy` runs a `generic_logs` module instance named
-`public_exposure_preboot` (configured in `targets/vps0/compose/compose.yaml`)
+`public_exposure_preboot` (configured in `targets/vps0/compose/compose.configs.yaml`)
 that watches `public-exposure-watch` logs for `PREBOOT handshake` and posts to
 the module's `ntfyTopic`, which is `logtfy`.
 
@@ -624,7 +303,7 @@ to the **ntfy.sh fallback topic**. To get notified when the preboot client comes
 online, subscribe to `<NTFY_FALLBACK_PREFIX>logtfy` on `https://ntfy.sh`.
 
 The same prefix convention applies to other logtfy modules (for example `logtfy`
-and `traefik` topic names on srv0's `NTFY_FALLBACK_PREFIX`).
+and `traefik` topic names on srv0's `ntfy.fallbackPrefix`).
 
 ---
 
@@ -634,7 +313,7 @@ and `traefik` topic names on srv0's `NTFY_FALLBACK_PREFIX`).
 |---|---|
 | Generate keys/confs + qbt keys | `scripts/public-exposure-keygen.sh` |
 | Preboot client install | `scripts/preboot.sh` |
-| vps0 hub container, Traefik passthrough config, pinned Traefik IP 172.19.0.7 | `targets/vps0/compose/compose.yaml` |
+| vps0 hub container, Traefik passthrough config, pinned Traefik IP 172.19.0.7 | `targets/vps0/compose/compose.edge.yaml`, `compose.configs.yaml` |
 | vps0 hub entrypoint / lifecycle | `targets/vps0/compose/files/public-exposure/server-entrypoint.sh` |
 | vps0 iptables/NAT/MSS rules | `targets/vps0/compose/files/public-exposure/apply-forwards.sh` |
 | Public port map | `targets/vps0/compose/files/public-exposure/forwards.conf` |
@@ -642,9 +321,9 @@ and `traefik` topic names on srv0's `NTFY_FALLBACK_PREFIX`).
 | srv0 client sidecar | `targets/srv0/compose/compose.yaml` |
 | srv0 host firewall + startup | `targets/srv0/compose/files/public-exposure/client-entrypoint.sh` |
 | CGNAT path watchdog | `targets/srv0/compose/files/public-exposure/tunnel-watch.sh` |
-| srv0 Traefik `websecure-proxy` + PROXY trust | `targets/srv0/k3s-base/templates/traefik.yaml` |
-| srv0 K8s NetworkPolicy allowing hub → Traefik | `targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` |
-| qBittorrent pod peer config | `targets/srv0/k3s-apps/templates/qbittorrent.yaml` |
+| srv0 Traefik `websecure-proxy` + PROXY trust | `targets/srv0/chart/templates/base/network/traefik.yaml` |
+| srv0 K8s NetworkPolicy allowing hub → Traefik | `targets/srv0/chart/templates/base/network/ingress-*.yaml` |
+| qBittorrent pod peer config | `targets/srv0/chart/templates/apps/qbittorrent.yaml` |
 | Design docs | `docs/README.md#tunnels-and-remote-access`, `docs/reference/platform.md#edge-and-routing`, `docs/reference/security.md` |
 
 ### Inspecting live rules (read-only)

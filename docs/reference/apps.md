@@ -27,11 +27,18 @@ set into infrastructure decisions unless the app has a special platform contract
 
 ## Adding an app
 
-1. Prefer an official upstream chart or `bjw-s/app-template`; use a native
-   Deployment/StatefulSet only when the chart cannot express the workload. Keep
+1. Prefer an official upstream chart; use a native Deployment/StatefulSet when
+   the chart cannot express the workload. Keep
    credentials in a Secret in the outer chart and reference them with
    `valueFrom.secretKeyRef`; never put secret values in HelmChart `valuesContent`.
-   Or add a Compose service in the target's `compose.yaml`.
+   Add the app under `targets/srv0/chart/templates/apps/<app>.yaml` (or an
+   `<app>/` folder for a multi-component app) in the standard resource order:
+   ConfigMap/Secret → PV/PVC → workload/HelmChart → Service/EndpointSlice →
+   NetworkPolicy → hook Job. Put deployment keys only in
+   `targets/srv0/config_template/values.yaml`; chart-owned defaults stay in
+   `targets/srv0/chart/values.yaml`. Or add a Compose service in the target's
+   `compose.yaml` (vps0: the relevant `compose.<domain>.yaml` include; add new
+   interpolated config to `compose.configs.yaml`).
 2. Pick resources from the `infra.resources` tiers and request a device through
    `infra.local/*` if the workload needs one.
 3. Add ingress and edge exposure per
@@ -69,10 +76,10 @@ Nextcloud uses Authelia as its OIDC provider through `user_oidc`; it is not a
 forward-auth route. The chart's seed hook installs or updates `user_oidc` from
 the Nextcloud app store, sets Nextcloud's PHP proxy settings, upserts the
 provider, defaults the login page to Authelia, and syncs users/groups.
-`NEXTCLOUD_ADMIN_USER` must match an Authelia username because the provider maps
+`nextcloud.adminUser` must match an Authelia username because the provider maps
 `preferred_username` to the Nextcloud UID. The hook maps Authelia
 `admins` to the Nextcloud `admin` group and other groups by name (additive), and
-resets the local admin password to `NEXTCLOUD_ADMIN_PASSWORD` if it has drifted, so
+resets the local admin password to `nextcloud.adminPassword` if it has drifted, so
 `/login?direct=1` remains a valid break-glass path.
 
 ### Yamtrack OIDC and Jellyfin webhook
@@ -111,7 +118,7 @@ D4TA is one suite with one chart, one host and one private config checkout. The
 internal modules talk over the Service; the public hostname carries the dashboard
 and module routes. Do not split it into per-module hosts or deployment names.
 
-The edge route is `EDGE_ROUTES.data` in `targets/srv0/k3s-edge/values.yaml`.
+The edge route is `edge.routes.data` in `targets/srv0/chart/values.yaml`.
 Keep `d4ta.ingress.enabled: false`; `d4ta.ingress.host` is still consumed for the
 suite's `PUBLIC_URL`, and validation checks it matches `data.<SERVICES_DOMAIN>`.
 
@@ -121,7 +128,7 @@ D4TA's chart takes opt-in proxy values. Modules that only fetch known metadata u
 the strict `:3128` listener; modules and browsers that can fetch arbitrary user
 URLs use the broad `:3129` listener; a module whose client ignores proxy
 environment variables stays direct. The module list and listener ACLs live in the
-values and `egress-proxy.yaml`; the chart does not create the proxy ConfigMaps.
+values and `targets/srv0/chart/templates/base/network/egress-proxy-env.yaml`; the chart does not create the proxy ConfigMaps.
 
 ### Frigate model
 
@@ -136,6 +143,21 @@ SHA-256:
 
 The file is not committed. It is published as the `frigate-model-v1` GitHub
 Release asset and fetched into the frigate-config PVC by the `ensure-model`
-initContainer in `targets/srv0/k3s-apps/templates/frigate.yaml`, which verifies
+initContainer in `targets/srv0/chart/templates/apps/frigate.yaml`, which verifies
 the SHA-256 before Frigate starts. A local copy under `targets/srv0/assets/*.onnx`
 is gitignored.
+
+### Frigate cameras
+
+`frigate.additionalConfig` in
+`targets/srv0/config_template/values.yaml` holds the machine-specific go2rtc
+streams and camera definitions. Camera source examples:
+
+- **LAN IP camera over RTSP** (most common): add `inputs` entries for `rtsp://user:password@<LAN_IP>:554/stream1` with `detect` and `record` roles, then set `detect` width/height/fps and optional per-camera `record.detections.retain`.
+- **USB camera on the Frigate node**: Frigate is unprivileged and only receives the `/dev/dri` render node from the generic-device-plugin, so add the `/dev/video*` node to the plugin config and request it as a resource first. Use `/dev/video0` as the input (detect role).
+- **HTTP/MJPEG source** (old webcams, some NVRs): use `http://<LAN_IP>/cgi-bin/video.cgi?type=mjpeg` with the `detect` role.
+- **Camera behind an exotic source via go2rtc restream**: add the source under `go2rtc.streams` (e.g. `backyard: rtsp://...`) and consume `rtsp://127.0.0.1:8554/backyard` in the camera with `detect` and `record` roles.
+
+Use `{FRIGATE_*}` tokens in this config; Frigate substitutes them at runtime.
+GUI config-editor changes do not survive restarts — copy them back into
+`config/srv0/values.yaml`.

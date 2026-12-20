@@ -20,8 +20,8 @@ asynchronously, so `helm upgrade` success is only half a deploy. CI runs
 ```text
 committed change (templates, charts, Compose, docs, scripts)
   → fill gitignored config/<TARGET>/ + generated machine facts targets/<TARGET>/compose/.env
-  ├─ srv0: unlock kubeconfig → SUC → helm base → apps → edge (HelmChart CRs async)
-  │        → verify helmcharts, rollouts, pods, /readyz, warnings
+  ├─ srv0: unlock kubeconfig → SUC → helm upgrade --install srv0 (HelmChart CRs async)
+  │        → verify HelmCharts, rollouts, pods, /readyz, warnings
   └─ Compose: systemctl restart infra-compose.service
               (ExecStart runs docker compose with target env/overlay files
               up -d --remove-orphans) → containers healthy
@@ -38,17 +38,17 @@ committed files.
 
 | Target | Role | Orchestrator | Committed files |
 |---|---|---|---|
-| `srv0` | Main server: K3s, storage, observability, most long-lived apps | K3s + public-exposure Compose sidecar | `k3s-base/`, `k3s-apps/`, `k3s-edge/`, `k3s-common/`, `compose/`, `config_template/` |
+| `srv0` | Main server: K3s, storage, observability, most long-lived apps | K3s + public-exposure Compose sidecar | `chart/`, `compose/`, `config_template/`, `k3s/`, `nfs-server/` |
 | `vps0` | Public VPS: public edge, public apps, public-exposure hub | Compose | `compose/`, `config_template/`, `docker-prune/`, `host-hardening/` |
 | `bigpc` | Gaming PC: llama.cpp (ROCm), D4TA archive agent | Compose | `compose/`, `config_template/` |
-| `pc` | Laptop: llama.cpp (Intel SYCL) | Compose | `compose/`, `compose/llama-models.ini` |
-| `rpi` | Raspberry Pi 400: go2rtc camera stream | Compose | `compose/`, `compose/files/go2rtc/` |
+| `pc` | Laptop: llama.cpp (Intel SYCL) | Compose | `compose/`, `compose/files/llama-models.ini` |
+| `rpi` | Raspberry Pi 400: go2rtc camera stream | Compose | `compose/`, `compose/files/` |
 
 - `scripts/` — entrypoints/helpers (`prereqs.sh`, `init-config.sh`, `validate.sh`, `check-images.sh`, `kubeconfig-unlock.sh`, K3s bootstrap/join, keygen, Renovate, restores, `common.sh`, `repos.sh`).
 - `config/` — **gitignored** real values, generated WireGuard keys/confs, VPN profiles, vps0 Authelia fill-ins; absent in a fresh clone and CI.
 - `docs/` — handbook pages; `.agents/skills/` — agent playbooks for Renovate onboarding/ops and Falco triage (external app-repo conventions, not deploy code).
 
-No-build means committed files describe *structure* (charts, manifests, `HelmChart` CRs, Compose files, config templates with comments) and real values live only in `config/`. The only image built here is the NFS server (`targets/srv0/k3s-base/nfs-server-src/`), published by `.github/workflows/nfs-server-image.yml` and consumed by digest. CI (`.github/workflows/validate.yml`) only validates on pushes/PRs/manual dispatch (tools, `validate.sh srv0` with kubeconform, Renovate config validator, `actionlint`, `git diff --check`) and has no `config/` or deploy step.
+No-build means committed files describe *structure* (charts, manifests, `HelmChart` CRs, Compose files, config templates with comments) and real values live only in `config/`. The only image built here is the NFS server (`targets/srv0/nfs-server/`), published by `.github/workflows/nfs-server-image.yml` and consumed by digest. CI (`.github/workflows/validate.yml`) only validates on pushes/PRs/manual dispatch (tools, `validate.sh srv0` with kubeconform, Renovate config validator, `actionlint`, `git diff --check`) and has no `config/` or deploy step.
 
 ### Adding a target
 
@@ -75,26 +75,26 @@ targets/<TARGET>/compose/.env         generated machine facts (gitignored)
 Committed `targets/<TARGET>/config_template/` mirrors the real `config/<TARGET>/`.
 `bash scripts/init-config.sh <TARGET> [--detect]` creates `config/<TARGET>/`
 and copies the template with `cp -an` (never overwrites). On `srv0` only,
-`--detect` sets `MY_UID` in `config/srv0/values.yaml` from `id -u`; hardware is
+`--detect` sets `platform.uid` in `config/srv0/values.yaml` from `id -u`; hardware is
 fixed in charts and the flag does nothing for other targets.
 
 Per-target config files and consumers:
 
 | Target | Files | Consumed by |
 |---|---|---|
-| `srv0` | `values.yaml`, `compose.env`, `public-exposure/`, `remote-access/` | the three Helm releases (`base`, `apps`, `edge`); public-exposure Compose sidecar; preboot (`public-exposure-keygen.sh` also writes `QBITTORRENT_WG_*` into `values.yaml`) |
+| `srv0` | `values.yaml`, `compose.env`, `public-exposure/`, `remote-access/` | the `srv0` Helm release; public-exposure Compose sidecar; preboot (`public-exposure-keygen.sh` also writes `qbittorrent.wireguard.*` into `values.yaml`) |
 | `vps0` | `compose.env`, `authelia/`, `public-exposure/`, `d4ta-agent/agent.json` | Compose; rendered Authelia config; optional D4TA agent profile |
 | `bigpc` | `compose.env`, `d4ta-agent/agent.json` | Compose; D4TA archive agent |
 | `pc` | none | machine-fact `.env` only |
 | `rpi` | none | machine-fact `.env` only |
 
-`srv0`'s `values.yaml` is passed to `srv0-base`, `srv0-apps`, and `srv0-edge`
-(`-f targets/.../values.yaml -f config/srv0/values.yaml`); `compose.env` goes to
+`srv0`'s `values.yaml` is passed to the `srv0` release
+(`-f targets/srv0/chart/values.yaml -f config/srv0/values.yaml`); `compose.env` goes to
 the srv0 Compose sidecar with `--env-file`; the same `values.yaml` also supplies
 the Renovate token and Docker Hub credentials for the CronJob and local
 `renovate.sh`.
 
-There is **no encryption or substitution step**. Filled files are final YAML/dotenv; multiline PEM/JWKS use YAML block scalars (`|`), and Helm values are not `${NAME}`-expanded. `validate.sh` rejects placeholders (`change_me`, `changeme`, `abc`, `REPLACE_ME`, `<...>`) and checks required keys: top-level YAML keys and dotenv `KEY=` names from the template must be present (extra/legacy keys are ignored); nested YAML strings are scanned for placeholders; other template files need existence + no placeholders. It prints **key names only, never values**.
+There is **no encryption or substitution step**. Filled files are final YAML/dotenv; multiline PEM/JWKS use YAML block scalars (`|`), and Helm values are not `${NAME}`-expanded. `validate.sh` rejects placeholders (`change_me`, `changeme`, `abc`, `REPLACE_ME`, `<...>`) and checks required paths: every nested YAML path and dotenv `KEY=` name from the template must be present (extra paths are ignored), flat UPPER_SNAKE top-level keys are rejected, nested YAML strings are scanned for placeholders, and other template files need existence + no placeholders. It prints **key names only, never values**.
 
 ### 2.2 Machine facts and Compose env files
 
@@ -108,22 +108,34 @@ Compose always needs **both** env files: deployment values `--env-file config/<T
 
 | Path | Written/used by | Notes |
 |---|---|---|
-| `config/srv0/values.yaml` | All three `srv0-*` releases; Renovate local run; `public-exposure-keygen.sh` writes `QBITTORRENT_WG_*` here | Secrets, domains, paths, Authelia rules, D4TA paths, qBittorrent WG values |
+| `config/srv0/values.yaml` | The `srv0` release; Renovate local run; `public-exposure-keygen.sh` writes `qbittorrent.wireguard.*` here | Secrets, domains, paths, Authelia rules, D4TA paths, qBittorrent WG values |
 | `config/srv0/compose.env` | srv0 sidecar; keygen; `preboot.sh`; `state-restore.sh` | `PUBLIC_EXPOSURE_HOST`, `PUBLIC_EXPOSURE_PORT` |
 | `config/srv0/public-exposure/` | `scripts/public-exposure-keygen.sh` (umask `077`) | `server.pub`, `client.key/.pub`, `qbt.key/.pub`, `pre0.key/.pub`, `pubexp-client0.conf`; never printed |
-| `config/vps0/compose.env` | vps0 Compose, `render-vps0-authelia.sh` | Domains, secrets, app config, `COMPOSE_PROFILES`, `TARGET` |
+| `config/vps0/compose.env` | vps0 Compose, `targets/vps0/authelia/render.sh` | Domains, secrets, app config, `COMPOSE_PROFILES`, `TARGET` |
 | `config/vps0/public-exposure/`, `authelia/`, `d4ta-agent/` | Generated/staged files; vps0 mounts | Hub conf `pubexp-server0.conf` and `server.key/.pub`; Authelia files; optional agent.json (required when profile enabled) |
 | `config/bigpc/compose.env`, `config/bigpc/d4ta-agent/agent.json` | bigpc Compose/agent | Mounted agent config |
 | `config/<HOSTNAME>/remote-access/<CLIENT>.conf` | `scripts/remote-access-client.sh` | Fetched AmneziaWG profiles, `0600` (on srv0: `config/srv0/remote-access/`) |
 
 ### 2.4 Git vs gitignored, and secret rules
 
-Committed: charts/templates, machine-independent `values.yaml` defaults,
+Committed: charts/templates, chart-owned `values.yaml` defaults,
 `Chart.yaml`, `Chart.lock`, static `files/`, Compose files, config templates,
 scripts, docs, and committed image pins (so Renovate tracks them).
-Gitignored: all of `config/`, `targets/*/compose/compose.private.yaml`,
-`targets/*/compose/.env`, `targets/*/k3s-*/charts/`, `state_backups/`,
-`.syncthing*` artifacts, downloaded models (`targets/srv0/assets/*.onnx`).
+
+**Values ownership:** `targets/srv0/config_template/values.yaml` owns every
+deployment-configurable key consumed by the `srv0` release (including
+namespaces, egress mode, bootstrap switch, app secrets/settings and the
+machine-specific `d4ta` overrides). `targets/srv0/chart/values.yaml` owns only
+committed chart structure: `edge.routes`, the upstream Alloy subchart blocks,
+and `frigate.model.*` plus D4TA chart defaults (`images`, `resources`, `proxy`,
+`flow.homeClaim`, `namespace`, `ingress.enabled`). `validate.sh` rejects
+duplicate leaf keys between the template and chart values. Config values are
+nested lowerCamelCase sections (`platform`, `edge`, `authelia`, per-app maps
+such as `immich`, `frigate`, `qbittorrent.wireguard`); flat UPPER_SNAKE keys are
+rejected by validation. Gitignored: all of `config/`,
+`targets/*/compose/compose.private.yaml`, `targets/*/compose/.env`,
+`targets/*/chart/charts/`, `state_backups/`, `.syncthing*` artifacts,
+downloaded models (`targets/srv0/assets/*.onnx`).
 
 Secret rules:
 
@@ -134,13 +146,11 @@ Secret rules:
 - Hard rule: **never put secret values in a `HelmChart` CR's
   `spec.valuesContent`** — `HelmChart` is an ordinary CR readable without Secret
   RBAC. Create a `Secret` in the outer chart from `.Values.*` and reference it
-  with `env[].valueFrom.secretKeyRef` or a Secret volume. `app-template`'s
-  `secrets` value is for non-sensitive chart data only. Example:
-  `radarr-secret`/`sonarr-secret`/`prowlarr-secret` are rendered by
-  `k3s-apps/templates/arr-apps.yaml`, while the `app-template` `HelmChart`
-  `valuesContent` holds only `secretKeyRef` entries.
+  with `env[].valueFrom.secretKeyRef` or a Secret volume (for example
+  `fmd-secret`, `fmd-stats-secret`, and `freshrss-user-credentials` are native
+  Secrets referenced by their Deployments).
 
-Caveats: AR-17 in [Security](../reference/security.md#accepted-risks) accepts that the `srv0-base` Helm release Secret in `base` contains every rendered Secret value (keep Secret read there narrow); `k3s-base/templates/authelia.yaml` currently embeds `AUTHELIA_JWKS_KEY` in the HelmChart `valuesContent` because that chart lacks an external-secret path for its JWKS key (see template comment) — a visible exception, not a pattern to copy.
+Caveats: AR-17 in [Security](../reference/security.md#accepted-risks) accepts that the `srv0` Helm release Secret in `base` contains every rendered Secret value (keep Secret read there narrow); `chart/templates/base/security/authelia/` currently embeds `AUTHELIA_JWKS_KEY` in the HelmChart `valuesContent` because that chart lacks an external-secret path for its JWKS key (see template comment) — a visible exception, not a pattern to copy.
 
 ---
 
@@ -151,20 +161,21 @@ CI runs this on every push/PR; running it locally is optional. It does not mutat
 Checks, in order:
 
 1. **Image policy repo-wide** (`check-images.sh`, section 7.1) — always runs.
-2. **Config tree** when template and `config/<TARGET>` exist: template counterparts; `values.yaml` missing top-level keys + placeholders (including nested block scalars); `compose.env` missing keys + placeholders; other files reject placeholders. Skipped with a message if `config/<TARGET>` is absent (e.g. CI).
-3. **Cross-target consistency** (runs for every target): `DOMAIN_OWNER_EMAIL` must match between `config/srv0/values.yaml` and `config/vps0/compose.env` (error); `SERVICES_DOMAIN`/`CLOUD_SERVICES_DOMAIN` should end in `.<BASE_SERVICES_DOMAIN>` (warning); when target is `vps0`, a `d4ta-agent` profile requires non-empty, placeholder-free `config/vps0/d4ta-agent/agent.json`.
-4. **srv0 K3s checks** (when `targets/<TARGET>/k3s-base` exists):
-   - **D4TA images**: each `d4ta.images.<MODULE>` in committed `k3s-apps/values.yaml` needs tag `latest` and valid 64-hex digest.
-   - **Helm** over `k3s-base`, `k3s-apps`, `k3s-edge`: `helm dependency build` when `dependencies:` exist and `charts/*.tgz` is missing or none newer than `Chart.lock`; `helm lint` and `helm template` with chart `values.yaml` + `config/<TARGET>/values.yaml` (fallback `config_template/values.yaml`), rejecting `<no value>`; render every `HelmChart` CR with `spec.chart == app-template` from `valuesContent` so security gates cover async workloads.
+2. **Config tree** when template and `config/<TARGET>` exist: template counterparts; `values.yaml` missing nested paths, legacy flat keys and placeholders (including nested block scalars); `compose.env` missing keys + placeholders; other files reject placeholders. Skipped with a message if `config/<TARGET>` is absent (e.g. CI).
+3. **Cross-target consistency** (runs for every target): `platform.ownerEmail` must match vps0 `DOMAIN_OWNER_EMAIL` (error); `platform.domain`/`CLOUD_SERVICES_DOMAIN` should end in `.<BASE_SERVICES_DOMAIN>` (warning); when target is `vps0`, a `d4ta-agent` profile requires non-empty, placeholder-free `config/vps0/d4ta-agent/agent.json`.
+4. **srv0 K3s checks** (when `targets/<TARGET>/chart` exists):
+   - **Values ownership**: `config_template/values.yaml` and chart `values.yaml` files must have no duplicate leaf keys; `d4ta.ingress.host` must match `data.<SERVICES_DOMAIN>`, and `d4ta.ingress.enabled` stays false.
+   - **D4TA images**: each `d4ta.images.<MODULE>` in committed `chart/values.yaml` needs tag `latest` and valid 64-hex digest.
+   - **Helm** over the single `srv0` chart: `helm dependency build` when `dependencies:` exist and `charts/*.tgz` is missing or none newer than `Chart.lock`; `helm lint` and `helm template srv0` with `chart/values.yaml` + `config/<TARGET>/values.yaml` (fallback `config_template/values.yaml`), rejecting `<no value>`. Rendered app Services are checked against the shared `NO_PROXY` value.
    - **PSA labels** (Pod Security Admission): validation checks `enforce=privileged` for `platform`, `apps-privileged`, `edge`, `system-upgrade`, and for `base`/`apps` checks `enforce=baseline` plus `audit=restricted`/`warn=restricted`. The privileged namespaces' manifests also carry `audit/warn=restricted`, but validation does not check those labels.
    - **App pod security baseline** on rendered Deployments/StatefulSets/DaemonSets in `apps`: `automountServiceAccountToken: false` (except `logtfy`, `d4ta-flow`, `headlamp`); containers/initContainers need `allowPrivilegeEscalation: false`, drop `ALL`, `RuntimeDefault` seccomp.
    - `kubeconform -strict -ignore-missing-schemas` when installed (CI; host does not need it).
-   - **Chart repo allowlist**: `HelmChart` `spec.repo`, OCI chart URLs, and `Chart.yaml` dependency repos must exactly match the allowlist in `scripts/validate.sh` (`file://` local deps allowed).
-   - **Resource tiers**: raw `memory:`/`cpu:` keys in `k3s-base|k3s-apps|k3s-edge` `templates/*.yaml` are rejected (the scan does not include `k3s-common/templates`); use `infra.resources` tiers/deviations.
-5. **Compose** (when `targets/<TARGET>/compose` exists): if `config/<TARGET>` exists, every `../../../config/...` mount source in `compose.yaml` (and `compose.private.yaml`) must exist; if `docker compose` and real env files exist (including `targets/<TARGET>/compose/.env`), run `docker compose ... config --quiet` with config env (if present), all present Compose files, and machine facts. Skips without gitignored files.
-6. **Shell/YAML style** when installed: `shellcheck` over `scripts/` and `targets/` `*.sh`; `yamllint` (`.yamllint`) over config templates, chart values/Chart files, and `k3s-base/files`.
+   - **Chart repo allowlist**: `HelmChart` `spec.repo`, OCI chart URLs, and `Chart.yaml` dependency repos must exactly match the allowlist in `scripts/lib/validate/helm.sh` (`file://` local deps allowed).
+   - **Resource tiers**: raw `memory:`/`cpu:` keys in chart templates and chart `values.yaml` are rejected; the two upstream Alloy subchart blocks in `chart/values.yaml` are the only exception. Use `infra.resources` tiers/deviations.
+5. **Compose** (when `targets/<TARGET>/compose` exists): if `config/<TARGET>` exists, every `../../../config/...` mount source in `compose*.yaml` (including split files and `compose.private.yaml`) must exist; if `docker compose` and real env files exist (including `targets/<TARGET>/compose/.env`), run `docker compose ... config --quiet` with config env (if present), all present Compose files, and machine facts. Skips without gitignored files.
+6. **Shell/YAML/docs style** when installed: `shellcheck` over `scripts/` and `targets/` `*.sh`; `yamllint` (`.yamllint`) over all non-template YAML under `targets/` (config templates, chart values/Chart files, static `files/`, Compose files; Helm `templates/` are covered by `helm lint`); relative Markdown links in `docs/` and root docs must resolve. Validation lives in `scripts/validate.sh` + `scripts/lib/validate/*.sh`.
 
-Targets: `srv0` gets K3s/Helm + config + compose checks; `vps0` config + compose (including private overlay) + cross-target; `bigpc` config + compose; `pc`/`rpi` compose only (all get repo-wide image/shell/YAML checks). Validation is not exhaustive: only app-template HelmChart CRs are rendered, and Compose rendering is skipped without real env files — run it on the target checkout before deploying.
+Targets: `srv0` gets K3s/Helm + config + compose checks; `vps0` config + compose (including private overlay) + cross-target; `bigpc` config + compose; `pc`/`rpi` compose only (all get repo-wide image/shell/YAML checks). Validation renders the `srv0` chart (including the D4TA and Alloy dependencies) but not upstream `HelmChart` CRs, and Compose rendering is skipped without real env files — run it on the target checkout before deploying.
 
 ---
 
@@ -172,7 +183,7 @@ Targets: `srv0` gets K3s/Helm + config + compose checks; `vps0` config + compose
 
 ### 4.1 Control plane, node scripts, labels, kubeconfig
 
-One control plane with embedded etcd (`cluster-init: true`), kept multi-node-capable. Shared settings in `scripts/k3s-server-config-common.yaml`: `flannel-backend: wireguard-native`; `disable: [traefik]` (self-managed Traefik in `edge`); `selinux: true`; `write-kubeconfig-mode: "0600"` (root-only admin kubeconfig); `secrets-encryption: true`; API audit policy/log args (host-local `/var/lib/rancher/k3s/server/logs/audit.log`, 7 days/7 files/100 MiB, not shipped to Loki); stretched leader-election lease tolerances.
+One control plane with embedded etcd (`cluster-init: true`), kept multi-node-capable. Shared settings in `targets/srv0/k3s/server-config-common.yaml`: `flannel-backend: wireguard-native`; `disable: [traefik]` (self-managed Traefik in `edge`); `selinux: true`; `write-kubeconfig-mode: "0600"` (root-only admin kubeconfig); `secrets-encryption: true`; API audit policy/log args (host-local `/var/lib/rancher/k3s/server/logs/audit.log`, 7 days/7 files/100 MiB, not shipped to Loki); stretched leader-election lease tolerances.
 
 | Script | Role |
 |---|---|
@@ -180,24 +191,37 @@ One control plane with embedded etcd (`cluster-init: true`), kept multi-node-cap
 | `k3s-node-prep.sh` | Root on node: sysctls, firewalld/UFW ports (80/443/6443/2379/2380/5001/8472udp/51820-21udp/10250), trusted pod/service/VPN CIDRs, drop 9100, server-only control-plane I/O protection |
 | `k3s-join.sh` | On control plane: streams prep + installer over SSH (token via stdin), role `agent`/`server`, waits Ready, optionally labels the joining node `hostpath-main` (does not remove the label from an old node), installs Kata runtime on the joined node (`--skip-kata` opts out) |
 
-Labels: `infra.local/hostpath-main=true` pins local `hostpath` PVs, NFS server, `local-apps` storage, Main-tree workloads; it must be a singleton. `k3s-join.sh --hostpath-main` only sets the label on the joining node — it does not remove it from the previous node, so remove the old label manually when replacing that node. `infra.local/external-exposed=true` selects the node for Traefik and edge-facing workloads. The installer only runs when `k3s` is missing so it never fights `system-upgrade-controller` (SUC), which owns upgrades via `Plan` CRs in `k3s-base/templates/system-upgrade.yaml` (`server-plan`/`agent-plan`, currently `v1.37.4+k3s1`; `rancher/k3s-upgrade` is intentionally tagless). The SUC controller is installed from the pinned official Rancher release (`SUC_VERSION=v0.21.1`), and its `system-upgrade` namespace is labeled privileged before base deploy.
+Labels: `infra.local/hostpath-main=true` pins local `hostpath` PVs, NFS server, `local-apps` storage, Main-tree workloads; it must be a singleton. `k3s-join.sh --hostpath-main` only sets the label on the joining node — it does not remove it from the previous node, so remove the old label manually when replacing that node. `infra.local/external-exposed=true` selects the node for Traefik and edge-facing workloads. The installer only runs when `k3s` is missing so it never fights `system-upgrade-controller` (SUC), which owns upgrades via `Plan` CRs in `chart/templates/base/cluster/system-upgrade.yaml` (`server-plan`/`agent-plan`, currently `v1.37.4+k3s1`; `rancher/k3s-upgrade` is intentionally tagless). The SUC controller is installed from the pinned official Rancher release (`SUC_VERSION=v0.21.1`), and its `system-upgrade` namespace is labeled privileged before base deploy.
 
 Kubeconfig: `/etc/rancher/k3s/k3s.yaml` stays root-only (`0600`). Run `bash scripts/kubeconfig-unlock.sh` as your user in a long-lived terminal: it grants a named-user read ACL (explicit mask `m::r` so k3s's `chmod 0600` does not nullify it), symlinks `~/.kube/config` to it, and holds until Ctrl-C (removing the symlink only if it still targets the k3s file, and the ACL). It refuses to overwrite a regular `~/.kube/config`, warns if `KUBECONFIG` is set, refuses root, and self-heals every 15s if k3s rewrites the kubeconfig, exiting loudly if sudo credentials expire. `--lock` cleans a leftover unlock after a crash. Never restore group/world access or create a permanent `KUBECONFIG`.
 
-### 4.2 Three releases, `k3s-common`, namespaces/PSA, order
+### 4.2 Single chart, dependencies, namespaces/PSA, order
 
-All releases use committed chart values plus `config/srv0/values.yaml` (later
-`-f` wins):
+The single `srv0` release (namespace `base`) uses committed
+`targets/srv0/chart/values.yaml` plus `config/srv0/values.yaml` (later `-f`
+wins):
 
 | Release | Chart | Namespace | Contents |
 |---|---|---|---|
-| `srv0-base` | `k3s-base` | `base` | Namespaces, NetworkPolicies, hostPath PVs/PVCs, storage classes/CSI, NFS server, Authelia, cert-manager, CrowdSec, Falco, device plugin, monitoring, Renovate, VPN, Traefik HelmChart CR |
-| `srv0-apps` | `k3s-apps` | `apps` | Native app manifests, app-template/upstream `HelmChart` CRs, D4TA chart dependency |
-| `srv0-edge` | `k3s-edge` | `edge` | `edge-tls` Certificate, edge Middlewares/rate limits, IngressRoutes and ExternalName aliases from `EDGE_ROUTES` |
+| `srv0` | `targets/srv0/chart/` | `base` | Namespaces, NetworkPolicies, hostPath PVs/PVCs, storage classes/CSI, NFS server, Authelia, cert-manager, CrowdSec, Falco, device plugin, monitoring, Renovate, VPN, self-managed Traefik HelmChart CR, native app workloads and upstream app HelmChart CRs, D4TA, `edge-tls`, edge Middlewares/rate limits, IngressRoutes, ExternalName aliases |
 
-`k3s-common` is a local Helm *library* chart (`type: library`) depended on by both base and apps via `file://../k3s-common`; it holds shared `infra.resources` tiers, `infra.proxy*`/`infra.noProxy`, and derived paths. Validation rejects raw `memory`/`cpu` keys in templates. Dependencies build into gitignored `charts/`: base has `k3s-common` + upstream `alloy` twice (aliases `alloy-metrics`/`alloy-logs`, 1.17.0); apps has `k3s-common` + OCI `d4ta` (0.1.9); edge has none. `Chart.lock` is committed, `charts/*.tgz` is not; validate runs `helm dependency build` as needed and deploy uses `--dependency-update` for base/apps. After editing `Chart.yaml`, refresh `Chart.lock` with `helm dependency update`.
+The chart's shared Helm helpers live in `chart/templates/_*.tpl`:
+`infra.resources` tiers, `infra.proxy*`/`infra.noProxy`, derived paths, and
+NetworkPolicy baselines. Validation rejects raw `memory`/`cpu` keys in
+templates and chart values, except the two upstream Alloy subchart blocks in
+`chart/values.yaml`; it also checks `infra.noProxy` covers every rendered app
+Service. Dependencies build into gitignored `chart/charts/`: upstream `alloy`
+twice (aliases `alloy-metrics`/`alloy-logs`, 1.17.0) and OCI `d4ta` (0.1.9).
+`Chart.lock` is committed, `chart/charts/*.tgz` is not; validation runs
+`helm dependency build` as needed and deploy uses `--dependency-update`. After
+editing `Chart.yaml`, refresh `Chart.lock` with `helm dependency update`.
+Template layout: `chart/templates/base/{cluster,network,storage,security,services,observability}/`,
+`chart/templates/apps/` (one app per file/folder, plus `d4ta/`), and
+`chart/templates/edge/`; all baseline NetworkPolicies live in
+`chart/templates/base/network/`, while app-specific destination ingress policies
+stay with the app template.
 
-Namespaces and PSA (Pod Security Admission), rendered by `namespaces.yaml` (validation checks the `enforce` labels for all six and `audit/warn` for `base`/`apps`):
+Namespaces and PSA (Pod Security Admission), rendered by `cluster/namespaces.yaml` (validation checks the `enforce` labels for all six and `audit/warn` for `base`/`apps`):
 
 | Namespace | PSA enforce | audit/warn | Examples |
 |---|---|---|---|
@@ -209,39 +233,51 @@ Namespaces and PSA (Pod Security Admission), rendered by `namespaces.yaml` (vali
 | `system-upgrade` | `privileged` | `restricted` | SUC jobs |
 | `kube-system` | K3s system namespace | — | K3s components/helm-controller |
 
-New privileged workloads go in `platform`/`apps-privileged`, never `base`/`apps`. Native app workloads keep no token automount unless using the API, `allowPrivilegeEscalation: false`, drop `ALL`, `RuntimeDefault` seccomp.
+New privileged workloads go in `platform`/`apps-privileged`, never
+`base`/`apps`. Native app workloads keep no token automount unless using the
+API, `allowPrivilegeEscalation: false`, drop `ALL`, `RuntimeDefault` seccomp.
 
-Order: **base → apps → edge** (edge needs base's `edge` namespace and cert-manager CRDs/ClusterIssuer; base/apps services feed edge aliases/routes); delete reverse **edge → apps → base**.
+Run the exact unlock, validation, SUC, Traefik-CRD, and
+`helm upgrade --install` commands from the canonical
+[Operations: deploy](../reference/operations.md#deploy) block (keep that copy
+updated; this page intentionally does not duplicate it). Points to remember:
 
-Run the exact unlock, validation, SUC, Traefik-CRD, and `helm upgrade --install` commands from the canonical [Operations: deploy](../reference/operations.md#deploy) block (keep that copy updated; this page intentionally does not duplicate it). Points to remember:
-
-- Install/refresh the SUC controller only when `SUC_VERSION` changes; base owns the Plans.
-- Run `scripts/apply-traefik-crds.sh` before `srv0-base` on first install or a Traefik chart bump.
-- `srv0-edge` has no dependencies and omits `--create-namespace` because base creates `edge`.
-- The first base upgrade after a kubectl-applied state needs `--take-ownership`; normal upgrades do not.
+- The `srv0` chart creates all namespaces and resources in one release; apply
+  the SUC controller before first install (only when `SUC_VERSION` changes).
+- Run `scripts/apply-traefik-crds.sh` before the first `srv0` install and
+  before any Traefik chart bump.
+- The first `srv0` upgrade after a kubectl-applied state needs
+  `--take-ownership`; normal upgrades do not.
+- When an existing resource changes owning release (for example during a chart
+  consolidation), update its Helm ownership metadata and use
+  `--take-ownership --force-conflicts`; recreate immutable-selector workloads
+  when the release name in their selector labels changes.
 
 ### 4.3 Upstream `HelmChart` CRs: asynchronous installs
 
-A release renders ordinary resources *and* `HelmChart` CRs (`apiVersion: helm.cattle.io/v1`) asking K3s's helm-controller to install an upstream chart (`spec.chart`, `repo`, `version`, `targetNamespace`, `valuesContent`, often `failurePolicy: abort`). `helm upgrade srv0-base` returns once outer objects are applied; it does not wait for upstream installs. For each CR the controller runs a `helm-install-<CHART>` Job with installer identity `helm-<CHART>` ServiceAccount and `helm-<NS>-<CHART>` ClusterRoleBinding.
+A release renders ordinary resources *and* `HelmChart` CRs (`apiVersion: helm.cattle.io/v1`) asking K3s's helm-controller to install an upstream chart (`spec.chart`, `repo`, `version`, `targetNamespace`, `valuesContent`, often `failurePolicy: abort`). `helm upgrade srv0` returns once outer objects are applied; it does not wait for upstream installs. For each CR the controller runs a `helm-install-<CHART>` Job with installer identity `helm-<CHART>` ServiceAccount and `helm-<NS>-<CHART>` ClusterRoleBinding.
 
 `HelmChart` CRs here:
 
-- `srv0-base`: `authelia`, `cert-manager`, `crowdsec`, `csi-driver-nfs`, `descheduler`, `falco`, `local-apps-provisioner` (OCI), `k8s-monitoring`, `loki`, `prometheus`, `traefik`.
-- `srv0-apps`: `app-template` CRs for `opodsync`, `fmd`, `fmd-stats`, `freshrss`; upstream charts `homeassistant`, `immich` (OCI).
+- `srv0`: `authelia`, `cert-manager`, `crowdsec`, `csi-driver-nfs`, `descheduler`, `falco`, `local-apps-provisioner` (OCI), `k8s-monitoring`, `loki`, `prometheus`, `traefik`, `homeassistant`, `immich` (OCI).
 
-Other apps are native manifests in `k3s-apps/templates/` (arr-stack, headlamp, open-webui, Jellyfin, FileBrowser, Frigate, Linkwarden, llama-cpp, logtfy, Mosquitto, Navidrome, Nextcloud, OpenCanary, qBittorrent, Syncthing, hooks) or rendered by the `d4ta` chart dependency. Grafana is native in `k3s-base/templates/grafana.yaml`; the old `grafana` Helm release has been retired. A CR's `metadata.namespace` can differ from `spec.targetNamespace` (e.g. `traefik` CR in `base`, installs in `edge`).
+All other apps are native manifests in `chart/templates/apps/` (arr-stack,
+filebrowser, fmd, fmd-stats, freshrss, frigate, headlamp, jellyfin, linkwarden,
+llama-cpp, logtfy, mosquitto, navidrome, nextcloud, nextcloud-oidc hook,
+open-webui, opencanary, opodsync, qbittorrent, syncthing, yamtrack, plus the
+Immich/seed hooks) or rendered by the `d4ta` chart dependency. Grafana is native in `chart/templates/base/observability/grafana.yaml`; the old `grafana` Helm release has been retired. A CR's `metadata.namespace` can differ from `spec.targetNamespace` (e.g. `traefik` CR in `base`, installs in `edge`).
 
 After a `HelmChart` upgrade, drop stale installer identities using the cleanup snippet in [Operations: deploy](../reference/operations.md#deploy). Keep completed `helm-install-*` Jobs; deleting one makes the controller recreate the Job/SA/CRB trio.
 
 A stale Helm release uninstall once deleted a cluster-scoped binding and silently froze workload metrics. After every base deploy run `kubectl auth can-i --as=system:serviceaccount:platform:k8s-monitoring-kube-state-metrics list pods --all-namespaces` (must print `yes`). Be cautious uninstalling/reinstalling releases to "fix" async state; Helm can delete cluster-scoped objects it tracks.
 
-Traefik CRDs: the upstream chart's `crds/` installs them on first install, but Helm never upgrades CRDs on later upgrades; the repo keeps no CRD copy. `scripts/apply-traefik-crds.sh` reads the pinned Traefik chart version from `targets/srv0/k3s-base/templates/traefik.yaml`, fetches that chart's CRDs with `helm show crds`, and applies them server-side with `--force-conflicts`. Run it before a Traefik chart bump — and before the `srv0-base` deploy, since `srv0-base` owns the Traefik `HelmChart` CR. The Traefik `HelmChart` sets `forceConflicts: true` so the chart reconciles field ownership after the out-of-band CRD update.
+Traefik CRDs: the upstream chart's `crds/` installs them on first install, but Helm never upgrades CRDs on later upgrades; the repo keeps no CRD copy. `scripts/apply-traefik-crds.sh` reads the pinned Traefik chart version from `targets/srv0/chart/templates/base/network/traefik.yaml`, fetches that chart's CRDs with `helm show crds`, and applies them server-side with `--force-conflicts`. Run it before a Traefik chart bump — and before the first `srv0` deploy, since the `srv0` chart owns the Traefik `HelmChart` CR. The Traefik `HelmChart` sets `forceConflicts: true` so the chart reconciles field ownership after the out-of-band CRD update.
 
 ### 4.4 Verify a `srv0` deploy
 
 Use the canonical verification commands in [Operations: verify](../reference/operations.md#verify) instead of duplicating them here.
 
-Also check `kubectl -n edge get certificate edge-tls` and `kubectl -n edge get ingressroute,middleware`. `get helmcharts` lists CRs, not install health — check install Jobs/pods/Warning events too; validation renders only app-template charts, so upstream chart failures appear here. Never paste `helm get values`/`helm get manifest` or Secret `-o yaml` output (AR-17 values can be included).
+Also check `kubectl -n edge get certificate edge-tls` and `kubectl -n edge get ingressroute,middleware`. `get helmcharts` lists CRs, not install health — check install Jobs/pods/Warning events too; validation does not render upstream `HelmChart` CRs, so upstream chart failures appear here. Never paste `helm get values`/`helm get manifest` or Secret `-o yaml` output (AR-17 values can be included).
 
 ---
 
@@ -257,25 +293,27 @@ service on the target host.
 Repeat the flags for `ps`, `logs -f`, `down`, and `up -d <SERVICE>`.
 `--remove-orphans` on vps0 removes containers from removed/renamed services.
 
-Config patterns (`targets/vps0/compose/compose.yaml`):
+Config patterns (vps0: `targets/vps0/compose/compose.yaml` includes
+`compose.configs.yaml` + `compose.{edge,apps}.yaml`):
 
 - **Inline `configs:` with `content:`** — `traefik_dynamic`, CrowdSec
-  notifications/whitelists, `logtfy_config` live in the committed Compose file
-  and use `${VARS}` interpolated from `--env-file` (e.g.
-  `${CLOUD_SERVICES_DOMAIN}`, `${CROWDSEC_BOUNCER_KEY}`, `${TARGET}`). Literal
-  container `$` is escaped as `$$`. Edit the Compose file to change these.
+  notifications/whitelists, `logtfy_config` live in
+  `targets/vps0/compose/compose.configs.yaml` and use `${VARS}` interpolated
+  from `--env-file` (e.g. `${CLOUD_SERVICES_DOMAIN}`,
+  `${CROWDSEC_BOUNCER_KEY}`, `${TARGET}`). Literal container `$` is escaped as
+  `$$`. Edit that file to change these.
 - **Real `config/` file mounts** — vps0 public-exposure hub conf,
   `config/vps0/authelia/users_database.yml`, `config/vps0/d4ta-agent/agent.json`;
   srv0 sidecar client conf; bigpc agent.json.
 - **Committed static files** — `targets/<TARGET>/compose/files/` bind-mounted
   read-only (CrowdSec files, logrotate, Plausible ClickHouse config,
-  public-exposure scripts/forwards.conf, rpi go2rtc). Note that Authelia's
-  `files/authelia/configuration.base.yml` is **not** bind-mounted; the render
-  script reads it on the host and writes the rendered config under
-  `$COMPOSE_STATE_DIR/authelia/config/` (below).
+  public-exposure scripts/forwards.conf, rpi go2rtc, pc llama-models.ini). Note
+  that vps0 Authelia's `targets/vps0/authelia/configuration.base.yml` is **not**
+  bind-mounted; the render script reads it on the host and writes the rendered
+  config under `$COMPOSE_STATE_DIR/authelia/config/` (below).
 
-vps0 Authelia is assembled by `scripts/render-vps0-authelia.sh` on vps0:
-concatenates `targets/vps0/compose/files/authelia/configuration.base.yml` +
+vps0 Authelia is assembled by `targets/vps0/authelia/render.sh` on vps0:
+concatenates `targets/vps0/authelia/configuration.base.yml` +
 rules from `config/vps0/authelia/access_control.yml` + `${...}` values from
 `config/vps0/compose.env` into
 `$COMPOSE_STATE_DIR/authelia/config/configuration.yml` (`0600`). Run it before
@@ -294,29 +332,27 @@ monthly via `targets/vps0/docker-prune`; Kubernetes uses kubelet GC).
 
 | Goal | Edit | Validation (optional/CI) | Deploy/verify |
 |---|---|---|---|
-| Add/change `srv0` app | `k3s-apps/templates/*.yaml` and/or `values.yaml`; template + `config/srv0/values.yaml` for new values/secrets; `EDGE_ROUTES` for hostname | `bash scripts/validate.sh srv0` | unlock; `helm upgrade --install srv0-apps ...`; `srv0-edge` if routes; verify HelmCharts/rollouts |
-| Add/change route | `k3s-edge/values.yaml` `EDGE_ROUTES`; middlewares in `edge-middlewares.yaml`/`rate-limits.yaml`; vps0 app labels in vps0 Compose | `validate.sh srv0` (and `vps0` if touched) | `helm upgrade --install srv0-edge ...`; edge-tls reissues; wait Certificate Ready |
-| Bump upstream chart / add HelmChart CR | chart template `HelmChart` `spec.version` (and pinned app image tag if needed); `Chart.yaml`/`Chart.lock` for deps; Traefik bump needs CRD helper | `validate.sh srv0` | Traefik: `apply-traefik-crds.sh` before `srv0-base`; deploy owning release; cleanup installer identities; verify |
-| Change platform/base resource | `k3s-base/templates/*.yaml`, `values.yaml`, or `files/` (alerting/Falco) | `validate.sh srv0` | `helm upgrade --install srv0-base ...`; verify async HelmCharts/rollouts/events |
-| Change Compose app / vps0 dynamic config | `targets/<TARGET>/compose/compose.yaml`/`files/`; new vars in `config_template/compose.env` + `config/<TARGET>/compose.env` | `validate.sh <TARGET>` | restart `infra-compose.service` (rerun `prereqs.sh` if overlays/paths changed); prune old images on vps0 |
+| Add/change `srv0` app | `chart/templates/apps/<app>.yaml` (or folder) and/or `values.yaml`; template + `config/srv0/values.yaml` for new values/secrets; `edge.routes` for hostname | `bash scripts/validate.sh srv0` | unlock; `helm upgrade --install srv0 ...`; verify HelmCharts/rollouts |
+| Add/change route | `chart/values.yaml` `edge.routes`; middlewares in `edge-middlewares.yaml`/`rate-limits.yaml`; vps0 app labels in vps0 Compose | `validate.sh srv0` (and `vps0` if touched) | `helm upgrade --install srv0 ...`; edge-tls reissues; wait Certificate Ready |
+| Bump upstream chart / add HelmChart CR | chart template `HelmChart` `spec.version` (and pinned app image tag if needed); `Chart.yaml`/`Chart.lock` for deps; Traefik bump needs CRD helper | `validate.sh srv0` | Traefik: `apply-traefik-crds.sh` before `srv0`; deploy the release; cleanup installer identities; verify |
+| Change platform/base resource | `chart/templates/base/<subdir>/*.yaml`, `chart/values.yaml`, or `chart/files/` (alerting/Falco) | `validate.sh srv0` | `helm upgrade --install srv0 ...`; verify async HelmCharts/rollouts/events |
+| Change Compose app / vps0 dynamic config | `targets/<TARGET>/compose/compose.yaml` + split `compose.<domain>.yaml`/`compose.configs.yaml` + `files/`; new vars in `config_template/compose.env` + `config/<TARGET>/compose.env` | `validate.sh <TARGET>` | restart `infra-compose.service` (rerun `prereqs.sh` if overlays/paths changed); prune old images on vps0 |
 | Rotate/change secret | `config/<TARGET>/...`; update template too for a new key; vps0 Authelia rules re-render | `validate.sh <TARGET>` | redeploy owning release or restart `infra-compose.service`; keygen for tunnel keys |
 | Add/update app image | committed pin (template/Compose/D4TA values); app repo publishes digest | `check-images.sh` / `validate.sh` | merge Renovate Infra PR after review/validate, then deploy owner |
 
-**srv0 app.** Prefer an official chart or `bjw-s/app-template`; native
-manifest only when needed. Add a `HelmChart` CR or manifests in
-`k3s-apps/templates/`. Create Secrets in the outer chart from `.Values` keys
-(add to `config_template/values.yaml` + `config/srv0/values.yaml`), reference
-via `secretKeyRef`; never put secrets in `valuesContent`. Use
+**srv0 app.** Prefer an official upstream chart; otherwise write a native
+manifest in `chart/templates/apps/`. Create Secrets in the outer chart from
+`.Values` keys (add to `config_template/values.yaml` + `config/srv0/values.yaml`),
+reference via `secretKeyRef`; never put secrets in `valuesContent`. Use
 `infra.resources` tiers and `infra.local/*` devices only. Keep the pod-security
 baseline and add NetworkPolicies (destination ingress policy is the app-to-app
 boundary). Pick egress: strict `:3128` (`egress-proxy-env`), broad `:3129`
 (`egress-proxy-broad-env`), or direct; label `egress-proxy: "true"` only when
-ready to lose direct egress under `EGRESS_PROXY_MODE=enforce`. Pin images
-tag+digest; label backup PVCs `auto-backup: "true"`. Add `EDGE_ROUTES` if
-exposed. Validate, deploy `srv0-apps` (base first if shared platform changed;
-edge if routes changed), verify.
+ready to lose direct egress under `platform.network.egressProxyMode: enforce`.
+Pin images tag+digest; label backup PVCs `auto-backup: "true"`. Add
+`edge.routes` if exposed. Validate and deploy `srv0`; verify.
 
-**Route.** `k3s-edge/values.yaml` `EDGE_ROUTES` is the only srv0 hostname
+**Route.** `chart/values.yaml` `edge.routes` is the only srv0 hostname
 inventory: each `<LABEL>` key becomes `<LABEL>.<SERVICES_DOMAIN>`, generating
 `edge-tls` SANs, IngressRoutes, and ExternalName services
 `<NAMESPACE>-<NAME>` in `edge`. Set `exposure: public` (websecure +
@@ -325,9 +361,9 @@ websecure-proxy) or `private` (websecure only, auto `private-access`
 port}` (or `internal: api@internal`), optional path `rules`, `private: true`,
 `proxy: true`. Define new middlewares in
 `edge-middlewares.yaml`/`rate-limits.yaml`. For vps0 apps add labels in
-`targets/vps0/compose/compose.yaml`. Choose auth deliberately (Authelia
+`targets/vps0/compose/compose.apps.yaml` (edge/auth services in `compose.edge.yaml`). Choose auth deliberately (Authelia
 forward-auth, app-native, or private-only; don't wrap HTTP Basic Auth apps with
-Authelia — see Security). Validate and deploy `srv0-edge`; the next edge deploy
+Authelia — see Security). Validate and deploy `srv0`; the next deploy
 reissues the exact-SAN certificate (no wildcards/per-app certs).
 
 **Upstream chart / HelmChart CR.** Edit `spec.version` (and pinned
@@ -336,27 +372,29 @@ template; repos are allowlist-enforced. New CRs need `metadata.namespace`,
 `spec.targetNamespace`, `failurePolicy: abort`, pinned version, no secrets in
 `valuesContent`. For dependency changes run `helm dependency update`, commit
 `Chart.lock`, validate. Traefik bumps: `bash scripts/apply-traefik-crds.sh`
-before base/edge. Validation renders only app-template CRs, so upstream chart
+before `srv0`. Validation does not render upstream `HelmChart` CRs, so upstream chart
 errors appear after deploy in helm-controller Jobs/pods; run installer cleanup
 and verify.
 
-**Platform/base resource.** Edit `k3s-base/templates/*.yaml` or `files/`
-(alerting in `files/alerting/`, Falco in `files/falco/`, egress allowlists in
-`egress-proxy.yaml`, NetworkPolicies in `namespace-ingress-policies.yaml`/`*-egress.yaml`,
-monitoring values in `k8s-monitoring.yaml`/`loki.yaml`/`prometheus.yaml`). Keep `infra.resources` and PSA rules;
+**Platform/base resource.** Edit `chart/templates/base/<subdir>/*.yaml` or `files/`
+(alerting in `files/alerting/`, Falco in `files/falco-custom-rules.yaml`, egress allowlists in
+`targets/srv0/chart/templates/base/network/egress-proxy.yaml`, NetworkPolicies in `targets/srv0/chart/templates/base/network/ingress-*.yaml`/`*-egress.yaml`,
+monitoring values in `observability/k8s-monitoring.yaml`/`observability/loki.yaml`/`observability/prometheus.yaml`). Keep `infra.resources` and PSA rules;
 new privileged workloads go in `platform`/`apps-privileged`. Validate, deploy
-`srv0-base`, verify async HelmCharts/rollouts. After alerting changes check
+`srv0`, verify async HelmCharts/rollouts. After alerting changes check
 Grafana provisioning/rule health per Operations; don't edit provisioned rules
 in the UI.
 
-**Compose/vps0 dynamic config.** Edit `targets/<TARGET>/compose/compose.yaml` or
-`files/`, pin new images, add new vars to `config_template/compose.env` +
-`config/<TARGET>/compose.env` (never hand-edit `targets/<TARGET>/compose/.env`). vps0
-Traefik dynamic config is the inline `configs.traefik_dynamic.content` block;
-service labels define vps0 routers. For Authelia edit
-`config/vps0/authelia/`, run `render-vps0-authelia.sh` on vps0, then deploy.
-Rerun `prereqs.sh` if you added host bind dirs or Compose files/overlays.
-Validate and deploy by restarting `infra-compose.service` on the target.
+**Compose/vps0 dynamic config.** Edit `targets/<TARGET>/compose/compose.yaml`,
+`compose.<domain>.yaml`, `compose.configs.yaml`, or `files/`, pin new images, add
+new vars to `config_template/compose.env` + `config/<TARGET>/compose.env` (never
+hand-edit `targets/<TARGET>/compose/.env`). vps0 Traefik dynamic config is the
+inline `configs.traefik_dynamic.content` block in `compose.configs.yaml`;
+service labels in `compose.{edge,apps}.yaml` define vps0 routers. For Authelia
+edit `config/vps0/authelia/`, run `bash targets/vps0/authelia/render.sh` on
+vps0, then deploy. Rerun `prereqs.sh` if you added host bind dirs or Compose
+files/overlays. Validate and deploy by restarting `infra-compose.service` on
+the target.
 
 **Secret rotation.** Update `config/<TARGET>/...` (template first for new keys).
 Validate (key names only). Redeploy the owning release/target. Startup-read
@@ -370,9 +408,9 @@ sides). VPN profiles: `remote-access-client.sh <CLIENT>` on an unlocked host
 (writes `config/<HOSTNAME>/remote-access/<CLIENT>.conf` `0600`, or `--stdout`).
 Authelia access-rule edits also need the render script.
 
-**App repo/image.** Add `<OWNER>/<REPO>` to `APP_REPOS` in
+**App repo/image.** Add `<OWNER>/<REPO>` to `renovate.appRepos` in
 `config/srv0/values.yaml` (template counterpart). The CronJob renders
-`INFRA_REPO`/`APP_REPOS` into its `renovate-secrets`; on-demand
+`renovate.infraRepo`/`renovate.appRepos` into its `renovate-secrets`; on-demand
 `scripts/renovate.sh` reads them via `scripts/repos.sh`. App repo CI/publish
 runs there; the next Renovate pass opens an Infra digest PR. Review, validate,
 merge, deploy. Never hand-pin an app digest; if missing after publish run
@@ -406,7 +444,7 @@ repo-wide and also runs inside `validate.sh`.
 ### 7.2 Renovate runners
 
 Scheduled runner: `renovate-daily` CronJob in `base`
-(`targets/srv0/k3s-base/templates/renovate.yaml`). Six-hourly
+(`targets/srv0/chart/templates/base/services/renovate.yaml`). Six-hourly
 (`0 */6 * * *`, `America/Toronto`), `concurrencyPolicy: Forbid`,
 `startingDeadlineSeconds: 3600`, `activeDeadlineSeconds: 7200`, one retry;
 digest-pinned `renovate/renovate:<VERSION>@sha256:...`; hardened non-root pod;
@@ -423,7 +461,7 @@ override `{"datasource-docker-hub-cache":10080}`,
 `RENOVATE_PLATFORM`/`RENOVATE_AUTODISCOVER` or ntfy vars, exports
 `RENOVATE_HOST_RULES` only when both Docker Hub vars are set, and for `all`
 uses `APP_REPOS,INFRA_REPO` order (CronJob: `INFRA_REPO,APP_REPOS`). The
-container runs `targets/srv0/k3s-base/files/renovate-run.sh`
+container runs `targets/srv0/chart/files/renovate-run.sh`
 (ConfigMap `renovate-scripts`): run Renovate, then best-effort
 `renovate-notify.js --since <START>` posts an ntfy summary of fresh/updated
 `deps` PRs; notifier failure does not change Renovate's exit code (failed runs
@@ -438,7 +476,7 @@ On-demand: `scripts/renovate.sh [apps|infra|all|clear-cache] [options]`.
 credentials. The script exports the overlapping env subset described above
 (not identical to the CronJob), derives git author from repo config, uses a
 temporary `HOME` (avoids personal git signing) while keeping caches under the
-real home, and runs the same Renovate version parsed from `renovate.yaml` via
+real home, and runs the same Renovate version parsed from `services/renovate.yaml` via
 `npx`. Never print/commit the token.
 
 ### 7.3 Shared preset, Infra root config, what is managed
@@ -468,13 +506,13 @@ workflow is
 `master`/dispatch builds a GHCR candidate, verifies by digest, promotes the
 tag with `buildx imagetools create`, verifies the digest). Infra PRs are
 **never auto-merged**: review, `validate.sh` touched targets, merge, deploy.
-The `renovate-pr-ops` skill documents the full cross-repo workflow.
+The `renovate` skill documents the full cross-repo workflow.
 
 Root `renovate.json` (`automerge: false`, Dependency Dashboard, `deps` label,
 `extends: ["helpers:pinGitHubActionDigests"]`) adds custom managers for this
 repo's formats: K3s image refs (multi-line repository/tag plus separate
-digest, single-line `image:`, app-template inline image dicts) under
-`k3s-(base|apps)/templates/`; Immich machine-learning and Frigate via GitHub
+digest, single-line `image:`) under `targets/srv0/chart/templates/`;
+Immich machine-learning and Frigate via GitHub
 releases (generic Docker deps disabled to preserve variants); `HelmChart` CR
 chart versions for OCI (Docker datasource) and classic `chart:`+`repo:` (Helm
 datasource); Plan k3s versions via `k3s-io/k3s` GitHub releases; Traefik
@@ -482,7 +520,7 @@ plugin pins in K3s templates and vps0 Compose; Home Assistant integration/card
 versions; dotdc and Grafana.com dashboards in the native Grafana provisioning
 script; `KATA_VERSION` in `scripts/kata-runtime.sh`; `HELM_VERSION` in
 `prereqs.sh`; `SUC_VERSION` in `docs/reference/operations.md`; D4TA images
-(`repository`/`tag`/`digest`) in committed `k3s-apps/values.yaml`. Package
+(`repository`/`tag`/`digest`) in committed `chart/values.yaml`. Package
 rules: a single `docker digests` rule (no `matchDatasources` filter) groups Docker-tool digest/pinDigest updates; isolate
 `nfs source deps` (`automerge: false`); pin floating tags; disable majors for
 postgres, clickhouse, fedora, helm; registry overrides for Authelia/Headlamp/
@@ -495,7 +533,7 @@ tags/digests, D4TA committed digests, K3s Plan version, plugin/dashboard pins,
 under `config/`, `compose.private.yaml`, secrets, generated tunnel/VPN files,
 or the NFS image rebuild (merge Dockerfile bump, workflow publishes, later
 Renovate run pins the digest). Tooling pins apply only after `prereqs.sh` runs
-on each machine; K3s Plan bumps are maintenance-window work after `srv0-base`
+on each machine; K3s Plan bumps are maintenance-window work after `srv0`
 deploy and SUC rollout (verify the Plans and chart `HelmChart` CR values
 afterward; the repo has no `HelmChartConfig` resources).
 
@@ -511,13 +549,13 @@ afterward; the repo has no `HelmChartConfig` resources).
   missing/stale; deploy base/apps with `--dependency-update`.
 - **Async HelmChart vs outer Helm:** `helm upgrade` success is not rollout
   success. Verify HelmCharts, Jobs/pods, rollout status, `/readyz`, Warning
-  events; validation only renders app-template CRs.
-- **Order:** SUC controller before base Plans; base → apps → edge; delete
+  events; validation renders the chart but not upstream `HelmChart` CRs.
+- **Order:** SUC controller before first install; Traefik CRD helper before a Traefik bump; single `srv0` release; delete
   reverse. Traefik CRDs (`apply-traefik-crds.sh`) before a Traefik bump.
 - **Secrets:** never in HelmChart `valuesContent`; outer Secret +
-  `secretKeyRef` (`app-template` `secrets` only non-sensitive). AR-17 accepts
-  rendered Secret values in the `srv0-base` release Secret; keep base Secret
-  read narrow. Authelia JWKS embedding is a known in-tree exception.
+  `secretKeyRef` or a Secret volume. AR-17 accepts rendered Secret values in
+  the `srv0` release Secret; keep Secret read in `base` narrow. Authelia JWKS
+  embedding is a known in-tree exception.
 - **Stale release uninstall:** don't uninstall/reinstall to fix async state; a
   past uninstall deleted a cluster-scoped binding and froze KSM metrics. Run
   the SA/CRB cleanup loop, keep completed `helm-install-*` Jobs, and check the
@@ -541,66 +579,27 @@ afterward; the repo has no `HelmChartConfig` resources).
   rendered charts/configs from real config (they contain secrets).
 - **Accidental breakers:** changing template keys; disallowed chart repo; raw
   resources; privileged workload in base/apps or changed PSA labels; renaming
-  `PLATFORM_NAMESPACE`/`APPS_PRIVILEGED_NAMESPACE` without migrating
+  `platform.network.namespaces.platform`/`platform.network.namespaces.appsPrivileged` without migrating
   PVCs/policies; editing k3s common config (`disable: [traefik]`, flannel,
   kubeconfig mode, encryption); skipping CRD helper on Traefik bump; editing
-  `EDGE_ROUTES` without deploying edge (cert SANs stale); hand-editing digests.
+  `edge.routes` without deploying edge (cert SANs stale); hand-editing digests.
 
 ---
 
 ## 9. Read-only inspection and verification
 
-Avoid commands that dump Secret values or rendered manifests from real config.
-
-```bash
-git status --short
-bash scripts/check-images.sh
-bash scripts/validate.sh <TARGET>   # prints key names only; may build charts/*.tgz
-git check-ignore -v config/<TARGET>/values.yaml targets/<TARGET>/compose/.env
-```
-
-Do not run raw `helm template` or `docker compose config` without `--quiet`
-with real `config/` values unless you intend to handle secret-containing output.
-
-`srv0` (with an unlock session running):
-
-```bash
-kubectl get nodes -o wide
-kubectl get ns --show-labels
-kubectl get helmcharts -A
-helm list -A
-kubectl -n base get deploy,statefulset,daemonset
-kubectl -n apps get deploy,statefulset,daemonset
-kubectl get pods -A
-kubectl get --raw /readyz
-kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -20
-kubectl -n edge get certificate edge-tls
-kubectl -n edge get ingressroute,middleware
-kubectl get networkpolicy -A
-kubectl auth can-i --as=system:serviceaccount:platform:k8s-monitoring-kube-state-metrics \
-  list pods --all-namespaces
-kubectl -n base logs deploy/grafana --since=5m
-kubectl -n base logs deploy/egress-proxy --tail=100
-```
-
-Use `kubectl get secret -o name` for names only; never `-o yaml`/`json` on
-Secrets or `helm get values`/`helm get manifest` on a shared screen.
-
-Compose targets (omit config env for pc/rpi, add
-`-f compose.private.yaml` for vps0):
-
-```bash
-sudo docker compose [flags...] config --quiet    # no value output
-sudo docker compose [flags...] ps
-sudo docker compose [flags...] logs --tail=100 <SERVICE>
-sudo docker ps
-sudo docker image ls
-```
-
-Prefer logs/`docker ps` over `docker inspect`/raw `docker compose config`,
-which can expose environment secrets.
-
----
+Avoid commands that print Secret values or rendered real-config manifests
+(never `kubectl get secret -o yaml`, `helm get values`/`manifest`, or raw
+`helm template`/`docker compose config` without `--quiet`). Preflight:
+`git status --short`, `bash scripts/check-images.sh`,
+`bash scripts/validate.sh <TARGET>`, `git check-ignore -v` on gitignored paths.
+Runtime inspection uses the canonical checks in
+[Operations: verify](../reference/operations.md#verify) plus
+`kubectl get nodes/ns/pods -A`, `kubectl get helmcharts -A`,
+`kubectl get networkpolicy -A`, `kubectl -n edge get certificate,ingressroute,middleware`,
+and read-only service logs (`grafana`, `egress-proxy`). Compose uses
+`docker compose ... ps` / `logs --tail=100 <service>` / `docker ps/image ls`
+with the target's env and overlay flags; avoid `inspect`/raw config output.
 
 ## 10. File map
 
@@ -611,21 +610,18 @@ which can expose environment secrets.
 | Validation/preflight/CI | `scripts/validate.sh`, `scripts/check-images.sh`, `.github/workflows/validate.yml` |
 | Config init, shared env/readers | `scripts/init-config.sh`, `scripts/common.sh`, `scripts/repos.sh` |
 | Machine prerequisites/tools | host-provided Docker/Compose + packages; `scripts/prereqs.sh` installs Helm, prepares state and `infra-compose.service` |
-| K3s bootstrap/node config | `scripts/k3s-server.sh`, `k3s-node-prep.sh`, `k3s-join.sh`, `k3s-server-config-common.yaml`, `k3s-audit-policy.yaml` |
+| K3s bootstrap/node config | `scripts/k3s-server.sh`, `scripts/k3s-node-prep.sh`, `scripts/k3s-join.sh`, `targets/srv0/k3s/server-config-common.yaml`, `targets/srv0/k3s/audit-policy.yaml` |
 | Kubeconfig unlock/lock | `scripts/kubeconfig-unlock.sh` |
-| Base chart | `targets/srv0/k3s-base/` |
-| Apps chart | `targets/srv0/k3s-apps/` |
-| Edge chart (`EDGE_ROUTES`) | `targets/srv0/k3s-edge/` |
-| Shared library chart | `targets/srv0/k3s-common/templates/` |
+| Single `srv0` chart (base, apps, edge, `edge.routes`, helpers) | `targets/srv0/chart/` |
 | srv0 config template / Compose sidecar | `targets/srv0/config_template/`, `targets/srv0/compose/` |
 | Traefik CRD helper | `scripts/apply-traefik-crds.sh` |
-| SUC Plans / K3s pins | `targets/srv0/k3s-base/templates/system-upgrade.yaml`, `docs/reference/operations.md#deploy` |
-| Renovate CronJob + wrappers | `targets/srv0/k3s-base/templates/renovate.yaml`, `targets/srv0/k3s-base/files/renovate-run.sh`, `targets/srv0/k3s-base/files/renovate-notify.js` |
+| SUC Plans / K3s pins | `targets/srv0/chart/templates/base/cluster/system-upgrade.yaml`, `docs/reference/operations.md#deploy` |
+| Renovate CronJob + wrappers | `targets/srv0/chart/templates/base/services/renovate.yaml`, `targets/srv0/chart/files/renovate-run.sh`, `targets/srv0/chart/files/renovate-notify.js` |
 | Renovate policy/on-demand | `renovate.json`, `renovate-preset.json`, `scripts/renovate.sh`, `scripts/repos.sh` |
-| Compose targets | `targets/{vps0,bigpc,pc,rpi}/` |
-| vps0 Authelia renderer | `scripts/render-vps0-authelia.sh`, `targets/vps0/compose/files/authelia/` |
+| Compose targets | `targets/{vps0,bigpc,pc,rpi}/compose/` (`compose.yaml` + includes, `files/`); see `targets/vps0/compose/README.md` and target READMEs |
+| vps0 Authelia renderer | `targets/vps0/authelia/render.sh`, `targets/vps0/authelia/` |
 | Public-exposure keys/confs | `scripts/public-exposure-keygen.sh`, `scripts/preboot.sh`, `docs/deep-dives/public-exposure-tunnel.md` |
 | Remote-access profiles | `scripts/remote-access-client.sh`, `docs/deep-dives/remote-access-vpn.md` |
-| NFS image build / prune | `targets/srv0/k3s-base/nfs-server-src/`, `.github/workflows/nfs-server-image.yml`, `targets/vps0/docker-prune/` |
+| NFS image build / prune | `targets/srv0/nfs-server/`, `.github/workflows/nfs-server-image.yml`, `targets/vps0/docker-prune/` |
 | Deploy/verify runbook | `docs/reference/operations.md` |
 | Topic deep-dives | [Platform](../reference/platform.md), [Security](../reference/security.md), [Apps](../reference/apps.md), [Edge and auth](edge-and-auth.md), [Network policies and egress](network-policies-and-egress.md), [Remote-access VPN](remote-access-vpn.md), [Storage and backups](storage-and-backups.md), [Public-exposure tunnel](public-exposure-tunnel.md) |

@@ -40,149 +40,48 @@ profile: it contains private keys.
 
 ## 1. Concepts from scratch
 
-- **Network namespace (netns)** is the kernel's isolated copy of interfaces,
-  routes, and firewall rules. `hostNetwork: true` makes a pod share the node's
-  netns instead of getting its own, so `ra-amneziawg0`, routes, and iptables
-  rules exist on srv0 where the public-exposure tunnel's `10.99.0.2` lives.
-- **TUN device** is a virtual network card letting userspace receive/inject IP
-  packets. The VPN container mounts host `/dev/net/tun` and builds
-  `ra-amneziawg0` on it.
-- **UAPI socket** is the userspace API: kernel WireGuard uses netlink, while
-  `amneziawg-go` exposes a Unix socket so `awg`/`awg-quick` can read/change the
-  interface. Server and `conn-notify` share `/var/run/amneziawg` (`emptyDir`).
-- **iptables**: `nat` rewrites addresses/ports, `filter` accepts/drops;
-  `PREROUTING` runs before routing, `INPUT` is host-destined, `FORWARD` is
-  traffic through the host, `POSTROUTING` runs before leaving. **DNAT** rewrites
-  destination; **SNAT** rewrites source to a fixed IP; **MASQUERADE** rewrites
-  source to the outgoing interface IP; **RETURN** stops the current chain so
-  later rules are skipped; conntrack reverses rewrites for replies.
-- **AllowedIPs** is both a route ("send these destinations into the tunnel") and
-  a peer source allowlist ("accept only these sources from this peer").
-- **DNS split-horizon** answers the same name differently by client. VPN clients
-  use `10.100.0.1`, which maps every `<SERVICES_DOMAIN>` name to srv0's tunnel
-  address so normal URLs keep working.
-- **MTU** is the largest IP packet an interface sends. Encapsulation adds
-  headers/padding, so the inner VPN MTU must be smaller than the outer tunnel's
-  or large packets silently stall.
+- **netns/hostNetwork:** `hostNetwork: true` shares srv0's netns, so
+  `ra-amneziawg0`, routes and iptables rules live on the host alongside the
+  public-exposure tunnel's `10.99.0.2`.
+- **TUN + UAPI:** the container mounts `/dev/net/tun`, creates `ra-amneziawg0`
+  in userspace `amneziawg-go`, and shares `/var/run/amneziawg` (`emptyDir`) with
+  `conn-notify` for UAPI access.
+- **iptables:** `nat` rewrites addresses/ports (`PREROUTING` before routing,
+  `INPUT` host-destined, `FORWARD` through-host, `POSTROUTING` before leaving;
+  DNAT/SNAT/MASQUERADE/RETURN; conntrack reverses replies).
+- **AllowedIPs + split DNS:** client `AllowedIPs = 0.0.0.0/0` makes a full
+  tunnel; server peer `/32`s route back. VPN DNS `10.100.0.1` answers
+  `<SERVICES_DOMAIN>` with srv0's tunnel IP, so normal URLs keep working.
+- **MTU:** outer tunnel is 1280, nested VPN interface is 1180 (encapsulation
+  overhead plus AmneziaWG padding).
 
 ## 2. AmneziaWG vs vanilla WireGuard
 
 AmneziaWG keeps WireGuard's core (Curve25519 keys, virtual interface,
-`AllowedIPs`, UDP handshake) and adds **traffic obfuscation** so packets do not
-look like recognizable WireGuard to deep-packet inspection. Stock WireGuard
-clients cannot parse the extra fields or obfuscated packet format.
+`AllowedIPs`, UDP handshake) and adds traffic obfuscation so packets are not
+recognizable to DPI; stock WireGuard clients cannot parse them. `ra-amneziawg-keygen.sh`
+generates one shared parameter set and writes it into the server config and
+every client profile:
 
-`ra-amneziawg-keygen.sh` generates one shared obfuscation set and writes it
-into the server config and every client profile:
+- Server `/wg/ra-amneziawg0.conf`: `Address = 10.100.0.1/24`,
+  `ListenPort = 51830`, `MTU = 1180`, shared `S1`–`S4` (four distinct 20–100),
+  `H1`–`H4` (four distinct 100000–999999), `HeaderProtectionKey`,
+  `ContentPaddingAddition` (0–64), plus a `[Peer]` per client with
+  `PublicKey`, `PresharedKey`, `AllowedIPs = 10.100.0.<n>/32`.
+- Client profile: private key, `Address = 10.100.0.<n>/32`, `DNS = 10.100.0.1`,
+  `MTU = 1180`, shared obfuscation fields plus client-only `Jc/Jmin/Jmax` and
+  `I1`–`I5`, and peer with server public key/PSK, `Endpoint = <VPS0_HOST>:51820`,
+  `AllowedIPs = 0.0.0.0/0`, `PersistentKeepalive = 25`.
 
-```ini
-# Server /wg/ra-amneziawg0.conf (key lines omitted)
-[Interface]
-Address = 10.100.0.1/24
-ListenPort = 51830
-MTU = 1180
-S1 = <20-100>   # S1-S4: four distinct random values
-S2 = <20-100>
-S3 = <20-100>
-S4 = <20-100>
-H1 = <100000-999999>   # H1-H4: four distinct random values
-H2 = <100000-999999>
-H3 = <100000-999999>
-H4 = <100000-999999>
-HeaderProtectionKey = <GENERATED_KEY>
-ContentPaddingAddition = 0-64
-
-[Peer] # client1
-PublicKey = <CLIENT1_PUBLIC_KEY>
-PresharedKey = <CLIENT1_PSK>
-AllowedIPs = 10.100.0.2/32
-```
-
-Each `/wg/<CLIENT>.conf` also has the shared `S1`–`S4`, `H1`–`H4`,
-`HeaderProtectionKey`, and `ContentPaddingAddition`, plus client-only fields
-and the full-tunnel peer:
-
-```ini
-[Interface]
-PrivateKey = <CLIENT_PRIVATE_KEY>
-Address = 10.100.0.2/32
-DNS = 10.100.0.1
-MTU = 1180
-Jc = 4
-Jmin = 40
-Jmax = 70
-I1 = <b 0x160301><r 64>
-I2 = <rd 32>
-I3 = <rc 64>
-I4 = <t>
-I5 = <r 128>
-
-[Peer]
-PublicKey = <SERVER_PUBLIC_KEY>
-PresharedKey = <CLIENT1_PSK>
-Endpoint = <VPS0_HOST>:51820
-AllowedIPs = 0.0.0.0/0
-PersistentKeepalive = 25
-```
-
-`AllowedIPs = 0.0.0.0/0` makes clients full-tunnel (all traffic including DNS
-and internet enters the VPN); server peer `/32` `AllowedIPs` select the peer
-and provide return routes.
-
-### The obfuscation parameters
-
-Exact wire semantics belong to the AmneziaWG protocol (upstream docs, not
-defined in this repo); this repo only chooses the values in
-`ra-amneziawg-keygen.sh`. In plain English:
-
-| Parameter | What it means in plain English |
-|---|---|
-| `S1`–`S4` | Random-junk prefix sizes added before the four WireGuard packet types (Init, Response, Cookie, Data) to hide their standard lengths. Keygen picks four distinct random values 20–100; its comment says values must be at least 12 when header protection is on, and writes the same values to the server and every client. |
-| `H1`–`H4` | Four distinct random message-type identifiers replacing WireGuard's fixed packet-type numbers. Keygen picks distinct values 100000–999999 and writes the same values to the server and every client. |
-| `HeaderProtectionKey` | Generated with `awg genkey` (stored as `server.hpk`) and copied into the server and every client; used for AmneziaWG header protection. |
-| `ContentPaddingAddition` | `0-64`: adds a random amount of content padding to transport packets so sizes vary. Keygen writes `0-64` into both server and client profiles. It consumes MTU headroom. |
-| `Jc`, `Jmin`, `Jmax` | Client-side junk burst: keygen sets `Jc=4`, `Jmin=40`, `Jmax=70` (junk packets around connection setup). Client-only. |
-| `I1`–`I5` | Client-side imitation/junk packets built from literal bytes, random bytes/digits/letters, or timestamps. For example keygen sets `I1 = <b 0x160301><r 64>` (literal TLS-record-prefix bytes plus 64 random bytes). Client-only. |
-| `PresharedKey` | Extra per-client symmetric secret mixed into the handshake; the matching PSK is in that client's server `[Peer]`. |
-
-Values keygen shares across server and client profiles (`S1`–`S4`, `H1`–`H4`,
-`HeaderProtectionKey`) must agree for obfuscation to work; the per-client
-`PresharedKey` must match that client's `[Peer]`. `Jc`/`Jmin`/`Jmax` and
-`I1`–`I5` are written only on the client side.
-
-### Why userspace `amneziawg-go`
-
-This deployment does not install an AmneziaWG kernel module; the kernel
-WireGuard module does not implement these obfuscation fields. The pod uses the pinned
-`amneziavpn/amneziawg-go` image and starts with:
-
-```bash
-WG_QUICK_USERSPACE_IMPLEMENTATION=amneziawg-go awg-quick up /wg/ra-amneziawg0.conf
-```
-
-It runs the protocol in userspace, creates the TUN-backed interface, and exposes
-the UAPI socket. The main container therefore needs `NET_ADMIN` (create
-interface + install host iptables rules) and `/dev/net/tun`; keygen needs
-neither `NET_ADMIN` nor TUN. The `conn-notify` sidecar also runs without
-`NET_ADMIN`/TUN, but mounts the shared socket volume, `/wg` read-only (for
-peer-name lookup), and `/scripts` read-only.
-
-### MTU 1180 nested inside 1280
-
-Both server and clients use **MTU 1180**. The public-exposure tunnel is static
-at **1280** ([why](public-exposure-tunnel.md#why-mtu-is-pinned-to-1280)), so the
-remote-access VPN is nested inside that outer tunnel. A packet on
-`ra-amneziawg0` gains its own IP/UDP/AmneziaWG headers, junk/padding, and header
-protection before the public-exposure tunnel wraps it again. 1180 leaves
-headroom inside the 1280 outer budget; neither layer fragments oversized inner
-packets, so raising it without re-measuring makes large responses/TLS transfers
-hang. (The keygen comment says 1340 while current docs pin the outer tunnel at
-1280; the value in use is 1180.) Keep both ends at 1180.
+Userspace `amneziawg-go` is required because kernel `wireguard` cannot apply the
+obfuscation fields. MTU 1180 nests inside the 1280 public-exposure tunnel with
+margin; both layers clamp TCP MSS. Never commit a client profile (it contains
+private keys).
 
 ## 3. Server lifecycle, storage, and client profiles
 
-Everything is in `targets/srv0/k3s-base/templates/vpn.yaml`; namespaced
-objects render into `PLATFORM_NAMESPACE` (`platform` by default; the PV is
+Everything is in `targets/srv0/chart/templates/base/services/vpn.yaml`; namespaced
+objects render into `platform.network.namespaces.platform` (`platform` by default; the PV is
 cluster-scoped with its claimRef there). It is a privileged namespace because
 the pod is host-network, mounts `/dev/net/tun`, adds `NET_ADMIN`, and uses
 NFS/host storage.
@@ -193,8 +92,8 @@ Keys, obfuscation parameters, server config, and profiles live on a static RWX
 16Mi volume: PV `remote-access-amneziawg-pv` (`Retain`, CSI `nfs.csi.k8s.io`,
 share `/remote-access` on `nfs-server.base.svc.cluster.local`, `nfsvers=4.2`,
 `hard`, `noatime`, `nconnect=4`) and PVC `remote-access-amneziawg-pvc` in
-`PLATFORM_NAMESPACE`, mounted at `/wg`. The NFS export `/exports/remote-access`
-is a dedicated `no_root_squash` exception (clients bounded to `LAN_CIDR` + pod
+`platform.network.namespaces.platform`, mounted at `/wg`. The NFS export `/exports/remote-access`
+is a dedicated `no_root_squash` exception (clients bounded to `platform.network.lanCidr` + pod
 CIDR `10.42.0.0/16`, never `*`) backed by
 `k3s_live_state/app-data/base/remote-access-amneziawg-pvc` under the infra
 state tree; keygen writes as root while `/exports/apps` uses `root_squash`, so
@@ -231,8 +130,8 @@ and stop kubelet MCS relabeling from breaking the config volume.
 
 `ra-amneziawg-keygen.sh` runs on every pod start:
 
-1. It requires `REMOTE_ACCESS_AMNEZIAWG_ENDPOINT`; client names are a
-   space-separated `REMOTE_ACCESS_AMNEZIAWG_CLIENTS` list (default
+1. It requires `remoteAccess.amneziawg.endpoint`; client names are a
+   space-separated `remoteAccess.amneziawg.clients` list (default
    `client1 client2` if empty). Clients get `10.100.0.<i+1>/32` in order:
    first `.2`, second `.3`, etc.
 2. If `/wg/ra-amneziawg0.conf` exists and is non-empty, it **never
@@ -251,7 +150,7 @@ and stop kubelet MCS relabeling from breaking the config volume.
 Rotation caveats:
 
 - **Adding a client later does not create its profile.** Changing
-  `REMOTE_ACCESS_AMNEZIAWG_CLIENTS` rolls the pod, but keygen sees the existing
+  `remoteAccess.amneziawg.clients` rolls the pod, but keygen sees the existing
   server config, warns that the new profile is missing, and exits. The only
   regeneration path is deleting `ra-amneziawg0.conf` on the PVC and replacing
   the pod (keygen is an init container, so a container restart alone does not
@@ -260,7 +159,7 @@ Rotation caveats:
   parameters.
 - **Removing a client does not revoke it immediately** — the early-exit leaves
   the old peer in the server config.
-- **Changing `REMOTE_ACCESS_AMNEZIAWG_ENDPOINT` does not rewrite existing
+- **Changing `remoteAccess.amneziawg.endpoint` does not rewrite existing
   profiles** — regenerate and re-fetch for endpoint changes. **Full regeneration
   invalidates every device**; treat deleting `ra-amneziawg0.conf` on the PVC as
   a deliberate key rotation and re-import fresh profiles everywhere.
@@ -336,7 +235,7 @@ persistent copies elsewhere.
 
 ## 5. DNS: split-horizon for VPN clients
 
-`remote-access-dns` is a separate hostNetwork CoreDNS Deployment in `vpn.yaml`:
+`remote-access-dns` is a separate hostNetwork CoreDNS Deployment in `services/vpn.yaml`:
 
 ```text
 # Corefile
@@ -403,7 +302,7 @@ AmneziaWG UDP socket.
 ### srv0: NetworkPolicies and `private-access`
 
 The edge namespace's `allow-traefik-ingress` policy in
-`targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` includes:
+`targets/srv0/chart/templates/base/network/ingress-*.yaml` includes:
 
 ```yaml
 - from:
@@ -420,7 +319,7 @@ VPN clients can reach Traefik on 80 and 443. Port 8443 is deliberately excluded
 for LAN/VPN sources: it is `websecure-proxy`, the public-exposure listener
 expecting PROXY protocol from `10.99.0.1`. (Cluster pods from any namespace are
 also allowed on 8443 by the first `allow-traefik-ingress` rule.)
-`private-access` in `targets/srv0/k3s-edge/templates/edge-middlewares.yaml`
+`private-access` in `targets/srv0/chart/templates/edge/edge-middlewares.yaml`
 sets `ipAllowList.sourceRange` to `<LAN_CIDR>` and `10.100.0.0/24` (commented
 "remote-access AmneziaWG clients").
 
@@ -444,61 +343,20 @@ across both listeners (with `private: true` rules still gated by
 
 ## 7. End-to-end examples
 
-Both assume the client imported its profile and the VPN and DNS pods are up.
-The client's outer UDP traffic to `<VPS0_HOST>:51820` always traverses the vps0
-DNAT + public-exposure tunnel + srv0 `:51830` hop; only the inner payload
-differs.
+The outer hop `<VPS0_HOST>:51820` → vps0 DNAT/MASQUERADE → public-exposure
+tunnel → srv0 `:51830` is common to all traffic.
 
-### A. VPN client opens a private app URL
-
-Example: `https://<APP>.<SERVICES_DOMAIN>/` where `<APP>` is `exposure:
-private`.
-
-1. **Tunnel up**: the client handshakes with `<VPS0_HOST>:51820`; vps0 DNATs
-   to `10.99.0.2:51830` with MASQUERADE; the public-exposure tunnel carries it
-   to srv0; `amneziawg-go` decrypts it on `ra-amneziawg0`. The client gets
-   `10.100.0.x/32`; `AllowedIPs = 0.0.0.0/0` routes all traffic into the VPN,
-   and `PersistentKeepalive = 25` keeps its outer NAT mapping alive.
-2. **DNS**: the OS queries `10.100.0.1:53` through the tunnel; host-netns
-   CoreDNS matches the wildcard zone and answers `10.100.0.1` (TTL 60).
-3. **Connect to Traefik**: TCP to `10.100.0.1:443` arrives from `10.100.0.x`.
-   HostPort DNAT rewrites the destination to the Traefik pod; `RETURN` for the
-   pod CIDR preserves source `10.100.0.x`; raw FORWARD accepts and edge
-   NetworkPolicy `ipBlock 10.100.0.0/24` allow it.
-4. **TLS/route/middleware**: Traefik terminates `edge-tls`, matches the host's
-   `IngressRoute` on `websecure`, and runs middlewares. The private route's
-   `private-access` allows `<LAN_CIDR>` + `10.100.0.0/24`; other middlewares
-   (for example Authelia/CrowdSec) apply, then Traefik proxies to the app.
-5. **Response**: app → Traefik → host netns; conntrack reverses hostPort DNAT
-   so the client sees `10.100.0.1:443`; the reply to `10.100.0.x` routes into
-   `ra-amneziawg0`, is encrypted, crosses the public-exposure tunnel to vps0
-   (reversing DNAT/MASQ), and reaches the client. See
-   [Public-exposure tunnel](public-exposure-tunnel.md) for that outer tunnel.
-
-### B. Full-tunnel internet traffic
-
-Client opens `https://example.com/`:
-
-1. **DNS**: resolver `10.100.0.1` gets the query through the tunnel;
-   `example.com` is outside `<SERVICES_DOMAIN>`, so CoreDNS forwards to
-   `127.0.0.53` and returns the public IP.
-2. **Client → srv0**: `AllowedIPs = 0.0.0.0/0` sends the TCP packet into the
-   tunnel. Outer UDP goes to `<VPS0_HOST>:51820`, is DNATed and masqueraded
-   across the public-exposure tunnel to srv0 `:51830`, and decrypts on
-   `ra-amneziawg0` with source `10.100.0.x`.
-3. **srv0 forwarding/NAT**: the destination is LAN or internet (not pod/service
-   CIDRs), so neither `RETURN` matches; POSTROUTING matches
-   `-s 10.100.0.0/24 ! -o ra-amneziawg0 -j MASQUERADE`, rewriting source to
-   srv0's outgoing LAN/WAN IP. FORWARD accepts let it pass Docker's default
-   forward policy (firewalld/ufw trust the VPN subnet), and srv0 sends it out
-   its own upstream.
-4. **Return**: the reply reaches srv0's WAN/LAN; conntrack restores destination
-   `10.100.0.x`, srv0 routes it into `ra-amneziawg0`, and AmneziaWG encrypts it
-   to peer endpoint `10.99.0.1` on the public-exposure tunnel. vps0 reverses
-   DNAT/MASQ and delivers UDP from public port 51820 to the client.
-
-Internet traffic leaves through srv0's own upstream, not vps0's; vps0 is the
-UDP relay that makes the VPN reachable in the first place.
+- **Private app URL:** client tunnel up → DNS query to `10.100.0.1` returns
+  srv0 `10.100.0.1` (split-horizon wildcard zone) → TCP to `10.100.0.1:443`
+  with source `10.100.0.x` → hostPort DNAT + `RETURN` for pod CIDR preserves
+  source → Traefik terminates `edge-tls`, matches the `websecure` IngressRoute,
+  runs `private-access` (allows LAN + VPN) and other middlewares, proxies to app.
+  Reply routes back into `ra-amneziawg0` and across the outer tunnel.
+- **Full-tunnel internet:** `AllowedIPs = 0.0.0.0/0` sends all TCP into the
+  VPN; DNS `10.100.0.1` forwards non-`<SERVICES_DOMAIN>` queries to
+  `127.0.0.53`. Traffic not destined for pod/service CIDRs skips `RETURN`, is
+  MASQUERADEd to srv0's outgoing LAN/WAN IP, and leaves via srv0's upstream;
+  replies conntrack back to `10.100.0.x`. vps0 is only the UDP relay.
 
 ## 8. `conn-notify`
 
@@ -529,7 +387,7 @@ Deployment env: `NTFY_URL=http://ntfy.base.svc.cluster.local:3000`
 (write-only). The `service` account has `write-only` access to `*`, so the
 token can publish to any topic but cannot read/subscribe to any topic
 (including its own). ntfy's `allow-notification-ingress` allows the
-`remote-access-amneziawg` pod in `PLATFORM_NAMESPACE` (default `platform`);
+`remote-access-amneziawg` pod in `platform.network.namespaces.platform` (default `platform`);
 because the pod is `hostNetwork: true`, check host/CNI behavior if alerts are
 missing. On publish failure the script logs `notify: publish failed for <NAME>`
 and then still prints `notify: <NAME> connected.` (misleading); the VPN path is
@@ -601,7 +459,7 @@ dig @10.100.0.1 example.com A
 Other invariants: changing `10.100.0.0/24` requires coordinated updates in
 keygen/start scripts, edge `allow-traefik-ingress`, `private-access`,
 `k3s-node-prep.sh` trust, and CoreDNS bind/zone. Hand-editing obfuscation on
-one side breaks the handshake. Keep `/exports/remote-access` narrow (`LAN_CIDR`
+one side breaks the handshake. Keep `/exports/remote-access` narrow (`platform.network.lanCidr`
 + pod CIDR; never `*`), do not touch `~/infra_state/`, and remember changing a
 static PV's share requires stopping the workload and recreating the PV/PVC.
 
@@ -609,16 +467,16 @@ static PV's share requires stopping the workload and recreating the PV/PVC.
 
 | Concern | File |
 |---|---|
-| PV/PVC, scripts ConfigMap, ntfy Secret, AmneziaWG Deployment, DNS ConfigMap/Deployment | `targets/srv0/k3s-base/templates/vpn.yaml` |
-| Keygen, start/NAT/cleanup, and conn-notify scripts | `targets/srv0/k3s-base/files/ra-amneziawg-{keygen,start,notify}.sh` |
-| Default `PLATFORM_NAMESPACE`; endpoint/client-list placeholders | `targets/srv0/k3s-base/values.yaml`, `targets/srv0/config_template/values.yaml` |
-| `/exports/remote-access` `no_root_squash` export and host path | `targets/srv0/k3s-base/templates/nfs-server.yaml` |
+| PV/PVC, scripts ConfigMap, ntfy Secret, AmneziaWG Deployment, DNS ConfigMap/Deployment | `targets/srv0/chart/templates/base/services/vpn.yaml` |
+| Keygen, start/NAT/cleanup, and conn-notify scripts | `targets/srv0/chart/files/ra-amneziawg-{keygen,start,notify}.sh` |
+| Namespaces/endpoint/client-list places | `targets/srv0/config_template/values.yaml` |
+| `/exports/remote-access` `no_root_squash` export and host path | `targets/srv0/chart/templates/base/storage/nfs-server.yaml` |
 | Client profile fetch script | `scripts/remote-access-client.sh` |
 | srv0 firewall trusted CIDRs / ufw rules | `scripts/k3s-node-prep.sh` |
 | UDP 51820 → 51830 mapping/`masq`, DNAT/FORWARD/MASQUERADE | `targets/vps0/compose/files/public-exposure/{forwards.conf,apply-forwards.sh}` |
 | srv0 public-exposure tunnel startup and raw firewall accepts | `targets/srv0/compose/files/public-exposure/client-entrypoint.sh` |
-| Traefik listeners/hostPorts and `websecure-proxy` trust | `targets/srv0/k3s-base/templates/traefik.yaml` |
-| Edge `allow-traefik-ingress` `ipBlock` for VPN subnet | `targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` |
-| `private-access` allowlist and private/public route placement | `targets/srv0/k3s-edge/templates/{edge-middlewares,edge-routes}.yaml` |
-| ntfy ingress rule for `conn-notify` | `targets/srv0/k3s-base/templates/ntfy.yaml` |
+| Traefik listeners/hostPorts and `websecure-proxy` trust | `targets/srv0/chart/templates/base/network/traefik.yaml` |
+| Edge `allow-traefik-ingress` `ipBlock` for VPN subnet | `targets/srv0/chart/templates/base/network/ingress-*.yaml` |
+| `private-access` allowlist and private/public route placement | `targets/srv0/chart/templates/edge/{edge-middlewares,edge-routes}.yaml` |
+| ntfy ingress rule for `conn-notify` | `targets/srv0/chart/templates/base/services/ntfy.yaml` |
 | Design summaries | `docs/README.md#remote-access-vpn`, `docs/reference/platform.md#edge-and-routing`, `docs/deep-dives/public-exposure-tunnel.md` |

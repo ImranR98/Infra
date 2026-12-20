@@ -30,8 +30,7 @@ done
 echo "==> Reading the K3s server token (sudo on this machine)"
 token="$($SU cat /var/lib/rancher/k3s/server/token)"
 server_ip="$(get_node_ip)"
-k3s_version="$(sed -n 's/^[[:space:]]*version:[[:space:]]*"\?\(v[0-9][^"[:space:]]*\)"\?.*/\1/p' \
-    "$INFRA_ROOT/targets/srv0/k3s-base/templates/system-upgrade.yaml" | head -1)"
+k3s_version="$(k3s_plan_version)"
 [ -n "$k3s_version" ] || { echo "Error: could not read the K3s Plan version" >&2; exit 1; }
 
 echo "==> Provisioning $node_ip over SSH (sudo on the node, K3s $k3s_version)"
@@ -64,11 +63,11 @@ token: $K3S_JOIN_TOKEN
 EOF2
 REMOTE_SCRIPT
     printf "cat >>/etc/rancher/k3s/config.yaml <<'K3S_CONFIG_COMMON_EOF'\n"
-    cat "$INFRA_ROOT/scripts/k3s-server-config-common.yaml"
+    cat "$INFRA_ROOT/targets/srv0/k3s/server-config-common.yaml"
     printf 'K3S_CONFIG_COMMON_EOF\n'
     printf 'install -d -m 0700 /var/lib/rancher/k3s/server/logs\n'
     printf "cat >/etc/rancher/k3s/audit-policy.yaml <<'K3S_AUDIT_POLICY_EOF'\n"
-    cat "$INFRA_ROOT/scripts/k3s-audit-policy.yaml"
+    cat "$INFRA_ROOT/targets/srv0/k3s/audit-policy.yaml"
     printf 'K3S_AUDIT_POLICY_EOF\n'
     cat <<'REMOTE_SCRIPT2'
     if ! command -v k3s >/dev/null 2>&1; then

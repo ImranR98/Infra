@@ -1,0 +1,154 @@
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: cert-manager
+  namespace: base
+spec:
+  chart: cert-manager
+  repo: https://charts.jetstack.io
+  failurePolicy: abort
+  targetNamespace: base
+  createNamespace: false
+  version: 1.22.0
+  valuesContent: |-
+    installCRDs: true
+    # Let's Encrypt occasionally returns transient 403/404 during order
+    # finalization (replica lag). The default first retry is one hour; shorten
+    # it so a launch/edge deploy with a new SAN self-heals quickly.
+    extraArgs:
+      - --certificate-request-minimum-backoff-duration=5m
+    image:
+      repository: quay.io/jetstack/cert-manager-controller
+      tag: v1.22.0
+    {{- include "infra.resources" (dict "tier" "small") | nindent 4 }}
+    cainjector:
+      image:
+        repository: quay.io/jetstack/cert-manager-cainjector
+        tag: v1.22.0
+      {{- include "infra.resources" (dict "tier" "small") | nindent 6 }}
+    webhook:
+      image:
+        repository: quay.io/jetstack/cert-manager-webhook
+        tag: v1.22.0
+      {{- include "infra.resources" (dict "tier" "tiny") | nindent 6 }}
+    startupapicheck:
+      image:
+        repository: quay.io/jetstack/cert-manager-startupapicheck
+        tag: v1.22.0
+    acmesolver:
+      image:
+        repository: quay.io/jetstack/cert-manager-acmesolver
+        tag: v1.22.0
+    # Expose controller metrics and let the k8s-monitoring Alloy collector
+    # discover the ServiceMonitor (prometheusOperatorObjects is enabled).
+    prometheus:
+      enabled: true
+      servicemonitor:
+        enabled: true
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    email: {{ .Values.platform.ownerEmail }}
+    privateKeySecretRef:
+      name: letsencrypt-staging-account-key
+    solvers:
+      - http01:
+          ingress:
+            class: traefik
+            ingressTemplate:
+              metadata:
+                annotations:
+                  traefik.ingress.kubernetes.io/router.entrypoints: web
+                  traefik.ingress.kubernetes.io/router.tls: "false"
+                  traefik.ingress.kubernetes.io/router.priority: "42" # Must be >0 to avoid conflict with default HTTP>HTTPS redirect. See https://www.reddit.com/r/Traefik/comments/giqiih/cant_figure_out_http_https_redirection_for/
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: {{ .Values.platform.ownerEmail }}
+    privateKeySecretRef:
+      name: letsencrypt-prod-account-key
+    solvers:
+      - http01:
+          ingress:
+            class: traefik
+            ingressTemplate:
+              metadata:
+                annotations:
+                  traefik.ingress.kubernetes.io/router.entrypoints: web
+                  traefik.ingress.kubernetes.io/router.tls: "false"
+                  traefik.ingress.kubernetes.io/router.priority: "42"
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: self-signed-issuer
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: k3s-local-ca
+  namespace: base
+spec:
+  isCA: true
+  commonName: k3s-local-ca
+  secretName: k3s-local-ca-secret
+  issuerRef:
+    name: self-signed-issuer
+    kind: ClusterIssuer
+  duration: 175200h
+  renewBefore: 8760h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: ca-issuer
+spec:
+  ca:
+    secretName: k3s-local-ca-secret
+---
+# k8s-monitoring's Alloy collector scrapes the cert-manager ServiceMonitor.
+# The base namespace has a deny-all-ingress default; KSM/node-exporter have
+# equivalent explicit allows.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-cert-manager-metrics-ingress
+  namespace: base
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/instance
+        operator: In
+        values: ["cert-manager"]
+      - key: app.kubernetes.io/name
+        operator: In
+        values: ["cert-manager", "cainjector", "webhook"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alloy-metrics
+      ports:
+        - protocol: TCP
+          port: 9402
+  policyTypes:
+    - Ingress

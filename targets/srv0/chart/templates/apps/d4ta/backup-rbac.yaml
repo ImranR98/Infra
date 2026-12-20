@@ -1,0 +1,36 @@
+# State Backups discovers the Postgres pod for each labelled PVC and runs
+# pg_dump through the API. The D4TA chart's ClusterRole only grants PVC reads,
+# so grant pod discovery/exec in the `apps` and `base` namespaces, scoped to the
+# backup service account in apps-privileged. One template owns both namespace
+# twins so the rules cannot drift.
+{{- range $pairs := list
+    (dict "ns" "apps" "why" "Postgres PVCs owned by apps workloads (e.g. Linkwarden)")
+    (dict "ns" "base" "why" "Authelia's Postgres PVC lives in base") }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: d4ta-flow-backup-pods
+  namespace: {{ $pairs.ns }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: d4ta-flow-backup-pods
+  namespace: {{ $pairs.ns }}
+subjects:
+  - kind: ServiceAccount
+    name: d4ta-flow-backup
+    namespace: {{ $.Values.platform.network.namespaces.appsPrivileged }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: d4ta-flow-backup-pods
+{{- end }}

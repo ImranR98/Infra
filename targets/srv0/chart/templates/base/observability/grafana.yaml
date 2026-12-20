@@ -1,0 +1,366 @@
+# Native Grafana resources (replaced the retired grafana Helm release).
+---
+# Grafana native resources. These replace the retired grafana HelmChart
+# release; the PostgreSQL state and dashboards remain on the same PVC.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: grafana
+  namespace: base
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: base
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: grafana
+    app.kubernetes.io/name: grafana
+  ports:
+    - name: service
+      port: 80
+      protocol: TCP
+      targetPort: grafana
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grafana
+  namespace: base
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana
+  namespace: base
+data:
+  # Former chart-rendered grafana.ini; OIDC-only UI, roles are assigned once in
+  # Grafana because Authelia's claims cannot drive role mapping (skip_org_role_sync).
+  # Break-glass recovery: kubectl -n base exec deploy/grafana -c grafana -- \
+  #   grafana-cli admin reset-admin-password.
+  grafana.ini: |
+    [analytics]
+    check_for_updates = true
+    [auth]
+    disable_login_form = true
+    [auth.generic_oauth]
+    allow_sign_up = true
+    api_url = https://auth.{{ .Values.platform.domain }}/api/oidc/userinfo
+    auth_url = https://auth.{{ .Values.platform.domain }}/api/oidc/authorization
+    client_id = grafana
+    enabled = true
+    name = Authelia
+    scopes = openid profile email groups
+    token_url = https://auth.{{ .Values.platform.domain }}/api/oidc/token
+    use_pkce = true
+    # Roles are assigned once in Grafana (operator promoted via API; signups
+    # default to Viewer) and login never overwrites them.
+    skip_org_role_sync = true
+    [log]
+    mode = console
+    [paths]
+    data = /var/lib/grafana/
+    logs = /var/log/grafana
+    plugins = /var/lib/grafana/plugins
+    provisioning = /etc/grafana/provisioning
+    [plugins]
+    preinstall_auto_update = false
+    [server]
+    domain = ''
+    http_addr = 0.0.0.0
+    root_url = https://grafana.{{ .Values.platform.domain }}
+    [unified_alerting]
+    enabled = true
+    [unified_storage]
+    index_path = /var/lib/grafana-search/bleve
+  # Alloy scrapes every 60s; timeInterval keeps Grafana's $__rate_interval at
+  # or above two samples. Loki's UID is pinned so provisioned alert rules keep
+  # resolving across restarts.
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        url: http://prometheus.base.svc.cluster.local:9090
+        access: proxy
+        isDefault: true
+        jsonData:
+          timeInterval: 1m
+      - name: Loki
+        type: loki
+        uid: P8E80F9AEF21F6940
+        url: http://loki.base.svc.cluster.local:3100
+        access: proxy
+        isDefault: false
+  dashboardproviders.yaml: |
+    apiVersion: 1
+    providers:
+      - name: dotdc
+        orgId: 1
+        folder: ""
+        type: file
+        disableDeletion: true
+        editable: true
+        options:
+          path: /var/lib/grafana/dashboards/dotdc
+      - name: kubernetes-logs
+        orgId: 1
+        folder: ""
+        type: file
+        disableDeletion: false
+        editable: true
+        options:
+          path: /var/lib/grafana/dashboards/kubernetes-logs
+      - name: falco
+        orgId: 1
+        folder: "Falco"
+        type: file
+        disableDeletion: false
+        editable: true
+        options:
+          path: /var/lib/grafana/dashboards/falco
+  # The Grafana.com overview JSON reuses a fixed internal ID that an older
+  # provisioned overview still owns, so the Falco drill-down dashboard is the
+  # managed replacement.
+  download_dashboards.sh: |
+{{ .Files.Get "files/grafana-download-dashboards.sh" | indent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-alerting-rules
+  namespace: base
+data:
+  rules.yaml: |
+{{ .Files.Get "files/alerting/grafana-rules.yaml" | indent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-alerting-policies
+  namespace: base
+data:
+  policies.yaml: |
+{{ .Files.Get "files/alerting/grafana-policies.yaml" | indent 4 }}
+---
+# The contact point carries the ntfy write-only token, so it must be a Secret.
+# ntfy's built-in "grafana" template turns the standard Grafana webhook payload
+# into the notification title/message.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-alerting-contactpoints
+  namespace: base
+type: Opaque
+stringData:
+  contactpoints.yaml: |
+    apiVersion: 1
+    contactPoints:
+      - orgId: 1
+        name: ntfy
+        receivers:
+          - uid: ntfy
+            type: webhook
+            settings:
+              url: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_grafana?template=grafana
+              httpMethod: POST
+              authorization_scheme: Bearer
+              authorization_credentials: {{ .Values.ntfy.writeOnlyAccountToken }}
+            disableResolveMessage: false
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-oidc-secret
+  namespace: base
+type: Opaque
+stringData:
+  GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: "{{ .Values.authelia.oidcClients.grafana.clientSecret }}"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-admin-secret
+  namespace: base
+type: Opaque
+stringData:
+  admin-user: admin
+  admin-password: "{{ .Values.grafana.adminPassword }}"
+---
+# Native Grafana Deployment; replaces the retired grafana Helm release.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: base
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: grafana
+      app.kubernetes.io/name: grafana
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: grafana
+        app.kubernetes.io/name: grafana
+        app.kubernetes.io/version: "13.4.0"
+      annotations:
+        checksum/grafana-admin-secret: {{ printf "admin|%s" .Values.grafana.adminPassword | sha256sum }}
+        checksum/grafana-oidc-secret: {{ .Values.authelia.oidcClients.grafana.clientSecret | sha256sum }}
+        checksum/grafana-alerting-rules: {{ .Files.Get "files/alerting/grafana-rules.yaml" | sha256sum }}
+        checksum/grafana-alerting-policies: {{ .Files.Get "files/alerting/grafana-policies.yaml" | sha256sum }}
+        checksum/grafana-alerting-contactpoints: {{ printf "%s|%s" .Values.ntfy.writeOnlyAccountToken .Values.platform.target | sha256sum }}
+        checksum/grafana-config: {{ printf "%s|%s" (.Files.Get "files/grafana-download-dashboards.sh") .Values.platform.domain | sha256sum }}
+    spec:
+      serviceAccountName: grafana
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: {{ .Values.platform.uid }}
+        runAsGroup: 472
+        runAsUser: 472
+        seccompProfile:
+          type: RuntimeDefault
+        seLinuxOptions:
+          level: s0
+      initContainers:
+        - name: init-chown-data
+          image: docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+          command: [chown, -R, 472:472, /var/lib/grafana]
+          securityContext:
+            capabilities:
+              add: [CHOWN, DAC_OVERRIDE]
+              drop: [ALL]
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - {name: storage, mountPath: /var/lib/grafana}
+        - name: download-dashboards
+          image: docker.io/curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+          command: [/bin/sh]
+          args: [/etc/grafana/download_dashboards.sh]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - {name: config, mountPath: /etc/grafana/download_dashboards.sh, subPath: download_dashboards.sh}
+            - {name: storage, mountPath: /var/lib/grafana}
+        - name: fix-grafana-db-perms
+          image: docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+          command: ["sh", "-c", "[ -f /var/lib/grafana/grafana.db ] && chmod 640 /var/lib/grafana/grafana.db || true"]
+          securityContext:
+            runAsUser: 472
+            runAsGroup: 472
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - {name: storage, mountPath: /var/lib/grafana}
+      containers:
+        - name: grafana
+          image: docker.io/grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+          ports:
+            - {name: grafana, containerPort: 3000}
+            - {name: gossip-tcp, containerPort: 9094, protocol: TCP}
+            - {name: gossip-udp, containerPort: 9094, protocol: UDP}
+            - {name: profiling, containerPort: 6060}
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: GF_SECURITY_ADMIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: grafana-admin-secret
+                  key: admin-user
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: grafana-admin-secret
+                  key: admin-password
+            - {name: GF_PATHS_DATA, value: "/var/lib/grafana/"}
+            - {name: GF_PATHS_LOGS, value: /var/log/grafana}
+            - {name: GF_PATHS_PLUGINS, value: /var/lib/grafana/plugins}
+            - {name: GF_PATHS_PROVISIONING, value: /etc/grafana/provisioning}
+            - {name: GF_UNIFIED_STORAGE_INDEX_PATH, value: /var/lib/grafana-search/bleve}
+            - {name: GOMEMLIMIT, value: 1843MiB}
+          envFrom:
+            - secretRef:
+                name: grafana-oidc-secret
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: config, mountPath: /etc/grafana/grafana.ini, subPath: grafana.ini}
+            - {name: grafana-alerting-rules, mountPath: /etc/grafana/provisioning/alerting/rules.yaml, subPath: rules.yaml, readOnly: true}
+            - {name: grafana-alerting-policies, mountPath: /etc/grafana/provisioning/alerting/policies.yaml, subPath: policies.yaml, readOnly: true}
+            - {name: storage, mountPath: /var/lib/grafana}
+            - {name: search, mountPath: /var/lib/grafana-search}
+            - {name: config, mountPath: /etc/grafana/provisioning/datasources/datasources.yaml, subPath: datasources.yaml}
+            - {name: config, mountPath: /etc/grafana/provisioning/dashboards/dashboardproviders.yaml, subPath: dashboardproviders.yaml}
+            - {name: grafana-alerting-contactpoints, mountPath: /etc/grafana/provisioning/alerting/contactpoints.yaml, subPath: contactpoints.yaml, readOnly: true}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            privileged: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+          readinessProbe:
+            httpGet: {path: /api/health, port: grafana}
+            periodSeconds: 10
+            timeoutSeconds: 1
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: grafana}
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 30
+            failureThreshold: 10
+          {{- include "infra.resources" (dict "tier" "xlarge") | nindent 10 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: config
+          configMap:
+            defaultMode: 420
+            name: grafana
+        - name: grafana-alerting-rules
+          configMap:
+            defaultMode: 420
+            name: grafana-alerting-rules
+        - name: grafana-alerting-policies
+          configMap:
+            defaultMode: 420
+            name: grafana-alerting-policies
+        - name: storage
+          persistentVolumeClaim:
+            claimName: grafana
+        - name: search
+          emptyDir: {}
+        - name: grafana-alerting-contactpoints
+          secret:
+            defaultMode: 420
+            secretName: grafana-alerting-contactpoints

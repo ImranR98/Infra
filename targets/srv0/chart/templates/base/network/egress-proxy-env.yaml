@@ -1,0 +1,35 @@
+# Shared proxy environment for app containers, copied to both app namespaces.
+#
+# Native Deployments consume these with envFrom (include "infra.proxyEnvFrom");
+# Helm chart apps inject the same values through env/extraEnv fields. Strict
+# apps use egress-proxy-env (:3128 allowlist); apps that fetch arbitrary
+# destinations use egress-proxy-broad-env (:3129).
+{{- $root := . -}}
+{{- range $ns := list "apps" $root.Values.platform.network.namespaces.appsPrivileged }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egress-proxy-env
+  namespace: {{ $ns }}
+data:
+  HTTP_PROXY: {{ include "infra.proxyUrl" $root | quote }}
+  HTTPS_PROXY: {{ include "infra.proxyUrl" $root | quote }}
+  http_proxy: {{ include "infra.proxyUrl" $root | quote }}
+  https_proxy: {{ include "infra.proxyUrl" $root | quote }}
+  NO_PROXY: {{ include "infra.noProxy" $root | quote }}
+  no_proxy: {{ include "infra.noProxy" $root | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egress-proxy-broad-env
+  namespace: {{ $ns }}
+data:
+  HTTP_PROXY: {{ include "infra.proxyBroadUrl" $root | quote }}
+  HTTPS_PROXY: {{ include "infra.proxyBroadUrl" $root | quote }}
+  http_proxy: {{ include "infra.proxyBroadUrl" $root | quote }}
+  https_proxy: {{ include "infra.proxyBroadUrl" $root | quote }}
+  NO_PROXY: {{ include "infra.noProxy" $root | quote }}
+  no_proxy: {{ include "infra.noProxy" $root | quote }}
+{{- end }}

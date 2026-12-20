@@ -1,9 +1,9 @@
 name: pc
 
 x-logging: &logging
-    options:
-        max-size: 10m
-        max-file: 5
+  options:
+    max-size: 10m
+    max-file: 5
 
 services:
     # llama.cpp router server on the Intel iGPU (SYCL). Launching without -m
@@ -14,99 +14,99 @@ services:
     # is the host user's (MY_UID) and umask 002 keeps new files group-writable,
     # so the mounted tree stays editable on the host. Renovate digest-pins
     # server-intel.
-    llama-sycl:
-        image: ghcr.io/ggml-org/llama.cpp:server-intel@sha256:53d78f2aeb44cb587f3baccd73203bea5329abfaeb0d2cca2393111211e4a0a7
-        container_name: llama-sycl
-        restart: unless-stopped
+  llama-sycl:
+    image: ghcr.io/ggml-org/llama.cpp:server-intel@sha256:53d78f2aeb44cb587f3baccd73203bea5329abfaeb0d2cca2393111211e4a0a7
+    container_name: llama-sycl
+    restart: unless-stopped
         # One model is resident at a time (--models-max 1). Qwen4 at 512K plus
         # the desktop sits around 45G of the 62G shared pool; the 54G cap
         # leaves ~8G outside it for GNOME and host services.
-        mem_limit: 54G
-        memswap_limit: 54G
+    mem_limit: 54G
+    memswap_limit: 54G
         # card0 + renderD128; Level Zero uses the render node.
-        devices:
-            - /dev/dri:/dev/dri
-        user: "0:$MY_UID"
-        entrypoint: ["/bin/sh", "-c"]
-        command:
-            - |
-              set -eu
-              if [ ! -e /models/.owner-host ]; then
-                chown -R 0:"$MY_UID" /models
-                chmod -R g+rwX /models
-                touch /models/.owner-host
-                chown 0:"$MY_UID" /models/.owner-host
-              fi
-              find /models -type d -exec chmod g+s {} +
-              umask 002
-              exec /app/llama-server "$$@"
-            - "--"
+    devices:
+      - /dev/dri:/dev/dri
+    user: "0:$MY_UID"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        if [ ! -e /models/.owner-host ]; then
+          chown -R 0:"$MY_UID" /models
+          chmod -R g+rwX /models
+          touch /models/.owner-host
+          chown 0:"$MY_UID" /models/.owner-host
+        fi
+        find /models -type d -exec chmod g+s {} +
+        umask 002
+        exec /app/llama-server "$$@"
+      - "--"
             # Listen on all interfaces so Docker's published port works.
-            - "--host"
-            - "0.0.0.0"
+      - "--host"
+      - "0.0.0.0"
             # Offload every layer to the Arc GPU.
-            - "--n-gpu-layers"
-            - "99"
+      - "--n-gpu-layers"
+      - "99"
             # One resident model; loading another unloads this one first.
-            - "--models-max"
-            - "1"
+      - "--models-max"
+      - "1"
             # Shared AI root; the download UI lists models from here.
-            - "--models-dir"
-            - "/models"
+      - "--models-dir"
+      - "/models"
             # 512K, MTP, reasoning, and sampling live in the preset.
-            - "--models-preset"
-            - "/etc/llama-models.ini"
+      - "--models-preset"
+      - "/etc/llama-models.ini"
             # Context/offload are pinned; fitting would only warn and shrink.
-            - "--fit"
-            - "off"
+      - "--fit"
+      - "off"
             # Required for quantized V cache and fast long-context attention.
-            - "--flash-attn"
-            - "on"
+      - "--flash-attn"
+      - "on"
             # Quantized K cache: about half the f16 footprint at 512K.
-            - "--cache-type-k"
-            - "q8_0"
+      - "--cache-type-k"
+      - "q8_0"
             # Quantized V cache: same saving; requires flash attention.
-            - "--cache-type-v"
-            - "q8_0"
+      - "--cache-type-v"
+      - "q8_0"
             # Keep the vision projector off the GPU (~0.9G saved).
-            - "--no-mmproj-offload"
+      - "--no-mmproj-offload"
             # Memory-map the GGUF instead of reading it all into RAM.
-            - "--load-mode"
-            - "mmap"
+      - "--load-mode"
+      - "mmap"
             # Read per-layer embedding rows on demand, not the whole table.
-            - "--lazy-mode"
-            - "on"
+      - "--lazy-mode"
+      - "on"
             # Pin the 11.5G engram to the CPU so the GPU keeps the LM weights.
-            - "--override-tensor"
-            - "per_layer_token_embd=CPU"
+      - "--override-tensor"
+      - "per_layer_token_embd=CPU"
             # Use Qwen4's Jinja template for tools and reasoning.
-            - "--jinja"
+      - "--jinja"
             # One slot gets the full 512K context.
-            - "--parallel"
-            - "1"
+      - "--parallel"
+      - "1"
             # Defaults: batch 2048, ubatch 512 (>=1024 breaks SYCL),
             # cache-ram 8192. No idle unload; threads auto. Reasoning and
             # sampling are in llama-models.ini.
             # Enable Discover/download UI; downloads go to LLAMA_CACHE.
-            - "--ui-config"
-            - '{"enableDiscoverModels": true, "useHuggingFaceHub": true}'
-        environment:
+      - "--ui-config"
+      - '{"enableDiscoverModels": true, "useHuggingFaceHub": true}'
+    environment:
             # Use the Arc GPU rather than any CPU device SYCL exposes.
-            - ONEAPI_DEVICE_SELECTOR=level_zero:0
+      - ONEAPI_DEVICE_SELECTOR=level_zero:0
             # Expose GPU telemetry through Level Zero sysman.
-            - ZES_ENABLE_SYSMAN=1
+      - ZES_ENABLE_SYSMAN=1
             # Match the known-good Arc SYCL setup; the kernel cache is not
             # persisted, so the first request after a restart compiles it.
-            - SYCL_CACHE_PERSISTENT=0
+      - SYCL_CACHE_PERSISTENT=0
             # UI downloads land in the cache; only cache models are deletable
             # through the UI. Existing --models-dir models stay protected.
-            - LLAMA_CACHE=/models/.cache
-        volumes:
+      - LLAMA_CACHE=/models/.cache
+    volumes:
             # Shared AI root; model files and the UI download cache live here.
-            - /home/$MY_USERNAME/ai/llama:/models
+      - /home/$MY_USERNAME/ai/llama:/models
             # Read-only per-model router settings.
-            - ./llama-models.ini:/etc/llama-models.ini:ro
-        ports:
+      - ./files/llama-models.ini:/etc/llama-models.ini:ro
+    ports:
             # Loopback-only on the host. The container port stays 8080.
-            - "127.0.0.1:18080:8080"
-        logging: *logging
+      - "127.0.0.1:18080:8080"
+    logging: *logging

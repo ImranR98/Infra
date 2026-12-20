@@ -1,0 +1,12 @@
+dependencies:
+- name: alloy
+  repository: https://grafana.github.io/helm-charts
+  version: 1.17.0
+- name: alloy
+  repository: https://grafana.github.io/helm-charts
+  version: 1.17.0
+- name: d4ta
+  repository: oci://ghcr.io/imranr98/charts
+  version: 0.1.9
+digest: sha256:f7ebfffee982495ea378490879628e352e22e166d542a83266dc837dd39184c8
+generated: "2026-12-20T05:30:59.406371808-05:00"

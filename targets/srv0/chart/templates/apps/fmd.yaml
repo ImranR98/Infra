@@ -1,0 +1,105 @@
+# FMD: native Deployment/Service/PVC (Kata microVM, strict egress proxy).
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: fmd-secret
+  namespace: apps
+type: Opaque
+stringData:
+  FMD_REGISTRATIONTOKEN: {{ .Values.fmd.registrationToken | quote }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fmd-pvc
+  namespace: apps
+  labels:
+    auto-backup: "true"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fmd
+  namespace: apps
+  labels:
+    app: fmd
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: fmd
+  template:
+    metadata:
+      labels:
+        app: fmd
+        egress-proxy: "true"
+    spec:
+      automountServiceAccountToken: false
+      runtimeClassName: kata-qemu-runtime-rs
+      securityContext:
+        fsGroup: {{ .Values.platform.uid }}
+        fsGroupChangePolicy: OnRootMismatch
+        seLinuxOptions:
+          level: s0
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: main
+          image: registry.gitlab.com/fmd-foss/fmd-server:0.17.1@sha256:0946db6326f1bb1f2ee50f47518c842e7a8a9e3246e0f554149536f60d7bb27b
+          env:
+            - name: FMD_REGISTRATIONTOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: fmd-secret
+                  key: FMD_REGISTRATIONTOKEN
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-env
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            runAsUser: {{ .Values.platform.uid }}
+            runAsGroup: {{ .Values.platform.uid }}
+            runAsNonRoot: true
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/fmd-server/db/
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: fmd-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fmd
+  namespace: apps
+  labels:
+    app: fmd
+spec:
+  selector:
+    app: fmd
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

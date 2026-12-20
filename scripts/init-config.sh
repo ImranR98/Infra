@@ -1,6 +1,6 @@
 #!/bin/bash
 # DESC: Initialise a target's gitignored config tree from config_template and
-# optionally set srv0 MY_UID. Existing files are never overwritten.
+# optionally set srv0 platform.uid. Existing files are never overwritten.
 set -euo pipefail
 
 # shellcheck source=scripts/common.sh
@@ -14,7 +14,7 @@ mkdir -p "$config_dir"
 [ -d "$template" ] && cp -an "$template/." "$config_dir/" 2>/dev/null || true
 
 if [ "${2:-}" = "--detect" ]; then
-    yq -i ".MY_UID = $(id -u)" "$config_dir/values.yaml"
+    yq -i ".platform.uid = $(id -u)" "$config_dir/values.yaml"
 fi
 
 echo "==> Config initialised at $config_dir"

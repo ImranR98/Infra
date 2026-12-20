@@ -68,9 +68,9 @@ env. NetworkPolicy/PSA context: `docs/reference/platform.md`, `docs/deep-dives/n
 
 ### 2.1 k8s-monitoring and static Alloy collectors
 
-`targets/srv0/k3s-base/templates/k8s-monitoring.yaml` installs upstream `k8s-monitoring` `4.6.4` as a `HelmChart` CR in `platform`: destinations `http://prometheus.base.svc.cluster.local:9090/api/v1/write` and `http://loki.base.svc.cluster.local:3100/loki/api/v1/push`; cluster metrics (kubelet/cAdvisor, KSM, API server, CoreDNS), host metrics, pod logs, self-reporting, `prometheusOperatorObjects`; `telemetryServices` deploys `kube-state-metrics` and `node-exporter`.
+`targets/srv0/chart/templates/base/observability/k8s-monitoring.yaml` installs upstream `k8s-monitoring` `4.6.4` as a `HelmChart` CR in `platform`: destinations `http://prometheus.base.svc.cluster.local:9090/api/v1/write` and `http://loki.base.svc.cluster.local:3100/loki/api/v1/push`; cluster metrics (kubelet/cAdvisor, KSM, API server, CoreDNS), host metrics, pod logs, self-reporting, `prometheusOperatorObjects`; `telemetryServices` deploys `kube-state-metrics` and `node-exporter`.
 
-**The Alloy operator is disabled** (`alloy-operator.deploy: false`, RBAC creation off) so an operator upgrade cannot recreate the upstream chart's cluster-wide Secret-reading ClusterRole. `k3s-base/Chart.yaml` instead depends on the upstream `alloy` chart twice, aliases `alloy-metrics`/`alloy-logs` (`1.17.0`; the image follows the chart's `appVersion`). Both are DaemonSets in `platform`, share ServiceAccount `srv0-alloy` with token automount, bind discovery-only ClusterRole `srv0-alloy-collector` (`templates/alloy-rbac.yaml`: pods/services/endpoints/endpointslices/ingresses/namespaces/events/replicasets/nodes, `pods/log`, ServiceMonitor/PodMonitor CRs, `/metrics`; **no Secrets, no RBAC writes**), consume generated ConfigMaps `k8s-monitoring-alloy-metrics` and `k8s-monitoring-alloy-logs` (`alloy.configMap.create: false`), and enable clustering. A config-reloader sidecar reloads config changes (AR-7).
+**The Alloy operator is disabled** (`alloy-operator.deploy: false`, RBAC creation off) so an operator upgrade cannot recreate the upstream chart's cluster-wide Secret-reading ClusterRole. `chart/Chart.yaml` instead depends on the upstream `alloy` chart twice, aliases `alloy-metrics`/`alloy-logs` (`1.17.0`; the image follows the chart's `appVersion`). Both are DaemonSets in `platform`, share ServiceAccount `srv0-alloy` with token automount, bind discovery-only ClusterRole `srv0-alloy-collector` (`templates/observability/alloy-rbac.yaml`: pods/services/endpoints/endpointslices/ingresses/namespaces/events/replicasets/nodes, `pods/log`, ServiceMonitor/PodMonitor CRs, `/metrics`; **no Secrets, no RBAC writes**), consume generated ConfigMaps `k8s-monitoring-alloy-metrics` and `k8s-monitoring-alloy-logs` (`alloy.configMap.create: false`), and enable clustering. A config-reloader sidecar reloads config changes (AR-7).
 
 `alloy-logs` mounts host `/var/log` read-only with SELinux `spc_t` because `container_t` cannot read host container
 logs even as root. `node-exporter` runs on the pod network (not hostNetwork), root + `spc_t` + `SYS_PTRACE` with
@@ -94,7 +94,7 @@ What is scraped/tailed:
   `job-name`; that is why Falco queries can filter `{namespace="platform",
   app="falco", container="falco"}`.
 - **Operator objects:** discovered ServiceMonitors/PodMonitors, e.g.
-  cert-manager controller (`cert-manager.yaml`), `infra-health-exporter`
+  cert-manager controller (`security/cert-manager.yaml`), `infra-health-exporter`
   PodMonitor (`:9101`, nfsd threads + Jellyfin `/health` TTFB), Falco
   ServiceMonitor (`:8765`, job `falco-metrics`), D4TA FL0W PodMonitor
   (`:8085`).
@@ -106,7 +106,7 @@ What is scraped/tailed:
 
 **Loki** — upstream chart `22.4.0` (app `3.7.11`) in `SingleBinary` mode (1 replica; scale-out components forced to 0), `auth_enabled: false`, filesystem storage on an `nfs-apps` PVC (PVC retained), `retention_period: 4320h` (180d, compactor-enforced, 2h delay), `max_query_length: 24h`, `query_timeout: 120s`, `max_query_parallelism: 1`, `querier.max_concurrent: 2` (comment estimates ~4GiB in the 10Gi volume at this rate). No Loki rules sidecar, ServiceMonitor, dashboards, or rules; gateway/canary/test off; ServiceAccount automount off. Service `loki.base.svc.cluster.local:3100`; `allow-loki-ingress` allows 3100 only from `base`/`platform`. Grafana's Loki datasource UID is pinned to `P8E80F9AEF21F6940` so provisioned rules keep resolving.
 
-**Grafana** — native Deployment `grafana` in `grafana.yaml` (image `grafana/grafana:13.4.0`, digest-pinned; the old
+**Grafana** — native Deployment `grafana` in `observability/grafana.yaml` (image `grafana/grafana:13.4.0`, digest-pinned; the old
 `grafana` Helm release has been retired): ConfigMap `grafana` holds `grafana.ini`, datasources, and dashboard
 provisioning; admin Secret `grafana-admin-secret`; OIDC Secret `grafana-oidc-secret`; `disable_login_form: true`
 (OIDC-only UI; break-glass `grafana-cli admin reset-admin-password` in the pod); `skip_org_role_sync: true`; 5Gi
@@ -131,9 +131,9 @@ Three files mount into `/etc/grafana/provisioning/alerting/`:
 |---|---|---|
 | `rules.yaml` | ConfigMap `grafana-alerting-rules` from `files/alerting/grafana-rules.yaml` | Mounted as a file so Helm never interprets Grafana `$labels` templates. |
 | `policies.yaml` | ConfigMap `grafana-alerting-policies` from `files/alerting/grafana-policies.yaml` | Notification policy tree. |
-| `contactpoints.yaml` | Secret `grafana-alerting-contactpoints` in `grafana.yaml` | Carries the ntfy write-only token; keeps it out of ConfigMaps. |
+| `contactpoints.yaml` | Secret `grafana-alerting-contactpoints` in `observability/grafana.yaml` | Carries the ntfy write-only token; keeps it out of ConfigMaps. |
 
-Contact point `ntfy` is a webhook POST to `http://ntfy.base.svc.cluster.local:3000/{{ .Values.TARGET }}_services_grafana?template=grafana` → `.../srv0_services_grafana?template=grafana`, with `authorization_scheme: Bearer`, `authorization_credentials: <NTFY_WRITE_ONLY_ACCOUNT_TOKEN>`, `disableResolveMessage: false` (resolution notices sent). ntfy's built-in `grafana` template formats the webhook payload into title/message.
+Contact point `ntfy` is a webhook POST to `http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_grafana?template=grafana` → `.../srv0_services_grafana?template=grafana`, with `authorization_scheme: Bearer`, `authorization_credentials: <NTFY_WRITE_ONLY_ACCOUNT_TOKEN>`, `disableResolveMessage: false` (resolution notices sent). ntfy's built-in `grafana` template formats the webhook payload into title/message.
 
 Policy tree: receiver `ntfy`, `group_by: [alertname, namespace]`, `group_wait: 30s`, `group_interval: 5m`, `repeat_interval: 4h`. `alertname` is the rule title; `namespace` comes from the series when present (node rules have none), so same-rule alerts for a namespace batch and repeat every 4h while firing.
 
@@ -187,9 +187,11 @@ kubectl -n base logs deploy/grafana --since=5m | grep -iE 'provisioning|alerting
 kubectl -n base exec deploy/prometheus -c prometheus-server -- \
   promtool check config /etc/config/prometheus.yml
 kubectl -n base port-forward svc/grafana 3000:80
-curl -s -u "admin:$GRAFANA_ADMIN_PASSWORD" \
+GRAFANA_PW="$(yq -r '.grafana.adminPassword' config/srv0/values.yaml)"
+curl -s -u "admin:$GRAFANA_PW" \
   http://localhost:3000/api/prometheus/grafana/api/v1/rules | jq .
-curl -s -u "admin:$GRAFANA_ADMIN_PASSWORD" \
+GRAFANA_PW="$(yq -r '.grafana.adminPassword' config/srv0/values.yaml)"
+curl -s -u "admin:$GRAFANA_PW" \
   http://localhost:3000/api/alertmanager/grafana/api/v2/alerts | jq .
 ```
 
@@ -201,10 +203,10 @@ Use Grafana → Alerting → Contact points → `ntfy` → **Test** to prove del
 
 ### 4.1 Deployment, server config, auth
 
-`targets/srv0/k3s-base/templates/ntfy.yaml` defines ntfy in `base`:
+`targets/srv0/chart/templates/base/services/ntfy.yaml` defines ntfy in `base`:
 
 - Deployment `ntfy` (1 replica, `Recreate` for the RWO `local-apps` PVC),
-  label `app: ntfy`, `MY_UID` user/group, `allowPrivilegeEscalation: false`,
+  label `app: ntfy`, `platform.uid` user/group, `allowPrivilegeEscalation: false`,
   tier `tiny`, image `binwiederhier/ntfy:v2.38.4` digest-pinned, args
   `["serve"]`; readiness `GET /v1/health`; Service `ntfy` port 3000.
 - PVC `ntfy-pvc` 5Gi `local-apps`, `auto-backup: "true"`, mounted `/home/ntfy`;
@@ -229,16 +231,16 @@ auth-default-access: deny-all
 Traefik terminates TLS/public requests; ntfy listens plain HTTP `:3000` and trusts proxy headers (`behind-proxy: true`). Messages/auth/attachments live on the PVC. `deny-all` denies anonymous access; `auth-file` is required for that default. The server config sets `cache-file` and `attachment-cache-dir` (so ntfy's cache is enabled), but does not set `cache-duration`/`attachment-expiry-duration`; upstream ntfy defaults apply (12h cache / 3h attachment expiry at time of writing) — verify upstream docs for exact behavior.
 
 ```yaml
-auth-users: "admin:<NTFY_ADMIN_PASSWORD_HASH>:admin,service:<NTFY_WRITE_ONLY_ACCOUNT_PASSWORD_HASH>:user"
-auth-tokens: "service:<NTFY_WRITE_ONLY_ACCOUNT_TOKEN>"
+auth-users: "admin:<ntfy.adminPasswordHash>:admin,service:<ntfy.writeOnlyAccountPasswordHash>:user"
+auth-tokens: "service:<ntfy.writeOnlyAccountToken>"
 auth-access: "service:*:write-only"
 ```
 
-`admin` is an admin account (use it or another read-capable account to subscribe/read). `service` is a user whose bearer token can **publish** to any topic (`*`) but cannot **read/subscribe** — the shared write-only token for Grafana, logtfy, Renovate, CrowdSec, `conn-notify`, etc. Rotating `NTFY_WRITE_ONLY_ACCOUNT_TOKEN` requires redeploying every consumer (Grafana contact-point Secret, logtfy configs, Renovate/VPN Secrets, CrowdSec configs, sale-site Compose env, etc.). Template generation hints: token `tk_$(openssl rand -hex 16)`; fallback prefix `$(openssl rand -hex 16)_` (trailing `_` required); password hashes via `docker run --rm -it binwiederhier/ntfy user hash`. Never print/commit them.
+`admin` is an admin account (use it or another read-capable account to subscribe/read). `service` is a user whose bearer token can **publish** to any topic (`*`) but cannot **read/subscribe** — the shared write-only token for Grafana, logtfy, Renovate, CrowdSec, `conn-notify`, etc. Rotating `ntfy.writeOnlyAccountToken` requires redeploying every consumer (Grafana contact-point Secret, logtfy configs, Renovate/VPN Secrets, CrowdSec configs, sale-site Compose env, etc.). Template generation hints: token `tk_$(openssl rand -hex 16)`; fallback prefix `$(openssl rand -hex 16)_` (trailing `_` required); password hashes via `docker run --rm -it binwiederhier/ntfy user hash`. Never print/commit them.
 
 ### 4.2 Public route and ingress NetworkPolicy
 
-`targets/srv0/k3s-edge/values.yaml` routes `ntfy` public to `base/ntfy:3000` with `[crowdsec-bouncer, geoblock, ntfy-ratelimit]`. Public `https://ntfy.<SERVICES_DOMAIN>` thus has CrowdSec + geoblock + rate limit (20/s burst 50) and **no Authelia forward-auth** because ntfy has its own auth (AR-14). `base` `allow-traefik-ingress` lets Traefik reach the pod.
+`targets/srv0/chart/values.yaml` routes `ntfy` public to `base/ntfy:3000` with `[crowdsec-bouncer, geoblock, ntfy-ratelimit]`. Public `https://ntfy.<SERVICES_DOMAIN>` thus has CrowdSec + geoblock + rate limit (20/s burst 50) and **no Authelia forward-auth** because ntfy has its own auth (AR-14). `base` `allow-traefik-ingress` lets Traefik reach the pod.
 
 Internal publishers also need ntfy's ingress policy `allow-notification-ingress` (port 3000), allowing: (1) CrowdSec LAPI in `platform` (`k8s-app: crowdsec`, `type: lapi`); (2) `apps` pod `app: logtfy`; (3) `apps-privileged` pod `app: d4ta-home`; (4) `base` pod `app.kubernetes.io/name: grafana`; (5) `base` pod `app: renovate`; (6) `platform` pod `app: remote-access-amneziawg`. A `podSelector` without a `namespaceSelector` matches only the policy's own namespace (`base`). OpenCanary posts only to external `ntfy.sh`, so it has no self-hosted ntfy rule. The remote-access pod is `hostNetwork: true`, so check host/CNI behavior if VPN notifications are missing.
 
@@ -264,7 +266,7 @@ The vps0 `ntfy.home` URL travels through the public-exposure tunnel to srv0's nt
 
 ### 5.1 srv0 Deployment (`apps`)
 
-From `targets/srv0/k3s-apps/templates/logtfy.yaml`:
+From `targets/srv0/chart/templates/apps/logtfy.yaml`:
 
 - Deployment `logtfy` (1 replica), labels `app: logtfy` and
   `egress-proxy: "true"` (in `enforce` mode only proxied internet).
@@ -277,8 +279,8 @@ From `targets/srv0/k3s-apps/templates/logtfy.yaml`:
   JSON rendered by Helm define `logtfy.config` (token in `authHeader`);
   `checksum/logtfy-config` rolls the pod.
 - PVC `external-exposed-node-syslog-pvc` (hostPath PV pinned
-  `infra.local/external-exposed=true`, path `JOURNAL_DIR` default
-  `/var/log/journal` from `host-volumes.yaml`/`_paths.tpl`) mounted read-only
+  `infra.local/external-exposed=true`, path `platform.paths.journal` default
+  `/var/log/journal` from `storage/host-volumes.yaml`/`_paths.tpl`) mounted read-only
   at `/var/log/journal`.
 - Env `KUBE_API_SERVER=https://kubernetes.default.svc`,
   `PYTHON_IO_URING=0`; `allowPrivilegeEscalation: false`, drop `ALL`,
@@ -293,7 +295,7 @@ From `targets/srv0/k3s-apps/templates/logtfy.yaml`:
 
 ### 5.2 vps0 Compose
 
-From `targets/vps0/compose/compose.yaml`:
+From `targets/vps0/compose/compose.configs.yaml` and `compose.apps.yaml`:
 
 - service `logtfy` (`hostname: $TARGET`, restart `unless-stopped`,
   `no-new-privileges`, 256M/0.5 CPU); mounts host
@@ -361,15 +363,15 @@ The repo shows image pin, restarts, explicit enabling, and `defaultConfig`/`fall
 
 ## 6. Other alert sources
 
-**Uptime Kuma (external watchdog).** `targets/vps0/compose/compose.yaml` runs Uptime Kuma 2.5.13 at `uptime.<CLOUD_SERVICES_DOMAIN>` (behind Authelia), state at `${COMPOSE_STATE_DIR}/uptime`. Per `docs/reference/operations.md`, it monitors `https://grafana.<SERVICES_DOMAIN>/api/health` and `https://ntfy.<SERVICES_DOMAIN>/v1/health` every 60s and notifies through `ntfy.sh`, independent of srv0; Grafana `/api/health` is an Authelia bypass. Monitor definitions/notification channels live in the runtime volume, not git, so exact checks/topic cannot be verified in source. It exists so an srv0/Grafana/ntfy outage is still reported; vps0 CrowdSec whitelists `172.19.0.0/24` internal monitors (`files/crowdsec/postoverflows/.../internal.yaml`).
+**Uptime Kuma (external watchdog).** `targets/vps0/compose/compose.apps.yaml` runs Uptime Kuma 2.5.13 at `uptime.<CLOUD_SERVICES_DOMAIN>` (behind Authelia), state at `${COMPOSE_STATE_DIR}/uptime`. Per `docs/reference/operations.md`, it monitors `https://grafana.<SERVICES_DOMAIN>/api/health` and `https://ntfy.<SERVICES_DOMAIN>/v1/health` every 60s and notifies through `ntfy.sh`, independent of srv0; Grafana `/api/health` is an Authelia bypass. Monitor definitions/notification channels live in the runtime volume, not git, so exact checks/topic cannot be verified in source. It exists so an srv0/Grafana/ntfy outage is still reported; vps0 CrowdSec whitelists `172.19.0.0/24` internal monitors (`files/crowdsec/postoverflows/.../internal.yaml`).
 
 **Renovate PR summary.** `renovate-daily` CronJob runs `files/renovate-run.sh`: Renovate, then best-effort `files/renovate-notify.js --since <START>` (notifier failure does not affect Job exit). It lists open `deps` PRs created/updated since start and POSTs JSON to `http://ntfy.base.svc.cluster.local:3000`, topic `srv0_services_renovate`, bearer token from Secret `renovate-ntfy-token`: single PR gets title/URL; multiple become `Renovate: N PRs opened or updated` with a Markdown list; zero PRs posts nothing. Renovate failures are covered by the Grafana job rule.
 
-**Remote-access `conn-notify`.** `vpn.yaml` sidecar in `remote-access-amneziawg` (`hostNetwork`, `ClusterFirstWithHostNet` resolves ntfy). `files/ra-amneziawg-notify.sh` runs `awg show` every 30s, treats a handshake within 240s as online, primes state on start (no re-alert on pod restart), applies 600s per-peer cooldown, resolves peer name from `# <CLIENT>` comments in `/wg/ra-amneziawg0.conf` (fallback `unknown`), and POSTs `Title: AmneziaWG on srv0`, body `<NAME> connected.` to `http://ntfy.base.svc.cluster.local:3000/srv0_services_vpn` with token from `remote-access-amneziawg-ntfy-token`. See `docs/deep-dives/remote-access-vpn.md`.
+**Remote-access `conn-notify`.** `services/vpn.yaml` sidecar in `remote-access-amneziawg` (`hostNetwork`, `ClusterFirstWithHostNet` resolves ntfy). `files/ra-amneziawg-notify.sh` runs `awg show` every 30s, treats a handshake within 240s as online, primes state on start (no re-alert on pod restart), applies 600s per-peer cooldown, resolves peer name from `# <CLIENT>` comments in `/wg/ra-amneziawg0.conf` (fallback `unknown`), and POSTs `Title: AmneziaWG on srv0`, body `<NAME> connected.` to `http://ntfy.base.svc.cluster.local:3000/srv0_services_vpn` with token from `remote-access-amneziawg-ntfy-token`. See `docs/deep-dives/remote-access-vpn.md`.
 
-**CrowdSec notifications.** vps0's `crowdsec` container (LAPI + agent + AppSec; a separate `crowdsec_web_ui` container serves the UI) mounts `files/crowdsec/profiles.yaml`: IP remediation bans 672h (28 days) and notifies via `http_default`, posting JSON to `https://ntfy.home.<BASE_SERVICES_DOMAIN>/vps0_services_crowdsec` with bearer token, title `CrowdSec on vps0`, priority `min`. srv0's CrowdSec chart in `platform` (LAPI, agent DaemonSet, AppSec, separate `crowdsec-web-ui`, TLS via long-lived `crowdsec-root-ca` + cert-roll CronJob) has the same profile inline and `http.yaml` from Secret `crowdsec-lapi-configs`, posting to `http://ntfy.base.svc.cluster.local:3000/srv0_services_crowdsec`, title `CrowdSec on srv0`, priority `min` (remember the ntfy ingress mismatch in section 4.2).
+**CrowdSec notifications.** vps0's `crowdsec` container (LAPI + agent + AppSec; a separate `crowdsec-web-ui` container serves the UI) mounts `files/crowdsec/profiles.yaml`: IP remediation bans 672h (28 days) and notifies via `http_default`, posting JSON to `https://ntfy.home.<BASE_SERVICES_DOMAIN>/vps0_services_crowdsec` with bearer token, title `CrowdSec on vps0`, priority `min`. srv0's CrowdSec chart in `platform` (LAPI, agent DaemonSet, AppSec, separate `crowdsec-web-ui`, TLS via long-lived `crowdsec-root-ca` + cert-roll CronJob) has the same profile inline and `http.yaml` from Secret `crowdsec-lapi-configs`, posting to `http://ntfy.base.svc.cluster.local:3000/srv0_services_crowdsec`, title `CrowdSec on srv0`, priority `min` (remember the ntfy ingress mismatch in section 4.2).
 
-**OpenCanary.** `targets/srv0/k3s-apps/templates/opencanary.yaml` runs in **`apps-privileged`** with hostPorts 21 FTP, 3306 MySQL, 5000 VNC, 8082 HTTP proxy, 9418 Git. Its WebhookHandler posts `%(message)s` to `https://ntfy.sh/<OPENCANARY_NTFY_SECRET_TOPIC>` (title `OpenCanary on srv0`, priority `high`); the topic comes from `OPENCANARY_NTFY_SECRET_TOPIC` (`openssl rand -base64 32` hint), no token. `opencanary-egress` is standalone: DNS to kube-dns + public TCP 443 with RFC1918 excluded; excluded from broad app policies, no proxy env, outside Authelia/CrowdSec. HostPort/LAN reachability has a live-verification caveat in `docs/deep-dives/network-policies-and-egress.md`.
+**OpenCanary.** `targets/srv0/chart/templates/apps/opencanary.yaml` runs in **`apps-privileged`** with hostPorts 21 FTP, 3306 MySQL, 5000 VNC, 8082 HTTP proxy, 9418 Git. Its WebhookHandler posts `%(message)s` to `https://ntfy.sh/<openCanary.ntfySecretTopic>` (title `OpenCanary on srv0`, priority `high`); the topic comes from `openCanary.ntfySecretTopic` (`openssl rand -base64 32` hint), no token. `opencanary-egress` is standalone: DNS to kube-dns + public TCP 443 with RFC1918 excluded; excluded from broad app policies, no proxy env, outside Authelia/CrowdSec. HostPort/LAN reachability has a live-verification caveat in `docs/deep-dives/network-policies-and-egress.md`.
 
 ---
 
@@ -377,7 +379,7 @@ The repo shows image pin, restarts, explicit enabling, and `defaultConfig`/`fall
 
 ### 7.1 Falco
 
-`targets/srv0/k3s-base/templates/falco.yaml` installs upstream `falco` `9.2.2` (image `falco 0.45.2`) in `platform`: **modern eBPF** (`modern_ebpf`, `leastPrivileged: true`, CO-RE; nodes update kernels independently of K3s, so no per-kernel module build); SELinux `spc_t`; tolerates all nodes; only CRI socket `/run/k3s/containerd/containerd.sock`; `collectors.kubernetes.enabled: false` (no cluster-wide RBAC metacollector; CRI enriches namespace/pod); `tty: true` flushes each event immediately; `priority: notice`; `json_output: true`; `falcoctl.artifact.follow.enabled: false` with pinned `falco-rules:5` installed at start; custom rules from `files/falco/custom-rules.yaml`; metrics (`outputRule`, rule/kernel counters) + ServiceMonitor `interval: 60s` scraped by Alloy as job `falco-metrics` on `:8765`; `allow-falco-metrics-ingress` allows only `platform` Alloy pods.
+`targets/srv0/chart/templates/base/security/falco.yaml` installs upstream `falco` `9.2.2` (image `falco 0.45.2`) in `platform`: **modern eBPF** (`modern_ebpf`, `leastPrivileged: true`, CO-RE; nodes update kernels independently of K3s, so no per-kernel module build); SELinux `spc_t`; tolerates all nodes; only CRI socket `/run/k3s/containerd/containerd.sock`; `collectors.kubernetes.enabled: false` (no cluster-wide RBAC metacollector; CRI enriches namespace/pod); `tty: true` flushes each event immediately; `priority: notice`; `json_output: true`; `falcoctl.artifact.follow.enabled: false` with pinned `falco-rules:5` installed at start; custom rules from `files/falco-custom-rules.yaml`; metrics (`outputRule`, rule/kernel counters) + ServiceMonitor `interval: 60s` scraped by Alloy as job `falco-metrics` on `:8765`; `allow-falco-metrics-ingress` allows only `platform` Alloy pods.
 
 Path: Falco writes JSON events to pod stdout → Alloy logs tails node `/var/log` and pushes to Loki with `namespace=platform, app=falco, container=falco` → Grafana `FalcoCriticalEvent` queries Loki, filters `priority=~"Emergency|Alert|Critical|Error"`, counts over 5m grouped by namespace/pod/rule/process, waits `for: 1m`, and uses the normal Grafana→ntfy contact point (`srv0_services_grafana`). `FalcoDetectionDegraded` separately watches missing `up{job="falco-metrics"}`, scrape down, and `falcosecurity_scap_n_drops_total` increases. Warning/Notice events do not fire `FalcoCriticalEvent`.
 
@@ -412,79 +414,32 @@ vps0's CrowdSec container tails `/var/log/traefik/access.log` and listens for Ap
 
 ## 8. End-to-end traces
 
-### 8.1 Grafana metric alert → phone
-
-Example: `CertificateUnhealthy` or `KubeContainerProblem`.
-
-1. Alloy metrics scrapes the cert-manager ServiceMonitor or KSM every 60s and
-   remote-writes to Prometheus.
-2. Grafana evaluates the group every 1m: instant query with `bool` (1/0),
-   Reduce last, Threshold `> 0`, pending 15m (cert) or 10m (container).
-   Resolving sends a resolution message.
-3. Firing alerts keep labels (namespace/name/pod/container), match policy
-   `group_by [alertname, namespace]`, and after up to 30s `group_wait` POST
-   the webhook to
-   `http://ntfy.base.svc.cluster.local:3000/srv0_services_grafana?template=grafana`
-   with Bearer write-only token; ntfy formats title/message via `grafana`
-   template and `$labels` summary names the resource.
-4. Phone ntfy app connected to `https://ntfy.<SERVICES_DOMAIN>` and subscribed
-   to `srv0_services_grafana` with a read-capable account receives it; repeats
-   every 4h while firing.
-5. No ntfy.sh fallback from Grafana: if self-hosted ntfy is down the webhook
-   fails; Uptime Kuma on vps0 detects `/v1/health` failure and alerts via
-   ntfy.sh. If Prometheus is down, `execErrState: Error` yields
-   `DatasourceError` through the same contact point. A stuck Grafana alert
-   scheduler with healthy `/api/health` is an accepted gap
-   (`docs/reference/operations.md`).
-
-### 8.2 SSH login to vps0 → logtfy → ntfy
-
-1. `sshd` on vps0 writes the login to journald (`/var/log/journal`).
-2. vps0 logtfy mounts that journal read-only; `ssh_logins` has `loggerArg:
-   "ssh"`, `ntfyTopic: "logtfy"`.
-3. It matches the login (logic inside the image) and builds
-   `vps0_services_+logtfy` = `vps0_services_logtfy` on default `ntfy_home`
-   (`https://ntfy.home.<BASE_SERVICES_DOMAIN>`).
-4. HTTPS reaches vps0 Traefik → public-exposure tunnel → srv0 Traefik `home.*`
-   → `ntfy` Service; ntfy verifies the write-only token and publishes.
-5. Read-capable subscriber sees it. If self-hosted publish fails (e.g. srv0
-   down), fallback posts to `<NTFY_FALLBACK_PREFIX>logtfy` on `ntfy.sh` with
-   no auth. srv0 SSH/Authelia logins use in-cluster `srv0_services_logtfy`
-   (fallback `<NTFY_FALLBACK_PREFIX>logtfy` through Squid's `.ntfy.sh` ACL).
-
-### 8.3 Preboot handshake → ntfy.sh fallback
-
-1. The initramfs preboot client (`10.99.0.4`) handshakes with the vps0 tunnel
-   hub; details in [Public-exposure tunnel](public-exposure-tunnel.md).
-2. vps0 `public-exposure-watch` runs `watch.sh`: every 10s it reads the preboot
-   peer's latest handshake, primes on first observation, applies a 30-minute
-   cooldown, and prints `PREBOOT handshake:
-   public-exposure-preboot-client-wg online`.
-3. vps0 logtfy `generic_logs` instance `public_exposure_preboot` watches
-   `public-exposure-watch stderr2stdout`, matches `PREBOOT handshake`, applies
-   configured title/message, targets suffix `logtfy`.
-4. It first tries `vps0_services_logtfy` at `ntfy.home`. During preboot
-   srv0/K3s/ntfy are down, so that fails and logtfy posts to `ntfy.sh` topic
-   `<NTFY_FALLBACK_PREFIX>logtfy` with no auth.
-5. The phone must subscribe to that public topic on `ntfy.sh`; keep the
-   trailing `_` in the prefix.
-
-### 8.4 Falco critical event → Loki → Grafana → ntfy
-
-1. A syscall matches a Falco rule with priority
-   Error/Critical/Alert/Emergency; modern eBPF captures it, CRI adds
-   namespace/pod/container, Falco writes JSON to stdout (`tty: true` flushes).
-2. Alloy logs tails node `/var/log` and pushes to Loki with
-   `namespace=platform, app=falco, container=falco`.
-3. Grafana `FalcoCriticalEvent` queries Loki over 5m, filters
-   `priority=~"Emergency|Alert|Critical|Error"`, maps fields to
-   namespace/pod/rule_name/proc_name, thresholds > 0 after `for: 1m`, fires
-   with a summary naming them.
-4. Notification uses the normal policy/contact point to
-   `srv0_services_grafana` on self-hosted ntfy with the write-only token →
-   phone. `FalcoDetectionDegraded` independently watches sensor health/drops.
-
----
+- **Grafana metric alert → phone:** Alloy metrics scrapes certificate/KSM
+  every 60s → Prometheus remote-write → Grafana evaluates every 1m (instant
+  `bool` query, Reduce last, threshold `>0`, pending 10–15m) → policy groups
+  by alertname/namespace and POSTs after up to 30s `group_wait` to
+  `ntfy.base.svc.cluster.local:3000/srv0_services_grafana?template=grafana`
+  with a write-only Bearer token → phone subscribed to `srv0_services_grafana`
+  on `https://ntfy.<SERVICES_DOMAIN>`. Repeats every 4h while firing; resolution
+  messages send. Grafana has no ntfy.sh fallback (self-hosted ntfy outage is
+  detected by Uptime Kuma; Prometheus outage produces `DatasourceError` through
+  the same contact point; a stuck scheduler with healthy `/api/health` is an
+  accepted gap).
+- **SSH login → logtfy → ntfy:** vps0 journald login → logtfy `ssh_logins`
+  module (`loggerArg: ssh`, `ntfyTopic: logtfy`) → `vps0_services_logtfy` over
+  the tunnel to self-hosted ntfy; on publish failure fallback posts to
+  `<fallbackPrefix>logtfy` on ntfy.sh without auth. srv0 logins use
+  `srv0_services_logtfy` with the same fallback through Squid.
+- **Preboot handshake:** initramfs peer `10.99.0.4` handshakes → vps0
+  `watch.sh` prints `PREBOOT handshake: ...` (30-min cooldown) → logtfy
+  `public_exposure_preboot` matches `PREBOOT handshake` → self-hosted ntfy is
+  down during preboot, so fallback posts to `<fallbackPrefix>logtfy` on ntfy.sh.
+  Subscribe to that public topic; keep the trailing `_`.
+- **Falco critical event:** syscall matches rule priority Error/Critical/Alert/
+  Emergency on modern eBPF → CRI adds pod fields → JSON stdout → Alloy logs to
+  Loki `namespace=platform, app=falco, container=falco` → Grafana
+  `FalcoCriticalEvent` queries Loki 5m, filters priorities, `for: 1m` → normal
+  contact point → phone. `FalcoDetectionDegraded` watches sensor/drop health.
 
 ## 9. Troubleshooting: "why didn't I get an alert?"
 
@@ -563,9 +518,11 @@ kubectl -n apps get secret logtfy-config -o jsonpath='{.data.logtfy\.json}' \
 
 # Grafana API (password from env; never log it)
 kubectl -n base port-forward svc/grafana 3000:80
-curl -s -u "admin:$GRAFANA_ADMIN_PASSWORD" \
+GRAFANA_PW="$(yq -r '.grafana.adminPassword' config/srv0/values.yaml)"
+curl -s -u "admin:$GRAFANA_PW" \
   http://localhost:3000/api/prometheus/grafana/api/v1/rules | jq .
-curl -s -u "admin:$GRAFANA_ADMIN_PASSWORD" \
+GRAFANA_PW="$(yq -r '.grafana.adminPassword' config/srv0/values.yaml)"
+curl -s -u "admin:$GRAFANA_PW" \
   http://localhost:3000/api/alertmanager/grafana/api/v2/alerts | jq .
 
 # Prometheus config/readiness, NetworkPolicy, Falco triage
@@ -598,28 +555,28 @@ Do not run `docker compose config` or print container env/`/logtfy/config.json` 
 
 | Concern | File |
 |---|---|
-| k8s-monitoring chart CR | `targets/srv0/k3s-base/templates/k8s-monitoring.yaml` |
-| Prometheus chart CR + data PVC | `targets/srv0/k3s-base/templates/prometheus.yaml` |
-| Loki chart CR + storage | `targets/srv0/k3s-base/templates/loki.yaml` |
-| Grafana native resources, alert ConfigMaps/Secret, dashboard download script | `targets/srv0/k3s-base/templates/grafana.yaml`, `targets/srv0/k3s-base/files/grafana/download-dashboards.sh` |
-| Observability NetworkPolicies | `targets/srv0/k3s-base/templates/monitoring-network-policies.yaml` |
-| Alloy dependencies/static DaemonSet values | `targets/srv0/k3s-base/Chart.yaml`, `values.yaml` |
-| Shared Alloy ServiceAccount/ClusterRole/Binding | `targets/srv0/k3s-base/templates/alloy-rbac.yaml` |
-| Grafana rules/policies | `targets/srv0/k3s-base/files/alerting/grafana-{rules,policies}.yaml` |
-| ntfy Deployment/Service/PVC/auth/server/NetworkPolicy | `targets/srv0/k3s-base/templates/ntfy.yaml` |
-| Public routes for ntfy/grafana | `targets/srv0/k3s-edge/values.yaml` |
-| srv0 logtfy config/RBAC/Deployment/PVC mount | `targets/srv0/k3s-apps/templates/logtfy.yaml` |
-| Host journal PV/PVC | `targets/srv0/k3s-base/templates/host-volumes.yaml`, `k3s-common/templates/_paths.tpl` |
-| Proxy env/`NO_PROXY`/strict ACL | `targets/srv0/k3s-common/templates/_proxy.tpl`, `k3s-base/templates/egress-proxy.yaml`, `k3s-apps/templates/egress-proxy-env.yaml` |
-| vps0 logtfy/proxy/Uptime Kuma/preboot watch | `targets/vps0/compose/compose.yaml`, `config_template/compose.env`, `compose/files/public-exposure/watch.sh` |
-| Falco chart/metrics policy/custom rules | `targets/srv0/k3s-base/templates/falco.yaml`, `files/falco/custom-rules.yaml` |
+| k8s-monitoring chart CR | `targets/srv0/chart/templates/base/observability/k8s-monitoring.yaml` |
+| Prometheus chart CR + data PVC | `targets/srv0/chart/templates/base/observability/prometheus.yaml` |
+| Loki chart CR + storage | `targets/srv0/chart/templates/base/observability/loki.yaml` |
+| Grafana native resources, alert ConfigMaps/Secret, dashboard download script | `targets/srv0/chart/templates/base/observability/grafana.yaml`, `targets/srv0/chart/files/grafana-download-dashboards.sh` |
+| Observability NetworkPolicies | `targets/srv0/chart/templates/base/network/monitoring-network-policies.yaml` |
+| Alloy dependencies/static DaemonSet values | `targets/srv0/chart/Chart.yaml`, `values.yaml` |
+| Shared Alloy ServiceAccount/ClusterRole/Binding | `targets/srv0/chart/templates/base/observability/alloy-rbac.yaml` |
+| Grafana rules/policies | `targets/srv0/chart/files/alerting/grafana-{rules,policies}.yaml` |
+| ntfy Deployment/Service/PVC/auth/server/NetworkPolicy | `targets/srv0/chart/templates/base/services/ntfy.yaml` |
+| Public routes for ntfy/grafana | `targets/srv0/chart/values.yaml` |
+| srv0 logtfy config/RBAC/Deployment/PVC mount | `targets/srv0/chart/templates/apps/logtfy.yaml` |
+| Host journal PV/PVC | `targets/srv0/chart/templates/base/storage/host-volumes.yaml`, `chart/templates/_paths.tpl` |
+| Proxy env/`NO_PROXY`/strict ACL | `targets/srv0/chart/templates/_proxy.tpl`, `chart/templates/base/network/egress-proxy.yaml`, `chart/templates/base/network/egress-proxy-env.yaml` |
+| vps0 logtfy/proxy/Uptime Kuma/preboot watch | `targets/vps0/compose/compose.{configs,edge,apps}.yaml`, `config_template/compose.env`, `compose/files/public-exposure/watch.sh` |
+| Falco chart/metrics policy/custom rules | `targets/srv0/chart/templates/base/security/falco.yaml`, `files/falco-custom-rules.yaml` |
 | Falco triage skill | `.agents/skills/falco-exception-triage/SKILL.md` |
-| OpenCanary honeypot/egress/webhook | `targets/srv0/k3s-apps/templates/opencanary.yaml` |
-| CrowdSec srv0/vps0 | `targets/srv0/k3s-base/templates/crowdsec*.yaml`, `platform-egress.yaml`, `targets/vps0/compose/compose.yaml`, `compose/files/crowdsec/*` |
-| VPN `conn-notify` | `targets/srv0/k3s-base/templates/vpn.yaml`, `files/ra-amneziawg-notify.sh` |
-| Renovate runner/notifier | `targets/srv0/k3s-base/templates/renovate.yaml`, `files/renovate-{run.sh,notify.js}` |
-| cert-manager metrics/health exporter | `targets/srv0/k3s-base/templates/{cert-manager,infra-health-exporter}.yaml` |
-| Authelia log level/health bypass | `targets/srv0/k3s-base/templates/authelia.yaml`, `targets/vps0/compose/files/authelia/configuration.base.yml` |
+| OpenCanary honeypot/egress/webhook | `targets/srv0/chart/templates/apps/opencanary.yaml` |
+| CrowdSec srv0/vps0 | `targets/srv0/chart/templates/base/security/crowdsec*.yaml`, `targets/srv0/chart/templates/base/network/egress-platform.yaml`, `targets/vps0/compose/compose.{edge,configs}.yaml`, `compose/files/crowdsec/*` |
+| VPN `conn-notify` | `targets/srv0/chart/templates/base/services/vpn.yaml`, `files/ra-amneziawg-notify.sh` |
+| Renovate runner/notifier | `targets/srv0/chart/templates/base/services/renovate.yaml`, `files/renovate-{run.sh,notify.js}` |
+| cert-manager metrics/health exporter | `targets/srv0/chart/templates/base/security/cert-manager.yaml`, `observability/infra-health-exporter.yaml` |
+| Authelia log level/health bypass | `targets/srv0/chart/templates/base/security/authelia/`, `targets/vps0/authelia/configuration.base.yml` |
 
 Things that silently break observability if changed accidentally:
 
@@ -641,7 +598,7 @@ Things that silently break observability if changed accidentally:
   consumer Secret/redeploy causes 401s; weakening `deny-all`/`auth-access`
   opens read/write access; startup-read config needs a pod roll; removing the
   public `ntfy` edge route breaks phone access and vps0 logtfy/CrowdSec
-  publishing; changing `NTFY_FALLBACK_PREFIX` or its trailing `_` silently
+  publishing; changing `ntfy.fallbackPrefix` or its trailing `_` silently
   moves fallback alerts away from subscribers; repairing
   `allow-notification-ingress` requires matching publisher labels/namespaces on
   both egress and ingress.

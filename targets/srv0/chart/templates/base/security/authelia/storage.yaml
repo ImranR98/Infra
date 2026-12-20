@@ -1,0 +1,28 @@
+# Authelia PostgreSQL and session PVCs.
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: authelia-db-pvc
+  namespace: base
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: nfs-apps
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: authelia-session-pvc
+  namespace: base
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: nfs-apps

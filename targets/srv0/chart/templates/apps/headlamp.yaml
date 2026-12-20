@@ -1,0 +1,155 @@
+---
+# OIDC credentials for the Headlamp backend. Keys are env-style because the
+# native Deployment consumes them via envFrom; the client secret never lands in
+# the Deployment spec.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: headlamp-oidc
+  namespace: apps
+type: Opaque
+stringData:
+  OIDC_CLIENT_ID: "headlamp"
+  OIDC_CLIENT_SECRET: "{{ .Values.authelia.oidcClients.headlamp.clientSecret }}"
+  OIDC_ISSUER_URL: "https://auth.{{ .Values.platform.domain }}"
+  OIDC_SCOPES: "openid profile email groups"
+  OIDC_CALLBACK_URL: "https://k8s.{{ .Values.platform.domain }}/oidc-callback"
+  OIDC_USE_PKCE: "true"
+---
+# Read-only ClusterRole for Headlamp's ServiceAccount.
+# Aggregates the built-in 'view' role (read-only on most resources, NO Secrets)
+# plus any roles labeled rbac.authorization.k8s.io/aggregate-to-view (e.g.
+# cert-manager-view). NOTE: when aggregationRule is set, the cluster's RBAC
+# controller REPLACES this role's rules with the aggregated result, so
+# additional permissions must live in separate labeled roles (see
+# headlamp-readonly-nodes below). Any write verb is implicitly denied.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: headlamp-readonly
+aggregationRule:
+  clusterRoleSelectors:
+    - matchLabels:
+        rbac.authorization.k8s.io/aggregate-to-view: "true"
+---
+# Cluster-scoped resources the built-in view role does not cover (nodes).
+# The aggregate-to-view label merges these rules into headlamp-readonly
+# (and into the built-in 'view' role; nothing binds 'view' in this cluster).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: headlamp-readonly-nodes
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "nodes/status"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: headlamp
+  namespace: apps
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: headlamp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: headlamp-readonly
+subjects:
+  - kind: ServiceAccount
+    name: headlamp
+    namespace: apps
+---
+# Headlamp runs on runc (demoted from the low-priority microVM set) as a
+# native Deployment.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: headlamp
+  namespace: apps
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: headlamp
+      app.kubernetes.io/name: headlamp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: headlamp
+        app.kubernetes.io/name: headlamp
+        egress-proxy: "true"
+      annotations:
+        checksum/headlamp-oidc: {{ .Values.authelia.oidcClients.headlamp.clientSecret | sha256sum }}
+    spec:
+      serviceAccountName: headlamp
+      automountServiceAccountToken: true
+      containers:
+        - name: headlamp
+          image: ghcr.io/headlamp-k8s/headlamp:v0.46.0@sha256:8a0ef97527544baa2b35825940ddf4db6e2d09c30cd5aa31fd269ff604cc8b75
+          args:
+            - -in-cluster
+            - -in-cluster-context-name=main
+            - -plugins-dir=/headlamp/plugins
+            - -session-ttl=86400
+            - -unsafe-use-service-account-token
+            - -oidc-client-id=$(OIDC_CLIENT_ID)
+            - -oidc-client-secret=$(OIDC_CLIENT_SECRET)
+            - -oidc-idp-issuer-url=$(OIDC_ISSUER_URL)
+            - -log-level=debug
+          env:
+{{ include "infra.proxyEnv" . | indent 12 }}
+          envFrom:
+            - secretRef:
+                name: headlamp-oidc
+          ports:
+            - containerPort: 4466
+              name: http
+          securityContext:
+            runAsNonRoot: true
+            privileged: false
+            runAsUser: 100
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 1
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 1
+            failureThreshold: 3
+          volumeMounts:
+            - {name: headlamp-tmp, mountPath: /tmp}
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+      volumes:
+        - name: headlamp-tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: headlamp
+  namespace: apps
+spec:
+  selector:
+    app.kubernetes.io/instance: headlamp
+    app.kubernetes.io/name: headlamp
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

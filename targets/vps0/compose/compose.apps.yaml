@@ -1,0 +1,570 @@
+# vps0 applications and supporting services (Plausible, Send, Shlink, media/
+# utility apps, logtfy, optional D4TA agent). Included by compose.yaml.
+x-logging: &logging
+  options:
+    max-size: 10m
+    max-file: 5
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+
+# Config files inlined so docker compose interpolates ${VARS} natively from
+# config/vps0/compose.env (--env-file). Verbatim files live under ./files/,
+# the public-exposure tunnel conf as a real 0600 file under
+# ../../../config/vps0/public-exposure/.
+
+services:
+
+  plausible-db:
+    image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+    container_name: plausible-db
+    user: "$MY_UID:$MY_UID"
+    restart: unless-stopped
+    mem_limit: 512M
+    cpus: 1.0
+    volumes:
+      - ${COMPOSE_STATE_DIR}/plausible/db:/var/lib/postgresql/data
+    environment:
+      - PGDATA=/var/lib/postgresql/data/pg19
+      - POSTGRES_PASSWORD=$PLAUSIBLE_DB_PASSWORD
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      start_period: 1m
+    networks:
+      - plausible
+    logging: *logging
+
+  plausible-events-db:
+    image: clickhouse/clickhouse-server:26.12.1.2964-alpine@sha256:942b72bc8e896a5e58a562bcf3d8d2ef7176894e7233dff07c5c6bbdad5eb9f0
+    restart: unless-stopped
+    mem_limit: 4G
+    cpus: 2.0
+    container_name: plausible-events-db
+    depends_on:
+      state-fixperms:
+        condition: service_completed_successfully
+    networks:
+      - plausible
+    volumes:
+      - ${COMPOSE_STATE_DIR}/plausible/event_data:/var/lib/clickhouse
+      - ${COMPOSE_STATE_DIR}/plausible/event_logs:/var/log/clickhouse-server
+      - ./files/plausible/clickhouse-config.xml:/etc/clickhouse-server/config.d/clickhouse-config.xml:ro
+      - ./files/plausible/clickhouse-low-resources.xml:/etc/clickhouse-server/users.d/low-resources.xml:ro
+    environment:
+      - CLICKHOUSE_SKIP_USER_SETUP=1
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 -O - http://127.0.0.1:8123/ping || exit 1"]
+      start_period: 1m
+    logging: *logging
+    # One-shot: chowns the state dirs of the containers that run as a FIXED
+    # non-MY_UID user (ClickHouse 101, Plausible 999) — self-heals ownership
+    # drift (e.g. a host-side chown). Re-runs on every up after a down.
+
+  state-fixperms:
+    image: alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+    container_name: state-fixperms
+    restart: no
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - FOWNER
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges
+    volumes:
+      - ${COMPOSE_STATE_DIR}/plausible/event_data:/var/lib/clickhouse
+      - ${COMPOSE_STATE_DIR}/plausible/event_logs:/var/log/clickhouse-server
+      - ${COMPOSE_STATE_DIR}/plausible/data:/var/lib/plausible
+      - ${COMPOSE_STATE_DIR}/send/uploads:/var/lib/send
+    command: chown -R 101:101 /var/lib/clickhouse /var/log/clickhouse-server && chown -R 999:999 /var/lib/plausible && chown -R 1000:1000 /var/lib/send
+
+  plausible:
+    image: ghcr.io/plausible/community-edition:v3.2.2@sha256:f92a0d7f608187ae6163fb9a033281d0a0c1d4fcb895205676432eff82c9aec4
+    restart: unless-stopped
+    mem_limit: 768M
+    cpus: 1.0
+    container_name: plausible
+    <<: *hardening
+    command: sh -c "for i in \$(seq 1 30); do /entrypoint.sh db createdb 2>/dev/null && break; sleep 2; done && /entrypoint.sh db migrate && /entrypoint.sh run"
+    depends_on:
+      state-fixperms:
+        condition: service_completed_successfully
+      traefik:
+        condition: service_started
+      plausible-db:
+        condition: service_healthy
+      plausible-events-db:
+        condition: service_healthy
+    networks:
+      - traefik
+      - plausible
+    volumes:
+      - ${COMPOSE_STATE_DIR}/plausible/data:/var/lib/plausible
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    environment:
+      - BASE_URL=https://plausible.$BASE_SERVICES_DOMAIN
+      - SECRET_KEY_BASE=$PLAUSIBLE_SECRET_KEY
+      - TOTP_VAULT_KEY=$PLAUSIBLE_TOTP_VAULT_KEY
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.plausible.rule=Host(`plausible.$BASE_SERVICES_DOMAIN`) && !PathRegexp(`^/[^/]+/export`)"
+      - "traefik.http.routers.plausible.entrypoints=websecure"
+      - "traefik.http.routers.plausible.tls=true"
+      - "traefik.http.routers.plausible.middlewares=crowdsec-bouncer@file"
+      - "traefik.http.services.plausible.loadbalancer.server.port=8000"
+    logging: *logging
+
+    # timvisee/send - temporary encrypted file sharing. Uploads are protected by
+    # Authelia; share/download links are public by design.
+
+  send-redis:
+    image: valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+    container_name: send-redis
+    <<: *hardening
+    restart: unless-stopped
+    mem_limit: 128M
+    cpus: 0.25
+    command: ["valkey-server", "--appendonly", "yes"]
+    volumes:
+      - send-redis:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - send
+    logging: *logging
+
+  send:
+    image: registry.gitlab.com/timvisee/send:v3.5.2@sha256:df7de33c9cdedc2cfd15500d739acfcd55f1f56bfd0d64bfcbe8098b7c34b0ae
+    container_name: send
+    <<: *hardening
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    mem_limit: 768M
+    cpus: 1.0
+    depends_on:
+      send-redis:
+        condition: service_healthy
+      state-fixperms:
+        condition: service_completed_successfully
+      traefik:
+        condition: service_started
+    environment:
+      - BASE_URL=https://send.$CLOUD_SERVICES_DOMAIN
+      - PORT=1443
+      - NODE_ENV=production
+      - REDIS_HOST=send-redis
+      - REDIS_PORT=6379
+      - FILE_DIR=/uploads
+      - MAX_FILE_SIZE=$SEND_MAX_FILE_SIZE
+      - MAX_EXPIRE_SECONDS=$SEND_MAX_EXPIRE_SECONDS
+      - DEFAULT_EXPIRE_SECONDS=$SEND_DEFAULT_EXPIRE_SECONDS
+      - MAX_DOWNLOADS=$SEND_MAX_DOWNLOADS
+      - DEFAULT_DOWNLOADS=$SEND_DEFAULT_DOWNLOADS
+      - EXPIRE_TIMES_SECONDS=$SEND_EXPIRE_TIMES_SECONDS
+      - DOWNLOAD_COUNTS=$SEND_DOWNLOAD_COUNTS
+    volumes:
+      - ${COMPOSE_STATE_DIR}/send/uploads:/uploads
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:1443/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    labels:
+      - "traefik.docker.network=traefik"
+      - "traefik.enable=true"
+      - "traefik.http.routers.send.rule=Host(`send.$CLOUD_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.send.priority=100"
+      - "traefik.http.routers.send.entryPoints=websecure"
+      - "traefik.http.routers.send.tls.certresolver=le"
+      - "traefik.http.routers.send.tls=true"
+      - "traefik.http.routers.send.middlewares=crowdsec-bouncer@file,authelia@file,geoblock@file"
+      - "traefik.http.routers.send.service=send"
+      - "traefik.http.services.send.loadbalancer.server.port=1443"
+      - 'traefik.http.routers.send-public.rule=Host(`send.$CLOUD_SERVICES_DOMAIN`) && (PathPrefix(`/download`) || PathPrefix(`/api/download`) || PathPrefix(`/api/exists`) || PathPrefix(`/api/metadata`) || PathPrefix(`/api/filelist`) || PathPrefix(`/api/password`) || PathPrefix(`/api/params`) || PathPrefix(`/api/info`) || PathPrefix(`/api/report`) || PathPrefix(`/error`) || PathPrefix(`/unsupported`) || PathPrefix(`/app.webmanifest`) || PathPrefix(`/config`) || PathPrefix(`/__`) || PathPrefix(`/images`) || PathPrefix(`/fonts`) || PathPrefix(`/locales`) || PathRegexp(`^/[^/]+\.(js|css|map|woff2?|png|svg|ico|json|webmanifest|txt)$`))'
+      - "traefik.http.routers.send-public.entryPoints=websecure"
+      - "traefik.http.routers.send-public.tls.certresolver=le"
+      - "traefik.http.routers.send-public.tls=true"
+      - "traefik.http.routers.send-public.middlewares=crowdsec-bouncer@file,geoblock@file"
+      - "traefik.http.routers.send-public.priority=200"
+      - "traefik.http.routers.send-public.service=send"
+    networks:
+      - traefik
+      - send
+    logging: *logging
+
+    # MeTube - YouTube Downloader
+
+  metube:
+    image: ghcr.io/alexta69/metube:2026.12.17@sha256:a1e9f7e68fe269eaacd4d6cead981dc2c740f8fe338e1064041a61bd80f65bf8
+    container_name: metube
+    <<: *hardening
+    volumes:
+      - ${COMPOSE_STATE_DIR}/metube:/downloads
+    networks:
+      - traefik
+    depends_on:
+      - traefik
+    restart: unless-stopped
+        # yt-dlp's Deno-based JS challenge solver needs ~250M RSS on top of the app.
+        # At 384M it was OOM-killed and downloads failed with "No video formats found".
+        # 3G leaves ample headroom for concurrent downloads; page cache dominates peaks.
+    mem_limit: 3G
+    cpus: 1.0
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.metube.rule=Host(`ytdl.$CLOUD_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.metube.entrypoints=websecure"
+      - "traefik.http.routers.metube.tls.certresolver=le"
+      - "traefik.http.routers.metube.tls=true"
+      - "traefik.http.routers.metube.middlewares=crowdsec-bouncer@file,authelia@file"
+      - "traefik.http.services.metube.loadbalancer.server.port=8081"
+    logging: *logging
+
+    # Obtainium Apps
+
+  obtainium-apps:
+    container_name: obtainium-apps
+    <<: *hardening
+    image: ghcr.io/imranr98/apps.obtainium.imranr.dev:latest@sha256:e24a958b366dd0e30074548a83622e1574768423699bc53b10f21ac5e12ba1df
+    depends_on:
+      - traefik
+        # Fetch Plausible stats over the local edge, not Cloudflare (Bot Fight Mode
+        # can't be skipped there and would challenge this server-side request).
+    extra_hosts:
+      - "plausible.${BASE_SERVICES_DOMAIN}:host-gateway"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.obtainium-apps.rule=Host(`apps.obtainium.$BASE_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.obtainium-apps.entrypoints=websecure"
+      - "traefik.http.routers.obtainium-apps.tls.certresolver=le"
+      - "traefik.http.routers.obtainium-apps.tls=true"
+      - "traefik.http.routers.obtainium-apps.middlewares=crowdsec-bouncer@file"
+      - "traefik.http.services.obtainium-apps.loadbalancer.server.port=8080"
+    networks:
+      - traefik
+    restart: unless-stopped
+    mem_limit: 192M
+    cpus: 0.5
+    logging: *logging
+
+    # IKOM - Kitchen order manager
+
+  ikom:
+    container_name: ikom
+    <<: *hardening
+    image: ghcr.io/imranr98/order-manager:latest@sha256:5156a17d6f1826f64d496f104e256bf6efbfa0379b053b8799e1d59a5f402164
+    depends_on:
+      - traefik
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.ikom.rule=Host(`ikom.$CLOUD_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.ikom.entrypoints=websecure"
+      - "traefik.http.routers.ikom.tls.certresolver=le"
+      - "traefik.http.routers.ikom.tls=true"
+      - "traefik.http.routers.ikom.middlewares=crowdsec-bouncer@file,authelia@file"
+      - "traefik.http.routers.ikom-redirect.rule=Host(`ikom.$BASE_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.ikom-redirect.entryPoints=websecure"
+      - "traefik.http.routers.ikom-redirect.tls.certresolver=le"
+      - "traefik.http.routers.ikom-redirect.tls=true"
+      - "traefik.http.routers.ikom-redirect.middlewares=ikom-redirect-rewrite"
+      - 'traefik.http.middlewares.ikom-redirect-rewrite.redirectregex.regex=^https://ikom\.$BASE_SERVICES_DOMAIN/(.*)'
+      - 'traefik.http.middlewares.ikom-redirect-rewrite.redirectregex.replacement=https://ikom.$CLOUD_SERVICES_DOMAIN/$${1}'
+      - 'traefik.http.middlewares.ikom-redirect-rewrite.redirectregex.permanent=true'
+      - "traefik.http.services.ikom.loadbalancer.server.port=3000"
+    volumes:
+      - "${COMPOSE_STATE_DIR}/ikom:/app/data"
+    networks:
+      - traefik
+    restart: unless-stopped
+    mem_limit: 128M
+    cpus: 0.5
+    logging: *logging
+
+    # Attention Game
+
+  attentiongame:
+    container_name: attentiongame
+    <<: *hardening
+    image: imranrdev/attentiongame:latest@sha256:452f7e070aefdcf93339765ad40f04a3c755dd35365d399714519b82a2b2bd59
+    user: "$MY_UID:$MY_UID"
+    depends_on:
+      - traefik
+    volumes:
+      - ${COMPOSE_STATE_DIR}/attentiongame:/app/stories/private
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.attentiongame.rule=Host(`attentiongame.$CLOUD_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.attentiongame.entrypoints=websecure"
+      - "traefik.http.routers.attentiongame.tls.certresolver=le"
+      - "traefik.http.routers.attentiongame.tls=true"
+      - "traefik.http.routers.attentiongame.middlewares=crowdsec-bouncer@file"
+      - "traefik.http.services.attentiongame.loadbalancer.server.port=3000"
+    networks:
+      - traefik
+    restart: unless-stopped
+    mem_limit: 128M
+    cpus: 0.25
+    logging: *logging
+
+    # Our Times - long-term countdown timers (Authelia headers carry the identity)
+
+  our-times:
+    container_name: our-times
+    <<: *hardening
+    image: ghcr.io/imranr98/our-times:latest@sha256:3143de67145848c84678efb298c66efb67b21d287d604bdc960c9e2a7bc508bf
+    user: "$MY_UID:$MY_UID"
+    depends_on:
+      - traefik
+    environment:
+      - PORT=3000
+      - PUBLIC_URL=https://times.$CLOUD_SERVICES_DOMAIN
+    volumes:
+      - ${COMPOSE_STATE_DIR}/our-times:/app/data
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.our-times.rule=Host(`times.$CLOUD_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.our-times.entrypoints=websecure"
+      - "traefik.http.routers.our-times.tls.certresolver=le"
+      - "traefik.http.routers.our-times.tls=true"
+      - "traefik.http.routers.our-times.middlewares=crowdsec-bouncer@file,authelia@file,geoblock@file"
+            # PWA shell assets must be fetchable without SSO (browsers request the
+            # manifest/service worker without credentials); the app serves them
+            # header-free and only caches static files.
+      - "traefik.http.routers.our-times-static.rule=Host(`times.$CLOUD_SERVICES_DOMAIN`) && (Path(`/manifest.webmanifest`) || Path(`/sw.js`) || Path(`/offline.html`) || PathPrefix(`/icons/`))"
+      - "traefik.http.routers.our-times-static.entrypoints=websecure"
+      - "traefik.http.routers.our-times-static.tls.certresolver=le"
+      - "traefik.http.routers.our-times-static.tls=true"
+      - "traefik.http.routers.our-times-static.middlewares=crowdsec-bouncer@file,geoblock@file"
+      - "traefik.http.routers.our-times-static.priority=100"
+      - "traefik.http.routers.our-times-static.service=our-times"
+      - "traefik.http.services.our-times.loadbalancer.server.port=3000"
+    networks:
+      - traefik
+    restart: unless-stopped
+    mem_limit: 256M
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
+    logging: *logging
+
+  shlink:
+    image: shlinkio/shlink:5.2.1@sha256:541d6ac3d3465e82588b716a48b3aa0d43ae5fec7c8b01ec78e8b185bef651f1
+    container_name: shlink
+    <<: *hardening
+    environment:
+      - SHORT_DOMAIN_HOST=ln.$BASE_SERVICES_DOMAIN
+      - SHORT_DOMAIN_SCHEMA=https
+      - DB_DRIVER=postgres
+      - DB_HOST=shlink-db
+      - DB_USER=postgres
+      - DB_PASSWORD=$SHLINK_DB_PASSWORD
+      - INITIAL_API_KEY=$SHLINK_API_KEY
+      - GEOLITE_LICENSE_KEY=$GEOLITE_LICENSE_KEY
+    networks:
+      - traefik
+      - shlink
+    depends_on:
+      - traefik
+      - shlink-db
+    restart: unless-stopped
+    mem_limit: 512M
+    cpus: 0.5
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.shlink.rule=Host(`ln.$BASE_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.shlink.entrypoints=websecure"
+      - "traefik.http.routers.shlink.tls.certresolver=le"
+      - "traefik.http.routers.shlink.tls=true"
+      - "traefik.http.routers.shlink.middlewares=crowdsec-bouncer@file"
+      - "traefik.http.services.shlink.loadbalancer.server.port=8080"
+    logging: *logging
+
+  shlink-db:
+    image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+    container_name: shlink-db
+    restart: unless-stopped
+    user: "$MY_UID:$MY_UID"
+    mem_limit: 256M
+    cpus: 0.5
+    volumes:
+      - ${COMPOSE_STATE_DIR}/shlink/db:/var/lib/postgresql/data
+    environment:
+      - PGDATA=/var/lib/postgresql/data/pg19
+      - POSTGRES_PASSWORD=$SHLINK_DB_PASSWORD
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      start_period: 1m
+    networks:
+      - shlink
+    logging: *logging
+
+  shlink-web-client:
+    image: shlinkio/shlink-web-client:4.9.1@sha256:732c291bcc099d6ff51038bcfba374be87494fa2916683a44d3135ea57cbe935
+    container_name: shlink-web-client
+    <<: *hardening
+    environment:
+      - SHLINK_SERVER_URL=https://ln.$BASE_SERVICES_DOMAIN
+      - SHLINK_SERVER_NAME=ln.$BASE_SERVICES_DOMAIN
+      - SHLINK_SERVER_API_KEY=$SHLINK_API_KEY
+    networks:
+      - traefik
+    depends_on:
+      - traefik
+      - shlink
+    restart: unless-stopped
+    mem_limit: 64M
+    cpus: 0.25
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.shlink-web-client.rule=Host(`ui.ln.$CLOUD_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.shlink-web-client.entrypoints=websecure"
+      - "traefik.http.routers.shlink-web-client.tls.certresolver=le"
+      - "traefik.http.routers.shlink-web-client.tls=true"
+      - "traefik.http.routers.shlink-web-client.middlewares=crowdsec-bouncer@file,authelia@file,geoblock@file"
+      - "traefik.http.services.shlink-web-client.loadbalancer.server.port=8080"
+    logging: *logging
+
+    # Dozzle - Docker container health/log viewer (headlamp equivalent for the
+    # compose stack). Read-only: talks to the dockerproxy-ui socket proxy
+    # (GET rules only), so no write access to the docker socket is exposed.
+
+  dozzle:
+    image: amir20/dozzle:v11.6.4@sha256:0e06cdeceaeae483ef5cbd373f1350a129fc4e69d32b6e4c3248017694ca7d52
+    container_name: dozzle
+    <<: *hardening
+    restart: unless-stopped
+    mem_limit: 128M
+    cpus: 0.25
+    depends_on:
+      - dockerproxy-ui
+    environment:
+      - DOCKER_HOST=unix:///socket/docker.sock
+      - DOZZLE_LEVEL=info
+      - DOZZLE_ENABLE_ACTIONS=false
+    volumes:
+      - dockerproxy-ui:/socket/:ro
+    labels:
+      - "traefik.docker.network=vps0_admin"
+      - "traefik.enable=true"
+      - "traefik.http.routers.dozzle.rule=Host(`docker.$CLOUD_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.dozzle.entrypoints=websecure"
+      - "traefik.http.routers.dozzle.tls.certresolver=le"
+      - "traefik.http.routers.dozzle.tls=true"
+      - "traefik.http.routers.dozzle.middlewares=crowdsec-bouncer@file,authelia@file,geoblock@file"
+      - "traefik.http.services.dozzle.loadbalancer.server.port=8080"
+    networks:
+      - admin
+    logging: *logging
+
+    # Uptime Kuma - Service Uptime Monitoring
+
+  uptime:
+    image: louislam/uptime-kuma:2.5.13@sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e
+    container_name: uptime
+    <<: *hardening
+    restart: unless-stopped
+    mem_limit: 512M
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "node", "-e", "const net=require('net');const s=net.connect(3001,'127.0.0.1');s.on('connect',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),4000)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      - traefik
+    environment:
+      - PUID=$MY_UID
+      - PGID=$MY_UID
+    volumes:
+      - ${COMPOSE_STATE_DIR}/uptime:/app/data/
+    labels:
+      - "traefik.docker.network=vps0_admin"
+      - "traefik.enable=true"
+      - "traefik.http.routers.uptime.rule=Host(`uptime.$CLOUD_SERVICES_DOMAIN`)"
+      - "traefik.http.routers.uptime.entrypoints=websecure"
+      - "traefik.http.routers.uptime.tls.certresolver=le"
+      - "traefik.http.routers.uptime.tls=true"
+      - "traefik.http.routers.uptime.middlewares=crowdsec-bouncer@file,authelia@file,geoblock@file"
+      - "traefik.http.services.uptime.loadbalancer.server.port=3001"
+    networks:
+      - admin
+    logging: *logging
+
+  # Supporting vps0 services: logtfy (host logs) and optional D4TA archive agent.
+  logtfy:
+    image: ghcr.io/imranr98/logtfy:latest@sha256:b1adfe744030d3b0813dbe6afa0dfcdeb9ab9eec026abcde64c391243d0c5f0d
+    container_name: logtfy
+    <<: *hardening
+    hostname: $TARGET
+    restart: unless-stopped
+    mem_limit: 256M
+    cpus: 0.5
+    depends_on:
+      - dockerproxy-logtfy
+    volumes:
+      - /var/log/journal:/var/log/journal:ro
+      - dockerproxy-logtfy:/socket/:ro
+    configs:
+      - source: logtfy_config
+        target: /logtfy/config.json
+        mode: 0400
+    environment:
+      - DOCKER_HOST=unix:///socket/docker.sock
+    logging: *logging
+
+  d4ta-agent:
+    profiles:
+      - d4ta-agent
+    image: ghcr.io/imranr98/d4ta-agent:latest@sha256:bb1160d245d1a6993753921f83cc304426c0da5aef620287304b3f5843e1076a
+    container_name: d4ta-agent
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - public-exposure-server-wg
+    user: "0:0"
+    read_only: true
+    cap_drop:
+      - ALL
+    # No DAC_READ_SEARCH: the archive job runs as root and can read its
+    # own config plus app data. 0600 Authelia/Traefik files are skipped by
+    # ignoreReadErrors instead of being captured into the archive.
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+    # agent.json must be world-readable (0644) or root-owned: the agent
+    # runs root with cap_drop ALL and no DAC_READ_SEARCH, so it cannot
+    # traverse a 0600 file owned by another UID. 0600 state files are
+    # skipped by the archive job's ignoreReadErrors.
+      - ../../../config/vps0/d4ta-agent/agent.json:/config/agent.json:ro
+      - ${COMPOSE_STATE_DIR}:/data/state:ro
+      - ${COMPOSE_STATE_DIR}/d4ta-agent:/state
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://10.99.0.1:8788/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *logging

@@ -20,11 +20,11 @@ target table shows one node.
   manually when replacing the Main-data node. The label is a singleton.
 - `descheduler` stays deployed for multi-node taint cleanup; with one node it is
   a no-op. `system-upgrade-controller` owns K3s upgrades through the
-  `server-plan`/`agent-plan` in `templates/system-upgrade.yaml`; install the
+  `server-plan`/`agent-plan` in `targets/srv0/chart/templates/base/cluster/system-upgrade.yaml`; install the
   controller with the official release manifests in
   [Operations: deploy](operations.md#deploy).
 - The admin kubeconfig is root-only; use `scripts/kubeconfig-unlock.sh`.
-- API audit logging is enabled by `scripts/k3s-audit-policy.yaml`: exec/attach/
+- API audit logging is enabled by `targets/srv0/k3s/audit-policy.yaml`: exec/attach/
   portforward are `RequestResponse`, Secrets/ConfigMaps are `Metadata` only, and
   the rest is metadata. The log is host-local at
   `/var/lib/rancher/k3s/server/logs/audit.log`, rotated by kube-apiserver
@@ -47,7 +47,7 @@ kept so additional nodes can be added. Before adding one:
 
 ### MicroVM runtime
 
-`targets/srv0/k3s-base/templates/kata-runtime.yaml` defines the
+`targets/srv0/chart/templates/base/cluster/kata-runtime.yaml` defines the
 `kata-qemu-runtime-rs` RuntimeClass (Kata Containers, QEMU runtime-rs shim).
 The runtime version is pinned by `KATA_VERSION` in `scripts/kata-runtime.sh`
 and tracked by Renovate. Nodes must carry `katacontainers.io/kata-runtime=true`;
@@ -85,7 +85,7 @@ bash scripts/kata-runtime.sh uninstall srv0
 
 A merged `KATA_VERSION` Renovate PR is inert until `install` runs on every
 Kata-labelled node and the microVM workloads are restarted to pick up the new
-runtime; `renovate-pr-ops` documents that deploy step. The script renders the
+runtime; `renovate` documents that deploy step. The script renders the
 pinned upstream `kata-deploy` chart's per-node Job templates and runs its staged
 install/cleanup actions as privileged one-shot Jobs in `kube-system` (override
 with `KATA_NAMESPACE`) with `seLinuxOptions.type: spc_t`. It deliberately does not
@@ -117,9 +117,7 @@ eBPF Falco sees the VMM process, not syscalls inside the guest.
 
 | Release | Namespaces | Contents |
 |---|---|---|
-| `srv0-base` | `base`, `platform`, `edge`, `kube-system`, `system-upgrade` | namespaces, storage, security, self-managed Traefik HelmChart, cert-manager, monitoring, NFS, Renovate, VPN |
-| `srv0-apps` | `apps`, `apps-privileged` | app workloads and the D4TA dependency |
-| `srv0-edge` | `edge` | `edge-tls`, edge Middlewares/rate limits, IngressRoutes, ExternalName aliases |
+| `srv0` | `base`, `platform`, `apps`, `apps-privileged`, `edge`, `kube-system`, `system-upgrade` | namespaces, storage, security, self-managed Traefik HelmChart, cert-manager, monitoring, NFS, Renovate, VPN, app workloads, D4TA and Alloy dependencies, `edge-tls`, edge Middlewares/rate limits, IngressRoutes, ExternalName aliases |
 
 ### Namespace and PSA model
 
@@ -145,11 +143,13 @@ baseline excludes the LAN. Without the node netns, peers fall back to a public
 relay. It keeps the rest of the pod baseline; the accepted CNI-policy bypass is
 AR-18 in [Security review](security.md#accepted-risks).
 
-Apply `base`, then `apps`, then `edge`; delete in reverse order. `base`/`apps`
-depend on the local `k3s-common` library chart; `k3s-edge` has no dependencies.
-All three use `targets/srv0/k3s-*/values.yaml` plus `config/srv0/values.yaml`.
-Upstream charts are installed as `helm.cattle.io/HelmChart` CRs, so the Helm
-release completing is not the end of the rollout.
+There is one Helm release, `srv0` in namespace `base`. Its chart is
+`targets/srv0/chart/`, with committed defaults in `chart/values.yaml` and
+machine-specific values overlaid from `config/srv0/values.yaml`. The chart
+depends on Alloy (`alloy-metrics`/`alloy-logs`) and D4TA, both built into the
+gitignored `chart/charts/`. Upstream charts are installed as
+`helm.cattle.io/HelmChart` CRs, so the outer Helm release completing is not the
+end of the rollout.
 
 ## NetworkPolicy model
 
@@ -163,7 +163,7 @@ policy.
 
 `base/egress-proxy` is an explicit HTTP(S) forward proxy with a strict allowlist
 listener (`:3128`), an arbitrary-destination listener (`:3129`, telemetry
-blocked), and `EGRESS_PROXY_MODE` (`log-only` / `enforce`). See
+blocked), and `platform.network.egressProxyMode` (`log-only` / `enforce`). See
 [Network policies and egress](../deep-dives/network-policies-and-egress.md) for the complete
 policy model, Squid ACLs, exceptions, `NO_PROXY` quirks, and
 `scripts/egress-report.sh` usage.
@@ -176,16 +176,15 @@ the Kubernetes API), `allowPrivilegeEscalation: false`, drop `ALL` capabilities
 with explicit adds, and use `RuntimeDefault` seccomp. `base`
 and `apps` enforce PSA `baseline` with `audit`/`warn: restricted`; privileged
 holdouts live in the exception namespaces. `validate.sh` checks the baseline on
-rendered native workloads in `apps` (including rendered app-template CRs);
-upstream Helm chart apps carry the same fields through their chart values and
-are verified after rollout.
+rendered native workloads in `apps`; upstream Helm chart apps carry the same
+fields through their chart values and are verified after rollout.
 
 ## Edge and routing
 
 `srv0` runs a self-managed Traefik in the `edge` namespace (the K3s addon is
-disabled; `srv0-base` installs the pinned `traefik` HelmChart CR and
-`srv0-edge` owns the routing layer; run `scripts/apply-traefik-crds.sh` before
-a Traefik bump). Traefik has one namespaced `Role`/`RoleBinding`, no
+disabled; the `srv0` chart installs the pinned `traefik` HelmChart CR and its
+edge templates own the routing layer; run `scripts/apply-traefik-crds.sh`
+before a Traefik bump). Traefik has one namespaced `Role`/`RoleBinding`, no
 `ClusterRole`, and providers watch only `edge`. Listeners:
 
 | Listener | Port | Use |
@@ -194,13 +193,13 @@ a Traefik bump). Traefik has one namespaced `Role`/`RoleBinding`, no
 | `websecure` | 443 | LAN and VPN clients |
 | `websecure-proxy` | 8443 | public-exposure tunnel traffic |
 
-`targets/srv0/k3s-edge/values.yaml` (`EDGE_ROUTES`) is the only srv0 hostname
+`targets/srv0/chart/values.yaml` (`edge.routes`) is the only srv0 hostname
 inventory. It generates the exact-SAN `edge-tls` certificate (cert-manager
 HTTP-01), one `IngressRoute` per host in `edge`, and `ExternalName` Services
 (`<NAMESPACE>-<NAME>`). Public routes attach both secure listeners; private
 routes (`exposure: private`) attach only to `websecure` and get `private-access`
-(`LAN_CIDR` + VPN subnet). `private: true` on a public host's path rule only
-prepends `private-access`. D4TA uses `EDGE_ROUTES.data`; keep
+(`platform.network.lanCidr` + VPN subnet). `private: true` on a public host's path rule only
+prepends `private-access`. D4TA uses `edge.routes.data`; keep
 `d4ta.ingress.enabled: false` (the chart host is only for `PUBLIC_URL`). See
 [Edge routing and authentication](../deep-dives/edge-and-auth.md) for the full routing,
 TLS/ACME, auth, and middleware walkthrough.
@@ -208,12 +207,12 @@ TLS/ACME, auth, and middleware walkthrough.
 ### Adding a public route
 
 1. Deploy the workload with a Service in `apps` (or `base`).
-2. Add one entry to `EDGE_ROUTES`: `exposure: public`, the `service`
+2. Add one entry to `edge.routes`: `exposure: public`, the `service`
    name/namespace/port, and the middlewares. Add path-specific `rules` only when
    needed.
 3. If the app lives on `vps0`, add its Traefik labels under the right domain.
 4. Choose auth: Authelia forward-auth, app-native auth, or private-only.
-5. Deploy `srv0-edge`; the next `edge-tls` issuance covers the new SAN.
+5. Deploy `srv0`; the next `edge-tls` issuance covers the new SAN.
 
 For private-only names set `exposure: private`; for a private path on a public
 host set `private: true` on that rule.
@@ -225,7 +224,7 @@ DaemonSet in `platform`: it reads the host system bus read-only and exposes only
 `org.bluez` at `/run/ha-dbus-proxy/bus`. HA mounts that filtered directory, not
 the host `/run/dbus` socket.
 
-The generic device plugin uses a static config rendered by the base chart:
+The generic device plugin uses a static config rendered by the srv0 chart:
 
 | Resource | Grants |
 |---|---|
@@ -235,13 +234,16 @@ The generic device plugin uses a static config rendered by the base chart:
 
 The resource names and device list are fixed in the chart; apps request them in
 their values. A hardware change updates the device list in
-`targets/srv0/k3s-base/templates/generic-device-plugin.yaml`.
+`targets/srv0/chart/templates/base/cluster/generic-device-plugin.yaml`.
 
 ## Resource sizing
 
-Every container picks a tier from `infra.resources` (shared by `k3s-base` and
-`k3s-apps` through the local `k3s-common` library chart). Raw `memory:`/`cpu:`
-keys are rejected by `validate.sh`.
+Every container picks a tier from `infra.resources` (shared helpers in
+`chart/templates/_resources.tpl`). Raw `memory:`/`cpu:` keys are rejected by
+`validate.sh` in templates and chart values; the only
+exception is the two upstream Alloy subchart resource blocks
+(`alloy-metrics`/`alloy-logs`) in `chart/values.yaml`, because upstream
+subchart values cannot call the Helm helper.
 
 | Tier | CPU request | Memory request | Memory limit |
 |---|---|---|---|
@@ -286,7 +288,7 @@ exports (`nextcloud`, `meili`, `freshrss`, `remote-access`,
 exports (`linkwarden-db` and `nextcloud-db` with `anonuid/anongid=999`;
 `arrstack-media`, `immich-library`, and read-only `immich-media` with
 `anonuid/anongid=1000`). Exports are narrowed to
-`LAN_CIDR` plus `10.42.0.0/16`; no wildcard client. New `nfs-apps` PVs carry
+`platform.network.lanCidr` plus `10.42.0.0/16`; no wildcard client. New `nfs-apps` PVs carry
 `mountPermissions: "0777"`; do not add another `no_root_squash` export without
 reviewing the entrypoint and documenting it in
 [Security review](security.md#accepted-risks). PVCs labelled
@@ -296,11 +298,11 @@ unlabelled.
 
 ## Helm
 
-Official upstream project charts and the maintained `bjw-s/app-template` are
-allowed; unmaintained or abandoned charts are not. `validate.sh` enforces the
-allowlist and renders app-template HelmChart CRs so pod-security checks still
-apply. Pin `image.repository`/`image.tag` on app-version-sensitive charts so
-Renovate tracks the app, not just the chart.
+Official upstream project charts are allowed; unmaintained or abandoned charts
+are not. The removed `app-template` pattern is not reintroduced.
+`validate.sh` enforces the allowlist on HelmChart CRs, OCI chart URLs and
+`Chart.yaml` dependencies. Pin `image.repository`/`image.tag` on
+app-version-sensitive charts so Renovate tracks the app, not just the chart.
 
 ## Compose targets
 
@@ -316,7 +318,7 @@ Syncthing hub.
 ## Observability stack
 
 `k8s-monitoring` (`platform`) renders Alloy ConfigMaps plus kube-state-metrics
-and node-exporter; base depends on the upstream `alloy` chart twice
+and node-exporter; the `srv0` chart depends on the upstream `alloy` chart twice
 (`alloy-metrics`/`alloy-logs`, shared `srv0-alloy` ServiceAccount,
 discovery-only ClusterRole). Prometheus and Loki store 180 days on `nfs-apps`;
 Grafana (Authelia OIDC, `local-apps` PVC) evaluates Grafana-managed alerts;

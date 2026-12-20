@@ -1,0 +1,302 @@
+{{- $awgEndpoint := required "remoteAccess.amneziawg.endpoint must be set in config/srv0/values.yaml" .Values.remoteAccess.amneziawg.endpoint -}}
+{{- define "remote-access-dns.corefile" -}}
+.:53 {
+    bind 10.100.0.1
+    file /etc/coredns/zone.db {{ .Values.platform.domain }}
+    forward . 127.0.0.53
+    cache 60
+    errors
+}
+{{- end -}}
+
+{{- define "remote-access-dns.zone" -}}
+$ORIGIN {{ .Values.platform.domain }}.
+$TTL 60
+@   IN  SOA ns.{{ .Values.platform.domain }}. hostmaster.{{ .Values.platform.domain }}. 1 3600 600 86400 60
+@   IN  NS  ns.{{ .Values.platform.domain }}.
+ns  IN  A   10.100.0.1
+@   IN  A   10.100.0.1
+*   IN  A   10.100.0.1
+{{- end -}}
+---
+# Remote-access AmneziaWG VPN server: hostNetwork so it can create
+# ra-amneziawg0 in the host netns for the public-exposure tunnel to reach,
+# pinned to the exposed node via the static external-exposed label (same for
+# remote-access-dns). Keys and obfuscation parameters are generated once by the
+# keygen init container into remote-access-amneziawg-pvc (auto-backup); profiles
+# are fetched with scripts/remote-access-client.sh. conn-notify alerts ntfy when
+# a peer comes online.
+# Dedicated no_root_squash export for the VPN key material written by root.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: remote-access-amneziawg-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: {{ .Release.Name }}
+    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
+spec:
+  capacity:
+    storage: 16Mi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#remote-access#remote-access-amneziawg-pv#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /remote-access
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: remote-access-amneziawg-pvc
+    namespace: {{ .Values.platform.network.namespaces.platform }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: remote-access-amneziawg-pvc
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 16Mi
+  storageClassName: nfs-apps
+  volumeName: remote-access-amneziawg-pv
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: remote-access-amneziawg-scripts
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+data:
+  start.sh: |
+    {{- .Files.Get "files/ra-amneziawg-start.sh" | nindent 4 }}
+  keygen.sh: |
+    {{- .Files.Get "files/ra-amneziawg-keygen.sh" | nindent 4 }}
+  notify.sh: |
+    {{- .Files.Get "files/ra-amneziawg-notify.sh" | nindent 4 }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: remote-access-amneziawg-ntfy-token
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+type: Opaque
+stringData:
+  token: "{{ .Values.ntfy.writeOnlyAccountToken }}"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: remote-access-amneziawg
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  replicas: 1
+  # Two hostNetwork pods on one node cannot own the VPN address at the same
+  # time, so never overlap old and new during a rollout.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: remote-access-amneziawg
+  template:
+    metadata:
+      labels:
+        app: remote-access-amneziawg
+      annotations:
+        checksum/config: {{ printf "%s%s%s%s%s" (.Files.Get "files/ra-amneziawg-keygen.sh") (.Files.Get "files/ra-amneziawg-start.sh") (.Files.Get "files/ra-amneziawg-notify.sh") .Values.remoteAccess.amneziawg.endpoint .Values.remoteAccess.amneziawg.clients | sha256sum }}
+    spec:
+      hostNetwork: true
+      # ClusterFirstWithHostNet so conn-notify can resolve the ntfy Service.
+      dnsPolicy: ClusterFirstWithHostNet
+      automountServiceAccountToken: false
+      nodeSelector:
+        infra.local/external-exposed: "true"
+      securityContext:
+        # spc_t for host-netns objects (container_t is denied); s0 stops kubelet
+        # MCS-relabeling the VPN config volume.
+        seLinuxOptions:
+          type: spc_t
+          level: s0
+      initContainers:
+        - name: keygen
+          image: amneziavpn/amneziawg-go:3.1.20261116@sha256:e6ac67745f024e3e41a4897b8e72f090cd15c375e42c7e3e6f9c981e057edafd
+          command:
+            - /bin/bash
+            - /scripts/keygen.sh
+          env:
+            - name: REMOTE_ACCESS_AMNEZIAWG_ENDPOINT
+              value: "{{ .Values.remoteAccess.amneziawg.endpoint }}"
+            - name: REMOTE_ACCESS_AMNEZIAWG_CLIENTS
+              value: "{{ .Values.remoteAccess.amneziawg.clients }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+          volumeMounts:
+            - name: config
+              mountPath: /wg
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+      containers:
+        - name: amneziawg
+          image: amneziavpn/amneziawg-go:3.1.20261116@sha256:e6ac67745f024e3e41a4897b8e72f090cd15c375e42c7e3e6f9c981e057edafd
+          command:
+            - /bin/bash
+            - /scripts/start.sh
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - NET_ADMIN
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+          volumeMounts:
+            - name: config
+              mountPath: /wg
+              readOnly: true
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: awg-run
+              mountPath: /var/run/amneziawg
+            - name: tun
+              mountPath: /dev/net/tun
+        # Watches handshakes over the shared userspace UAPI socket and alerts
+        # ntfy when a peer comes online.
+        - name: conn-notify
+          image: amneziavpn/amneziawg-go:3.1.20261116@sha256:e6ac67745f024e3e41a4897b8e72f090cd15c375e42c7e3e6f9c981e057edafd
+          command:
+            - /bin/bash
+            - /scripts/notify.sh
+          env:
+            - name: NTFY_URL
+              value: "http://ntfy.base.svc.cluster.local:3000"
+            - name: NTFY_TOPIC
+              value: "srv0_services_vpn"
+            - name: NTFY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: remote-access-amneziawg-ntfy-token
+                  key: token
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+          volumeMounts:
+            - name: config
+              mountPath: /wg
+              readOnly: true
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: awg-run
+              mountPath: /var/run/amneziawg
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: remote-access-amneziawg-pvc
+        - name: scripts
+          configMap:
+            name: remote-access-amneziawg-scripts
+            defaultMode: 0555
+        - name: awg-run
+          emptyDir: {}
+        - name: tun
+          hostPath:
+            path: /dev/net/tun
+            type: CharDevice
+---
+# DNS for remote-access clients only: bound to 10.100.0.1:53 (tunnel address),
+# so LAN/public can't reach it. Answers *.$SERVICES_DOMAIN with the VPN address;
+# forwards the rest to 127.0.0.53 (systemd-resolved's stub; hostNetwork keeps
+# the host's live resolver config). The init container waits for the tunnel.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: remote-access-dns
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+data:
+  Corefile: |
+    {{- include "remote-access-dns.corefile" . | nindent 4 }}
+  zone.db: |
+    {{- include "remote-access-dns.zone" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: remote-access-dns
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: remote-access-dns
+  template:
+    metadata:
+      labels:
+        app: remote-access-dns
+      annotations:
+        checksum/config: {{ printf "%s%s" (include "remote-access-dns.corefile" .) (include "remote-access-dns.zone" .) | sha256sum }}
+    spec:
+      hostNetwork: true
+      dnsPolicy: Default
+      automountServiceAccountToken: false
+      nodeSelector:
+        infra.local/external-exposed: "true"
+      initContainers:
+        - name: wait-for-amneziawg
+          image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
+          command:
+            - sh
+            - -c
+            - until ip -4 addr show ra-amneziawg0 2>/dev/null | grep -q '10.100.0.1'; do sleep 2; done
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+      containers:
+        - name: coredns
+          image: coredns/coredns:1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26
+          args:
+            - -conf
+            - /etc/coredns/Corefile
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - NET_BIND_SERVICE
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+          volumeMounts:
+            - name: dns-config
+              mountPath: /etc/coredns
+              readOnly: true
+      volumes:
+        - name: dns-config
+          configMap:
+            name: remote-access-dns
+            defaultMode: 0444

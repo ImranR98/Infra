@@ -51,78 +51,24 @@ Squid on `egress-proxy.base.svc.cluster.local:3128` (allowlist) or `:3129`
 
 ## 1. Kubernetes networking and NetworkPolicy basics
 
-### Pods, Services, and the two CIDRs
-
-Pods get addresses from the **pod CIDR** `10.42.0.0/16`; Services from the
-**service CIDR** `10.43.0.0/16` (K3s defaults, referenced throughout the repo and
-not overridden in `scripts/k3s-server-config-common.yaml`). A Service ClusterIP
-is virtual: the dataplane DNATs a connection to it into one to a backend pod IP.
-`kube-dns` in `kube-system` resolves names such as
-`egress-proxy.base.svc.cluster.local` or `nextcloud` to Service IPs.
-
-`srv0` uses `flannel-backend: wireguard-native`
-(`scripts/k3s-server-config-common.yaml`). Flannel is the **CNI** (Container
-Network Interface): it assigns pod IPs and moves cross-node pod traffic,
-encrypted with WireGuard. The documented target table shows one node today, so
-most pod traffic is local veth/bridge traffic; multi-node plumbing is kept.
-`scripts/k3s-node-prep.sh` opens the flannel ports `51820/udp`, `51821/udp`
-(commented "flannel-wireguard") and `8472/udp` ("flannel VXLAN", kept open
-even though the configured backend is `wireguard-native`).
-
-There is no Cilium or eBPF policy engine: these are standard
-`networking.k8s.io/v1` NetworkPolicies enforced by K3s's policy controller
-(`ra-amneziawg-start.sh` comments refer to kube-router's FORWARD behaviour).
-
-### hostPort DNAT vs hostNetwork
-
-- **hostPort** (Traefik `80/443/8443`, Mosquitto `8883/9001`, OpenCanary
-  `21/3306/5000/8082/9418`): the pod stays in its pod netns; the CNI installs
-  host-side DNAT so connections to the *node's* port go to the pod IP:port.
-  Traefik has no Service; its chart comments say CNI hostPort DNAT is the only
-  way in and it **preserves the real client source** (only pod/loopback
-  hairpin traffic is masqueraded). That is why LAN/VPN/hub `ipBlock`s and
-  Traefik `ipAllowList` see the real client.
-- **hostNetwork** (`hostNetwork: true`): the pod shares the node netns, binds
-  directly on the node, and **CNI NetworkPolicies do not apply**—only the host
-  firewall/routing do. Current hostNetwork workloads: Syncthing
-  (`apps-privileged`, accepted risk AR-18 in `docs/reference/security.md`), the D4TA
-  lockdown blocker (`apps-privileged`, D4TA chart), `remote-access-amneziawg`
-  and `remote-access-dns` (`platform`, see [Remote-access VPN](remote-access-vpn.md)),
-  and the `csi-driver-nfs` node plugin (`kube-system`, per `nfs-server.yaml`/
-  `docs/deep-dives/storage-and-backups.md`). Traefik and OpenCanary are *not* hostNetwork.
-
-Because a hostNetwork pod has no pod-network identity, a pod selector cannot
-match it: `d4ta-home` reaches the hostNetwork blocker through an `ipBlock` for
-the CNI gateway `10.42.0.1/32:8794`, and `platform-egress.yaml` says
-hostNetwork components are subject to the host firewall, not that policy.
-
-### NetworkPolicy semantics
-
-A NetworkPolicy is namespaced. `podSelector` chooses pods in the policy's
-namespace (`{}` = all); `policyTypes` lists `Ingress` and/or `Egress`. The
-`ingress.from` / `egress.to` lists are allowlists: list items are ORed, while
-selectors in one item are ANDed.
-
-- `namespaceSelector: {}` matches pods in **all** namespaces (not host/LAN
-  IPs); `matchLabels: kubernetes.io/metadata.name: edge` matches `edge`.
-- `podSelector` without a `namespaceSelector` matches pods **in the same
-  namespace as the policy**.
-- `namespaceSelector` + `podSelector` in the **same** item is an AND (as in
-  `allow-traefik-ingress`); as two separate items it is an OR—a common
-  accidental broadening.
-- `ipBlock` matches literal IPs/CIDRs (with optional `except`) for LAN, VPN,
-  hub, CNI gateway, and public internet ranges.
-- `ports` restricts destination protocol/port; omitted means all ports.
-- **Policies only add allows; they never deny.** Once any policy selects a pod
-  for a direction, that direction is isolated and only the union of all matching
-  rules is allowed. That is why the workload namespaces (`base`, `apps`,
-  `apps-privileged`, `platform`, `edge`, `kube-system`) each have
-  `deny-all-ingress` with `podSelector: {}`, and `base`/`apps`/`apps-privileged`
-  have `deny-egress` with `podSelector: {}`, followed by named allow policies.
-  `system-upgrade` is created without policies.
-
-For Service traffic, selectors describe the destination pod; destinations
-outside the pod network need `ipBlock`.
+- Pod CIDR `10.42.0.0/16`; Service CIDR `10.43.0.0/16` (K3s defaults; not
+  overridden in `server-config-common.yaml`). kube-dns resolves Service names;
+  Service ClusterIPs DNAT to backend pod IPs. Flannel `wireguard-native` is the
+  CNI; there is no Cilium/eBPF policy engine, only standard
+  `networking.k8s.io/v1` NetworkPolicies enforced by K3s.
+- **hostPort** keeps the pod in its netns and installs host-side DNAT preserving
+  the real client source (Traefik 80/443/8443, Mosquitto 8883/9001, OpenCanary).
+  **hostNetwork** shares the node netns and CNI NetworkPolicies do not apply:
+  Syncthing (AR-18), `d4ta-blocker`, `remote-access-amneziawg`/`-dns`, and the
+  `csi-driver-nfs` node plugin. Traefik and OpenCanary are not hostNetwork.
+- NetworkPolicies are namespaced allowlists: `podSelector` selects pods in the
+  policy namespace; `namespaceSelector` + `podSelector` in one item is AND, as
+  two items it is OR; `ipBlock` matches literal CIDRs (LAN/VPN/hub/gateway/
+  internet); combined `ports` restrict destination ports. Once a policy selects
+  a pod for a direction, only the union of matching rules is allowed — policies
+  never add denies. Each workload namespace therefore has `deny-all-ingress`
+  (`podSelector: {}`), and `base`/`apps`/`apps-privileged` have `deny-egress`
+  plus named allows; `system-upgrade` has no policies.
 
 ## 2. Host and CNI plumbing on srv0
 
@@ -154,7 +100,7 @@ see [Public-exposure tunnel](public-exposure-tunnel.md).
 
 ## 3. Namespace ingress model
 
-`targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` gives the workload namespaces
+`targets/srv0/chart/templates/base/network/ingress-*.yaml` gives the workload namespaces
 a default-deny ingress policy plus a Traefik allow (`system-upgrade` has no
 policies):
 
@@ -166,7 +112,7 @@ policies):
 | `platform` | `deny-all-ingress`, `allow-traefik-ingress` from `edge` Traefik pods | CrowdSec, NFS, Falco, Alloy, node-exporter, VPN components have explicit policies. |
 | `edge` | `deny-all-ingress`, `allow-traefik-ingress` selecting only Traefik pods | Plus `allow-acme-solver` (edge Traefik → solver pod `8089`). |
 | `kube-system` | `deny-all-ingress`, `allow-coredns`, `allow-coredns-metrics`, `allow-metrics-server` | DNS 53/UDP+TCP from any source; CoreDNS metrics `9153` from `base`; metrics-server `10250` from any source. |
-| `system-upgrade` | none | Created by `namespaces.yaml`; no NetworkPolicy baseline or allows. |
+| `system-upgrade` | none | Created by `cluster/namespaces.yaml`; no NetworkPolicy baseline or allows. |
 
 In `base`, `apps`, `apps-privileged`, and `platform`, `allow-traefik-ingress`
 selects `podSelector: {}` and allows ingress only from `edge` pods labelled
@@ -230,8 +176,8 @@ and [Edge routing](edge-and-auth.md).
 
 ## 4. Apps and apps-privileged egress containment
 
-`targets/srv0/k3s-base/templates/app-egress.yaml` (namespace `apps`) and
-`targets/srv0/k3s-apps/templates/app-egress-privileged.yaml` (namespace
+`targets/srv0/chart/templates/base/network/egress-apps.yaml` (namespace `apps`) and
+`targets/srv0/chart/templates/base/network/egress-apps-privileged.yaml` (namespace
 `apps-privileged`) define nearly identical baselines starting with
 `deny-egress` (`podSelector: {}`, `Egress`). These add allows (selecting all
 pods except `app NotIn [opencanary]` unless noted):
@@ -306,7 +252,7 @@ records that app→NFS/Authelia/other-namespace destinations are blocked.
 
 ## 5. Base egress model
 
-`targets/srv0/k3s-base/templates/base-egress.yaml` has `deny-egress`
+`targets/srv0/chart/templates/base/network/egress-base.yaml` has `deny-egress`
 (`podSelector: {}`) plus exactly four allow policies:
 
 1. **`allow-dns-egress`** — `kube-system/kube-dns` UDP/TCP 53.
@@ -323,15 +269,15 @@ Base is not simply "trusted": a compromised base pod reaches other base pods,
 the apiserver, and public internet it needs, but **not** general
 `apps`/`apps-privileged`/`kube-system` Services or LAN hosts (except apiserver
 6443 on `<LAN_CIDR>`). Alloy→app scrapes, kubelet scrapes, and Jellyfin health
-probes belong to **`platform`** (`platform-egress.yaml` + destination allows);
-the `base-egress.yaml` header comment mentions them under "base", but base's
+probes belong to **`platform`** (`network/egress-platform.yaml` + destination allows);
+the `network/egress-base.yaml` header comment mentions them under "base", but base's
 actual rules are only these four.
 
 ## 6. The egress proxy in detail
 
 ### Deployment and network placement
 
-`targets/srv0/k3s-base/templates/egress-proxy.yaml` creates in `base`:
+`targets/srv0/chart/templates/base/network/egress-proxy.yaml` creates in `base`:
 ConfigMap **`egress-proxy-config`** (`squid.conf`); Deployment
 **`egress-proxy`** (one replica, `Recreate`, digest-pinned
 `ubuntu/squid:7.2-26.04`, root entrypoint drops privileges, read-only root,
@@ -344,7 +290,7 @@ It is an **explicit HTTP(S) forward proxy**: apps opt in via
 `HTTP_PROXY`/`HTTPS_PROXY`/config; no transparent interception. HTTPS uses
 `CONNECT host:443`; Squid sees the hostname, not TLS plaintext, and does not
 decrypt TLS. `cache deny all`, `forwarded_for delete`, `pinger_enable off` (no
-`NET_RAW`). Its own outbound traffic is governed by `base-egress.yaml`.
+`NET_RAW`). Its own outbound traffic is governed by `network/egress-base.yaml`.
 
 ### Listeners and ACLs
 
@@ -388,20 +334,20 @@ In **`log-only`** mode (anything other than `enforce`), Squid uses
 `http_access allow all` after the shared port/telemetry denies. Both listeners
 allow every non-telemetry destination and app NetworkPolicies keep direct
 internet egress as fallback; observe the Squid log, add missing strict ACLs,
-then switch to `enforce`. **Where the mode is read:** `egress-proxy.yaml`
-(Squid), `app-egress.yaml` (apps NetworkPolicy), and
-`app-egress-privileged.yaml` (apps-privileged). `_proxy.tpl` does not read it.
-The committed default in both `k3s-base/values.yaml` and `k3s-apps/values.yaml`
-is `EGRESS_PROXY_MODE: "enforce"`.
+then switch to `enforce`. **Where the mode is read:** `network/egress-proxy.yaml`
+(Squid), `network/egress-apps.yaml` (apps NetworkPolicy), and
+`network/egress-apps-privileged.yaml` (apps-privileged). `_proxy.tpl` does not read it.
+The committed default lives in `targets/srv0/config_template/values.yaml`
+as `platform.network.egressProxyMode: "enforce"`.
 
 ### ConfigMaps, env vars, and NO_PROXY
 
-`k3s-apps/templates/egress-proxy-env.yaml` renders four ConfigMaps from
+`chart/templates/base/network/egress-proxy-env.yaml` renders four ConfigMaps from
 `_proxy.tpl`: `egress-proxy-env` (strict `:3128`) and `egress-proxy-broad-env`
 (`:3129`), each in `apps` and `apps-privileged`, setting both cases of
 `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, and `no_proxy`. Native Deployments use
 `envFrom` referencing the rendered ConfigMaps (`infra.proxyEnvFrom`/`Broad`, or
-inline `configMapRef` entries for arr-apps/simple-apps). Chart workloads that
+inline `configMapRef` entries for apps/arr-stack.yaml, apps/fmd.yaml, apps/fmd-stats.yaml, apps/freshrss.yaml and apps/opodsync.yaml). Chart workloads that
 set env entries directly use `infra.proxyEnv`/`Broad` (Seerr, Headlamp, Home
 Assistant, Open WebUI), and Immich uses the map helpers; Home Assistant's
 `integration-update` init also uses `egress-proxy-env` via `envFrom`. D4TA's
@@ -465,84 +411,32 @@ log with awk (field 3 client IPv4, field 6 method, field 7 URL; strips
 Only current `apps` pods are mapped (`apps-privileged`/`platform`/`base`
 clients and old pod IPs are omitted), and only Squid traffic appears. A
 403/`TCP_DENIED` means the ACL/port rule blocked it; add the missing strict
-domain to `egress-proxy.yaml`, deploy `srv0-base`, and retest.
+domain to `network/egress-proxy.yaml`, deploy `srv0`, and retest.
 
 ## 7. End-to-end traces
 
-### A. Pod A in `apps` → Pod B in `apps`
-
-1. A resolves B's Service via `kube-dns` (`allow-dns-egress` allows 53/UDP+TCP
-   to kube-dns; `kube-system/allow-coredns` allows ingress 53 from any source).
-2. A connects to B's Service ClusterIP in `10.43.0.0/16`; the dataplane DNATs
-   to a B pod IP in `10.42.0.0/16`.
-3. A's egress `allow-apps-namespace-egress` permits destination pods in `apps`
-   with `app NotIn [opencanary]` (or `allow-apps-privileged-egress` across
-   namespaces). This only says A may send.
-4. B's `deny-all-ingress` isolates B; baseline `allow-traefik-ingress` only
-   admits Traefik pods, so **B needs an explicit ingress policy for A** (e.g.
-   Immich's DB/Valkey/ML accept `app.kubernetes.io/instance: immich`; Jellyfin
-   accepts the arr-stack/Seerr callers; `qbittorrent` accepts the arr-stack
-   callers). Otherwise the connection drops despite egress allowing it.
-5. Replies use conntrack-reversed paths; NetworkPolicy state is per connection.
-
-### B. Pod → internet via strict proxy vs direct
-
-**Strict proxy:** the app reads `HTTP_PROXY`/`HTTPS_PROXY` (or config), resolves
-`egress-proxy.base.svc.cluster.local` via kube-dns, and connects to TCP 3128.
-Source `allow-egress-proxy` permits `base` pod `app: egress-proxy` on
-3128/3129; destination `base/allow-apps-egress-proxy` permits ingress from
-`apps`/`apps-privileged` on 3128/3129. Squid checks safe/SSL ports, denies
-telemetry, and in `enforce` checks `strict_port` against the global union of
-common + all app-group ACLs (not a per-app mapping), or `broad_port` on 3129;
-TLS is not decrypted. Squid's own egress under
-`base-egress.yaml` allows public IPs minus private ranges on 80/443/FCM plus
-DNS, so it opens the outbound connection and relays bytes. Labelled pods in
-`enforce` lose direct 80/443/FCM.
-
-**Direct internet (unlabelled app or log-only):** the pod connects to a public
-IP on TCP 80/443 (or FCM 5228–5230), permitted by `allow-internet-egress`
-minus private ranges. Firewalld's trusted `10.42.0.0/16` forwards to srv0's
-default route; replies are conntracked. Other ports are blocked unless an
-exception applies (qBittorrent). In `enforce`, labelled pods and Home Assistant
-cannot use this path.
-
-### C. External client → Traefik pod
-
-**Public via tunnel:** browser → vps0:443; SNI match forwards raw TLS + PROXY v2
-to srv0:8443 over the tunnel, SNAT'd to `10.99.0.1`
-([Public-exposure tunnel](public-exposure-tunnel.md)). Firewalld does not open
-8443; the tunnel sidecar's raw INPUT/FORWARD accepts on `pubexp-client0` admit
-it, then CNI hostPort DNAT sends it to the Traefik pod preserving source
-`10.99.0.1`. Edge policy allows
-`10.99.0.1/32` on 80/8443; `websecure-proxy` trusts PROXY v2 only from
-`10.99.0.1/32`, terminates `edge-tls`, runs middlewares, and proxies via the
-`edge` ExternalName Service to the app Service. App namespace
-`allow-traefik-ingress` admits Traefik; the response retraces the path.
-
-**LAN/VPN via Traefik:** client → srv0:443/80. Firewalld accepts 443 in the
-default zone and `lan-to-pods` forwards into `trusted`; hostPort DNAT reaches
-the Traefik pod preserving the real source. Edge policy allows `<LAN_CIDR>`
-(and VPN `10.100.0.0/24`) on 80/443, not 8443. Traefik terminates TLS, runs
-middlewares (`private-access` allows LAN + VPN), and proxies to the app
-Service; `allow-traefik-ingress` admits Traefik. Direct LAN→app-pod access is
-blocked unless an app-specific allow exists (e.g. Jellyfin `<LAN_CIDR>:8096`
-for readiness probes). VPN sources keep `10.100.0.x` via the VPN `RETURN`
-rules, firewalld trusts `10.100.0.0/24`, and `private-access` includes VPN
-([Remote-access VPN](remote-access-vpn.md#6-edge-and-app-integration)).
-
-### D. Why an app pod cannot reach a LAN host directly
-
-A pod in `apps` running `curl http://<ROUTER_LAN_IP>/` targets a private IP
-excluded by `allow-internet-egress` (`ipBlock except`). The other egress allows
-are same-namespace/apps-privileged pods, apiserver `10.43.0.1`, `base/ntfy`,
-the proxy, and narrow per-app exceptions; none matches the router. The CNI
-drops the packet before the host forward path, even though firewalld's
-`trusted` zone would forward pod traffic. Exceptions are narrow: Home Assistant
-(all ports to `<LAN_CIDR>`), Frigate (554/8554), D4TA FL0W (ADB 5555/5037;
-agents 8788 to `<BIGPC_HOST>`/`10.99.0.1`), Open WebUI (`<BIGPC_HOST>:8080`).
-HostNetwork workloads differ: Syncthing shares the node netns (AR-18);
-d4ta-blocker uses the gateway exception; remote-access/CSI node plugin rely on
-host firewall/routing.
+- **Pod A → Pod B (`apps`):** A resolves B via kube-dns (DNS policy),
+  connects to B's Service ClusterIP → backend pod IP. A's egress allows
+  same-namespace/`apps-privileged`; B's `deny-all-ingress` still blocks it until
+  B has an explicit destination ingress policy admitting A (e.g. Immich DB/
+  Valkey/ML, Jellyfin from arr-stack/Seerr, qBittorrent from arr-stack).
+- **Pod → internet:** labelled apps use the proxy (`egress-proxy-env` or broad
+  ConfigMap): `allow-egress-proxy` (source apps → base Squid pod 3128/3129) and
+  `base/allow-apps-egress-proxy` (destination) both allow; Squid checks
+  ports/ACLs/telemetry and relays. Unlabelled/log-only apps use direct 80/443/
+  FCM via `allow-internet-egress` minus private ranges; in `enforce` labelled
+  pods and Home Assistant cannot use direct internet. Other ports need a narrow
+  exception (e.g. qBittorrent).
+- **External → Traefik → app:** public goes vps0 → tunnel → srv0 hostPort 8443
+  (hub only; source `10.99.0.1`), LAN/VPN direct on 80/443. HostPort DNAT
+  preserves source; edge `allow-traefik-ingress` accepts hub/LAN/VPN on the
+  documented ports; app namespace policy admits only edge Traefik. `private-access`
+  enforces LAN/VPN for private routes; direct LAN→pod is blocked without an
+  app-specific allow (e.g. Jellyfin readiness).
+- **No direct pod → LAN:** `allow-internet-egress` excludes RFC1918, and no
+  general app→LAN rule exists. Only explicit exceptions (Home Assistant all
+  LAN, Frigate RTSP, D4TA FL0W ADB/agents, Open WebUI bigpc:8080) pass; hostNetwork
+  workloads are governed by host firewall/routing instead.
 
 ## 8. Troubleshooting and sharp edges
 
@@ -604,7 +498,7 @@ From LAN/VPN or srv0 host, test Traefik:
 | Public `home.*` fails at policy | Check hub `10.99.0.1/32` on 80/8443, PROXY trust, tunnel path. 8443 is intentionally not LAN/VPN-open. |
 | VPN client fails to reach srv0 apps | Check VPN `RETURN` preserves `10.100.0.x`, firewalld trusts `10.100.0.0/24`, edge allows 80/443, `private-access` has VPN. |
 | App has no internet after `enforce` | Labelled pod lost direct egress but ignores proxy env/config. Fix app proxy env/`NODE_USE_ENV_PROXY=1` or listener. |
-| Proxied request denied | Strict domain missing from ACL, telemetry deny, port check, or base egress port missing. Check Squid logs; add ACL and deploy `srv0-base`. Squid allows `:8443` CONNECT but base egress allows outbound 80/443/5228/5229/5230 only. |
+| Proxied request denied | Strict domain missing from ACL, telemetry deny, port check, or base egress port missing. Check Squid logs; add ACL and deploy `srv0`. Squid allows `:8443` CONNECT but base egress allows outbound 80/443/5228/5229/5230 only. |
 | Internal calls break after proxy rollout | NO_PROXY missing host/CIDR (Node ignores CIDRs); public `*.<SERVICES_DOMAIN>` is intentionally proxied. Restart pods after ConfigMap changes. |
 | Strict URL fails, broad works | App fetches arbitrary URLs and belongs on `:3129`, or strict ACL group lacks a domain. |
 | DNS/pod-to-pod breaks cluster-wide | Pod/service CIDRs removed from firewalld `trusted`, or `lan-to-pods` broken (previously tried/reverted). |
@@ -616,8 +510,8 @@ From LAN/VPN or srv0 host, test Traefik:
 - Removing `10.42.0.0/16`, `10.43.0.0/16`, or `10.100.0.0/24` from firewalld `trusted` or removing `lan-to-pods`.
 - Changing/removing K3s/flannel ports in `k3s-node-prep.sh`; removing the `9100` drop exposes unauthenticated node-exporter.
 - Restoring broad `10.42/10.43` app egress, removing proxy ingress/`allow-egress-proxy`, or switching to `enforce` without ACLs/testing.
-- Renaming/moving namespaces (`PLATFORM_NAMESPACE`, `APPS_PRIVILEGED_NAMESPACE`, app namespaces) without updating policies/PVCs/PVs.
-- Changing `LAN_CIDR`/`BIGPC_HOST` without updating policies, `private-access`, NFS, HA/Frigate, llama-cpp EndpointSlice, and NO_PROXY. (Firewalld rules use fixed pod/service/VPN CIDRs, not these values.)
+- Renaming/moving namespaces (`platform.network.namespaces.platform`, `platform.network.namespaces.appsPrivileged`, app namespaces) without updating policies/PVCs/PVs.
+- Changing `platform.network.lanCidr`/`platform.hosts.bigpc` without updating policies, `private-access`, NFS, HA/Frigate, llama-cpp EndpointSlice, and NO_PROXY. (Firewalld rules use fixed pod/service/VPN CIDRs, not these values.)
 - Removing default-deny policies; adding `hostNetwork: true` to a normal app; removing apiserver `10.43.0.1/32`+`<LAN_CIDR>:6443` or kube-dns ingress.
 - Labelling an app `egress-proxy: "true"` while it ignores proxy env, or putting arbitrary-URL apps on `:3128` instead of `:3129`.
 - Treating Traefik as hostNetwork or replacing hostPort DNAT with ServiceLB/NodePort (breaks source preservation and edge policy scope).
@@ -630,7 +524,7 @@ From LAN/VPN or srv0 host, test Traefik:
   has bare hostPorts and no LAN ipBlock. Verify live reachability if relying on
   direct LAN access.
 - **Proxy `:8443` vs base egress:** Squid allows `CONNECT :8443`, but
-  `base-egress.yaml` allows outbound TCP 80/443/5228/5229/5230 only.
+  `network/egress-base.yaml` allows outbound TCP 80/443/5228/5229/5230 only.
 - **Readiness/wording:** egress-proxy readiness probes TCP `3128` only (a
   broken `:3129` would not fail it).
 
@@ -638,21 +532,21 @@ From LAN/VPN or srv0 host, test Traefik:
 
 | Concern | File |
 |---|---|
-| Namespace creation + PSA labels | `targets/srv0/k3s-base/templates/namespaces.yaml` |
-| Namespace baseline ingress + edge Traefik/hub/VPN/LAN allows | `targets/srv0/k3s-base/templates/namespace-ingress-policies.yaml` |
-| Base + platform egress baselines | `targets/srv0/k3s-base/templates/{base,platform}-egress.yaml` |
-| Apps egress baseline + exceptions + proxy allow | `targets/srv0/k3s-base/templates/app-egress.yaml` |
-| Apps-privileged egress baseline + exceptions | `targets/srv0/k3s-apps/templates/app-egress-privileged.yaml` |
-| Squid deployment/ConfigMap/Service/ACLs/ingress policy | `targets/srv0/k3s-base/templates/egress-proxy.yaml` |
-| Shared proxy URLs/NO_PROXY/env helpers | `targets/srv0/k3s-common/templates/_proxy.tpl` |
-| Proxy ConfigMaps (`apps` + `apps-privileged`) | `targets/srv0/k3s-apps/templates/egress-proxy-env.yaml` |
-| `EGRESS_PROXY_MODE` default | `targets/srv0/k3s-base/values.yaml`, `targets/srv0/k3s-apps/values.yaml` |
-| Strict/broad/direct client wiring, labels | `targets/srv0/k3s-apps/templates/{arr-apps,simple-apps,homeassistant,frigate,opencanary,qbittorrent,syncthing,llama-cpp,linkwarden,nextcloud,jellyfin,immich,open-webui,headlamp,filebrowser,navidrome,logtfy,mosquitto}.yaml` |
-| D4TA proxy helpers, module policies, blocker hostNetwork | `targets/srv0/k3s-apps/charts/d4ta-0.1.9.tgz` (`d4ta/templates/{_helpers.tpl,d4ta-networkpolicies.yaml,d4ta-blocker.yaml,d4ta-flow.yaml,d4ta-home.yaml,d4ta-tags.yaml}`) |
-| Per-component destination ingress | `targets/srv0/k3s-base/templates/{ntfy,authelia,crowdsec,cert-manager,monitoring-network-policies,falco,infra-health-exporter,nfs-server}.yaml` and app templates |
-| Traefik hostPorts/no Service/PROXY trust | `targets/srv0/k3s-base/templates/traefik.yaml` |
-| VPN hostNetwork server/DNS + NAT/firewall rules | `targets/srv0/k3s-base/templates/vpn.yaml`, `targets/srv0/k3s-base/files/ra-amneziawg-start.sh` |
-| Firewall ports/zones, `lan-to-pods`, sysctls; flannel backend/K3s config | `scripts/k3s-node-prep.sh`, `scripts/k3s-server-config-common.yaml` |
+| Namespace creation + PSA labels | `targets/srv0/chart/templates/base/cluster/namespaces.yaml` |
+| Namespace baseline ingress + edge Traefik/hub/VPN/LAN allows | `targets/srv0/chart/templates/base/network/ingress-*.yaml` |
+| Base + platform egress baselines | `targets/srv0/chart/templates/base/network/egress-{base,platform}.yaml` |
+| Apps egress baseline + exceptions + proxy allow | `targets/srv0/chart/templates/base/network/egress-apps.yaml` |
+| Apps-privileged egress baseline + exceptions | `targets/srv0/chart/templates/base/network/egress-apps-privileged.yaml` |
+| Squid deployment/ConfigMap/Service/ACLs/ingress policy | `targets/srv0/chart/templates/base/network/egress-proxy.yaml` |
+| Shared proxy URLs/NO_PROXY/env helpers | `targets/srv0/chart/templates/_proxy.tpl` |
+| Proxy ConfigMaps (`apps` + `apps-privileged`) | `targets/srv0/chart/templates/base/network/egress-proxy-env.yaml` |
+| `platform.network.egressProxyMode` default | `targets/srv0/config_template/values.yaml` |
+| Strict/broad/direct client wiring, labels | per-app files under `targets/srv0/chart/templates/apps/` (including `immich/`, `arr-stack.yaml`, `fmd.yaml`, `fmd-stats.yaml`, `freshrss.yaml`, `opodsync.yaml`) |
+| D4TA proxy helpers, module policies, blocker hostNetwork | `targets/srv0/chart/charts/d4ta-0.1.9.tgz` (`d4ta/templates/{_helpers.tpl,d4ta-networkpolicies.yaml,d4ta-blocker.yaml,d4ta-flow.yaml,d4ta-home.yaml,d4ta-tags.yaml}`) |
+| Per-component destination ingress | `targets/srv0/chart/templates/base/services/ntfy.yaml`, `security/{authelia/,crowdsec*.yaml,falco.yaml,cert-manager.yaml}`, `network/monitoring-network-policies.yaml`, `observability/infra-health-exporter.yaml`, `storage/nfs-server.yaml`, and app templates |
+| Traefik hostPorts/no Service/PROXY trust | `targets/srv0/chart/templates/base/network/traefik.yaml` |
+| VPN hostNetwork server/DNS + NAT/firewall rules | `targets/srv0/chart/templates/base/services/vpn.yaml`, `targets/srv0/chart/files/ra-amneziawg-start.sh` |
+| Firewall ports/zones, `lan-to-pods`, sysctls; flannel backend/K3s config | `scripts/k3s-node-prep.sh`, `targets/srv0/k3s/server-config-common.yaml` |
 | Egress report script | `scripts/egress-report.sh` |
-| Edge routes/host inventory/private-access | `targets/srv0/k3s-edge/values.yaml`, `targets/srv0/k3s-edge/templates/{edge-routes,edge-middlewares}.yaml` |
+| Edge routes/host inventory/private-access | `targets/srv0/chart/values.yaml`, `targets/srv0/chart/templates/edge/{edge-routes,edge-middlewares}.yaml` |
 | Design docs | `docs/reference/platform.md#networkpolicy-model`, `docs/reference/security.md`, `docs/reference/operations.md#egress-proxy`, `docs/reference/apps.md`, `docs/deep-dives/edge-and-auth.md`, `docs/deep-dives/remote-access-vpn.md`, `docs/deep-dives/public-exposure-tunnel.md` |

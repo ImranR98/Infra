@@ -95,13 +95,18 @@ EOF
     done
 
     # Secret files mounted by Compose must be readable by the deploy UID.
-    sed -n 's/^[[:space:]]*-[[:space:]]*\(\.\.\/\.\.\/\.\.\/config\/[A-Za-z0-9_.\/-]*\).*/\1/p' "$target_dir/compose/compose.yaml" |
-        while read -r src; do
-            [ -n "$src" ] || continue
-            [ -f "$target_dir/compose/$src" ] && $SU chown "${MY_UID}:${MY_UID}" "$target_dir/compose/$src"
+    # Scan every compose*.yaml (compose.yaml includes split service/config files).
+    {
+        for f in "$target_dir"/compose/compose*.yaml; do
+            [ -f "$f" ] || continue
+            sed -n 's/^[[:space:]]*-[[:space:]]*\(\.\.\/\.\.\/\.\.\/config\/[A-Za-z0-9_.\/-]*\).*/\1/p' "$f"
         done
+    } | sort -u | while read -r src; do
+        [ -n "$src" ] || continue
+        [ -f "$target_dir/compose/$src" ] && $SU chown "${MY_UID}:${MY_UID}" "$target_dir/compose/$src"
+    done
 
-    if grep -q 'traefik/acme' "$target_dir/compose/compose.yaml"; then
+    if grep -q 'traefik/acme' "$target_dir"/compose/compose*.yaml; then
         acme_dir="$COMPOSE_STATE_DIR/traefik/acme"
         $SU mkdir -p "$acme_dir"
         if [ ! -f "$acme_dir/acme.json" ]; then

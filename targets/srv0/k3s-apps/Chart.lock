@@ -1,9 +1,0 @@
-dependencies:
-- name: k3s-common
-  repository: file://../k3s-common
-  version: 0.1.0
-- name: d4ta
-  repository: oci://ghcr.io/imranr98/charts
-  version: 0.1.9
-digest: sha256:f808cd5aef690862b4640c901c286d82aeae768227c6ca51faa20183a40cb024
-generated: "2026-12-13T21:02:21.797505638-05:00"

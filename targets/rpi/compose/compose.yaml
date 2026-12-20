@@ -1,38 +1,38 @@
 name: rpi
 
 x-logging: &logging
-    options:
-        max-size: 10m
-        max-file: 5
+  options:
+    max-size: 10m
+    max-file: 5
 
 services:
     # One-shot bootstrap: generates the RTSP/API password once and persists it
     # (password file + go2rtc.env). go2rtc itself runs the official image
     # untouched and reads the password via its native ${GO2RTC_PASSWORD}
     # config substitution.
-    go2rtc-init:
-        image: alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
-        container_name: go2rtc-init
-        restart: "no"
-        volumes:
-            - ${COMPOSE_STATE_DIR}/go2rtc:/config
-        entrypoint:
-            - sh
-            - -c
-            - |
-                set -e
-                if [ ! -s /config/password ]; then
-                    od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > /config/password
-                    echo "go2rtc: generated password in /config/password" >&2
-                fi
-                if [ ! -s /config/go2rtc.env ]; then
-                    printf 'GO2RTC_PASSWORD=%s\n' "$(cat /config/password)" > /config/go2rtc.env
-                fi
-                chmod 600 /config/password /config/go2rtc.env
-                # Re-owned to the host user (uid of the bind-mount root) so the
-                # password can be read on the host without docker exec.
-                chown "$(stat -c %u /config 2>/dev/null || echo 0)" /config/password /config/go2rtc.env 2>/dev/null || true
-        logging: *logging
+  go2rtc-init:
+    image: alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+    container_name: go2rtc-init
+    restart: "no"
+    volumes:
+      - ${COMPOSE_STATE_DIR}/go2rtc:/config
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        if [ ! -s /config/password ]; then
+            od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > /config/password
+            echo "go2rtc: generated password in /config/password" >&2
+        fi
+        if [ ! -s /config/go2rtc.env ]; then
+            printf 'GO2RTC_PASSWORD=%s\n' "$(cat /config/password)" > /config/go2rtc.env
+        fi
+        chmod 600 /config/password /config/go2rtc.env
+        # Re-owned to the host user (uid of the bind-mount root) so the
+        # password can be read on the host without docker exec.
+        chown "$(stat -c %u /config 2>/dev/null || echo 0)" /config/password /config/go2rtc.env 2>/dev/null || true
+    logging: *logging
 
     # go2rtc - RTSP/WebRTC media server for the USB webcam
     # Host /dev/video0 (webcam) is remapped to /dev/video2 in the container.
@@ -40,27 +40,27 @@ services:
     # The Pi's hardware H.264 encoder (/dev/video11) is deliberately not mapped:
     # h264_v4l2m2m wedges at the driver level (see go2rtc.yaml comment), so
     # encoding is software x264.
-    go2rtc:
-        image: alexxit/go2rtc:1.11.0@sha256:9d36e11da12b098efae2342c50f11e4531874762f4b275151ddb23fe8f3e2a81
-        container_name: go2rtc
-        restart: unless-stopped
-        depends_on:
-            go2rtc-init:
-                condition: service_completed_successfully
-        mem_limit: 512M
-        cpus: "1.0"
-        read_only: true
-        tmpfs:
-            - /tmp
-        devices:
-            - /dev/video0:/dev/video2
-        volumes:
-            - ${COMPOSE_STATE_DIR}/go2rtc:/config
-            - ./files/go2rtc/go2rtc.yaml:/config/go2rtc.yaml:ro
-        env_file:
-            - path: ${COMPOSE_STATE_DIR}/go2rtc/go2rtc.env
-              required: false
-        ports:
-            - "8554:8554"
-            - "127.0.0.1:1984:1984"
-        logging: *logging
+  go2rtc:
+    image: alexxit/go2rtc:1.11.0@sha256:9d36e11da12b098efae2342c50f11e4531874762f4b275151ddb23fe8f3e2a81
+    container_name: go2rtc
+    restart: unless-stopped
+    depends_on:
+      go2rtc-init:
+        condition: service_completed_successfully
+    mem_limit: 512M
+    cpus: "1.0"
+    read_only: true
+    tmpfs:
+      - /tmp
+    devices:
+      - /dev/video0:/dev/video2
+    volumes:
+      - ${COMPOSE_STATE_DIR}/go2rtc:/config
+      - ./files/go2rtc.yaml:/config/go2rtc.yaml:ro
+    env_file:
+      - path: ${COMPOSE_STATE_DIR}/go2rtc/go2rtc.env
+        required: false
+    ports:
+      - "8554:8554"
+      - "127.0.0.1:1984:1984"
+    logging: *logging

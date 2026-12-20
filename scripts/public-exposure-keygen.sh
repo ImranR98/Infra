@@ -82,10 +82,10 @@ QB_K="$(<"$srv0_dir/qbt.key")" \
     QB_EP="$host_ip:$port" \
     QB_IP="$host_ip" \
     yq -i '
-        .QBITTORRENT_WG_PRIVATE_KEY = strenv(QB_K) |
-        .QBITTORRENT_WG_PEER_PUBLIC_KEY = strenv(QB_PUB) |
-        .QBITTORRENT_WG_ENDPOINT = strenv(QB_EP) |
-        .QBITTORRENT_WG_ENDPOINT_IP = strenv(QB_IP)
+        .qbittorrent.wireguard.privateKey = strenv(QB_K) |
+        .qbittorrent.wireguard.peerPublicKey = strenv(QB_PUB) |
+        .qbittorrent.wireguard.endpoint = strenv(QB_EP) |
+        .qbittorrent.wireguard.endpointIp = strenv(QB_IP)
     ' "$srv0_vals"
 
 echo "public-exposure keys ready:"

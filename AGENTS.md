@@ -35,8 +35,7 @@ stated re-review trigger.
   read a different section, present the new command and get explicit consent again.
 - **Never put secret values in HelmChart `valuesContent`** — HelmChart CRs are
   readable as ordinary resources. Create a Secret in the outer chart and use
-  `valueFrom.secretKeyRef`; app-template `secrets` values are for non-sensitive
-  chart data only.
+  `valueFrom.secretKeyRef` or a Secret volume.
 - **New components need NetworkPolicies and `infra.resources` tiers** — raw
   `memory:`/`cpu:` keys are rejected by `validate.sh`. Native app workloads also keep
   the security baseline (no token automount unless the API is used,
@@ -61,26 +60,28 @@ stated re-review trigger.
 - **Renovate**: app repos extend `renovate-preset.json`; non-major app PRs auto-merge
   after `test`, majors wait on the Dependency Dashboard. Infra PRs are never
   auto-merged. Never hand-pin an app digest. See `docs/reference/operations.md#updates`.
-- **Helm**: official upstream project charts and maintained `bjw-s/app-template` are
-  allowed; unmaintained charts are not. `validate.sh` renders app-template CRs through
-  the same pod-security gate. Pin app-version-sensitive chart images so Renovate
-  tracks the app. See `docs/reference/platform.md#helm`.
+- **Helm**: official upstream project charts are allowed; unmaintained charts are
+  not, and the removed `app-template` pattern is not reintroduced. Pin
+  app-version-sensitive chart images so Renovate tracks the app. See
+  `docs/reference/platform.md#helm`.
 - **D4TA is one suite, one host** — `data.<SERVICES_DOMAIN>` carries the dashboard and
   modules. Don't reintroduce per-app hosts/deployment names. Chart `0.1.5+` owns
   proxy env/labels; FL0W and its browser are broad, the other modules are strict.
-  The edge route comes from `EDGE_ROUTES.data`; keep `d4ta.ingress.enabled` false and
+  The edge route comes from `edge.routes.data`; keep `d4ta.ingress.enabled` false and
   `d4ta.ingress.host` only for `PUBLIC_URL`. See `docs/reference/apps.md#d4ta-multi-module-suite`.
-- **Edge routing** — one `EDGE_ROUTES` map in
-  `targets/srv0/k3s-edge/values.yaml` is the only srv0 hostname inventory. It
-  generates `edge-tls` SANs, all `IngressRoute`s, and the `edge` ExternalName aliases,
-  and is deployed as its own `srv0-edge` release. The Traefik HelmChart CR stays in
-  `srv0-base`; the k3s Traefik addon is disabled. Traefik has one namespaced Role
-  only: no ClusterRole and no base/apps Secret access. Do not reintroduce
-  Gateway/HTTPRoute or per-app route files. Private whole-app routes are
-  websecure-only and must carry `private-access`. No per-app certs or wildcards. See
-  `docs/reference/security.md` and `docs/reference/platform.md#edge-and-routing`.
-- **Traefik lifecycle** — the `traefik` chart is a pinned HelmChart CR in
-  `srv0-base`, installed into `edge`; the repo keeps no CRD copy. The upstream
+- **Edge routing** — one `edge.routes` map in
+  `targets/srv0/chart/values.yaml` is the only srv0 hostname inventory. It
+  generates `edge-tls` SANs, all `IngressRoute`s, and the `edge` ExternalName aliases
+  in the single `srv0` release (chart templates under `chart/templates/edge/`).
+  The Traefik HelmChart CR lives in the same chart
+  (`chart/templates/base/network/traefik.yaml`); the k3s Traefik addon is disabled.
+  Traefik has one namespaced Role only: no ClusterRole and no base/apps Secret
+  access. Do not reintroduce Gateway/HTTPRoute or per-app route files. Private
+  whole-app routes are websecure-only and must carry `private-access`. No per-app
+  certs or wildcards. See `docs/reference/security.md` and
+  `docs/reference/platform.md#edge-and-routing`.
+- **Traefik lifecycle** — the `traefik` chart is a pinned HelmChart CR in the
+  `srv0` chart, installed into `edge`; the repo keeps no CRD copy. The upstream
   chart's `crds/` installs them on first install, and
   `scripts/apply-traefik-crds.sh` re-renders the pinned version and applies CRDs
   server-side on upgrades. Do not re-enable the addon or add a Traefik ClusterRole.
@@ -94,7 +95,7 @@ stated re-review trigger.
   same-namespace, apiserver and `base/ntfy`; do not restore broad `10.42/10.43`
   egress. Destination ingress policies are the app-to-app boundary. The proxy has a
   strict `:3128` allowlist and a broad `:3129` listener; add strict-app domains to
-  `egress-proxy.yaml` instead of bypassing it. HostNetwork apps (currently Syncthing
+  `network/egress-proxy.yaml` instead of bypassing it. HostNetwork apps (currently Syncthing
   for LAN local discovery — see `docs/reference/security.md#accepted-risks` AR-18),
   OpenCanary, and Linkwarden's monolith fallback stay direct.
 - **Base egress** — `base` allows DNS, same-namespace, internet, and apiserver only;
@@ -103,7 +104,7 @@ stated re-review trigger.
 - **Authelia access control is dual-source** — structural bypasses/catch-all stay in
   the charts; group/user rules live in `config/`. Don't add personal group names to
   the chart. See `docs/reference/security.md#authentication-and-access-control`.
-- **Nextcloud OIDC** — `NEXTCLOUD_ADMIN_USER` must match an Authelia username; the
+- **Nextcloud OIDC** — `nextcloud.adminUser` must match an Authelia username; the
   chart enforces it. The `nextcloud-oidc-seed` hook installs/updates `user_oidc`
   from the Nextcloud app store, seeds the provider, and syncs Authelia groups
   (`admins` → Nextcloud `admin`); don't configure the provider in the UI. See
@@ -115,10 +116,48 @@ stated re-review trigger.
   `docs/README.md#tunnels-and-remote-access` and
   `docs/deep-dives/public-exposure-tunnel.md`.
 
+## Layout conventions
+
+- **Values ownership**: `targets/srv0/config_template/values.yaml` (copied to
+  `config/srv0/values.yaml`) owns every deployment-configurable key for the single
+  `srv0` release. `targets/srv0/chart/values.yaml` owns only committed chart
+  structure: `edge.routes`, the upstream Alloy subchart blocks, D4TA
+  image/resource/proxy defaults, and `frigate.model.*`. Never duplicate a leaf key
+  between the config template and chart values (`validate.sh` checks this); keep
+  `d4ta.namespace` in sync with `platform.network.namespaces.appsPrivileged`.
+  Config keys are nested lowerCamelCase sections by owner (`platform`, `edge`,
+  `authelia`, per-app maps); flat UPPER_SNAKE keys are rejected by `validate.sh`.
+  Helm dependency schema keys (`d4ta`, `alloy-metrics`, `alloy-logs`) stay
+  top-level in chart values.
+- **K3s templates**: the single chart lives in `targets/srv0/chart/`.
+  `chart/templates/base/` is grouped into `cluster/`, `network/`, `storage/`,
+  `security/`, `services/`, `observability/`; `chart/templates/apps/` holds one
+  app per file (or a folder when multi-component, e.g. `immich/`) plus
+  `d4ta/`; `chart/templates/edge/` holds certs, routes, middlewares and rate
+  limits. Shared Helm helpers live in `chart/templates/_*.tpl`. Chart files
+  (scripts, alerting/Falco configs) live in `chart/files/`.
+- **Template order**: inside an app template keep docs ordered ConfigMap/Secret →
+  PV/PVC → workload/HelmChart → Service/EndpointSlice → NetworkPolicy → hook Job.
+  Keep app hook scripts under `files/` (e.g. `files/immich-seed.sh`), passing
+  deployment values via env instead of Helm templating when practical.
+- **Network policies**: all namespace baseline ingress/egress policies live in
+  `chart/templates/base/network/` (one file per namespace/concern); app-specific
+  destination ingress policies stay with the app template.
+- **Target-local files**: K3s host config lives in `targets/srv0/k3s/`, image
+  build sources in `targets/srv0/nfs-server/`, and target-local scripts under
+  `targets/<TARGET>/<COMPONENT>/` (e.g. `targets/vps0/authelia/render.sh`).
+- **Compose**: use 2-space YAML indent and kebab-case service/container/volume
+  names. vps0 splits concerns into `compose.yaml` (`include:` list + networks/
+  volumes), `compose.configs.yaml` (interpolated `configs: content:` blocks),
+  and `compose.{edge,apps}.yaml`; verbatim bind mounts stay under
+  `compose/files/`.
+
 ## Resource sizing
 
-Every container picks a tier from `infra.resources` (shared by both charts through
-the `k3s-common` library chart). Raw `memory:`/`cpu:` keys are rejected. The tier
+Every container picks a tier from `infra.resources` (shared helpers in
+`chart/templates/_resources.tpl`). Raw `memory:`/`cpu:` keys are rejected; the only
+exception is the two upstream Alloy subchart resource blocks in
+`chart/values.yaml` (upstream chart values cannot call the helper). The tier
 table, derivation, deviations (`memLimit`, `cpu`, `custom`), and CPU-limit rules are
 in `docs/reference/platform.md#resource-sizing`.
 

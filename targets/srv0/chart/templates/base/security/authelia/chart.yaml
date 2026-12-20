@@ -1,0 +1,424 @@
+# Authelia upstream HelmChart CR and values (container wiring, OIDC, rules).
+
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: authelia
+  namespace: base
+spec:
+  chart: authelia
+  repo: https://charts.authelia.com
+  # TODO: drop this pin once the chart inlines its schema (or Helm allows an
+  # opt-in for remote $refs). k3s 1.37.4's klipper-helm v0.14.2 wraps Helm
+  # 4.3.3, which rejects the chart's remote definitions.json $ref
+  # (GHSA-93vf-7wpc-3qjq). https://github.com/authelia/chartrepo/issues/447
+  jobImage: rancher/klipper-helm:v0.14.0-build20261106@sha256:e2289066485f0bd74730401d3fbd91f6918c5e5bd100943aa743b6f39dfc3019
+  failurePolicy: abort
+  targetNamespace: base
+  createNamespace: false
+  version: 0.11.23
+  valuesContent: |-
+    image:
+      registry: ghcr.io
+      repository: authelia/authelia
+      tag: 4.39.28
+    pod:
+      kind: Deployment
+      # The external Secrets this chart mounts (users DB, OIDC secrets, DB
+      # passwords, encryption key) are read at startup; a Secret-only change
+      # doesn't touch the HelmChart CR, so hash the inputs into the pod.
+      annotations:
+        checksum/authelia-secrets: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.authelia.usersDatabase .Values.authelia.dbPassword .Values.authelia.redisPassword .Values.authelia.jwksKey .Values.authelia.oidcClients.immich.clientSecretHash .Values.authelia.oidcClients.openWebUi.clientSecretHash .Values.authelia.oidcClients.headlamp.clientSecretHash .Values.authelia.oidcClients.linkwarden.clientSecretHash .Values.authelia.oidcClients.grafana.clientSecretHash .Values.authelia.oidcClients.filebrowser.clientSecretHash .Values.authelia.oidcClients.nextcloud.clientSecretHash .Values.authelia.oidcClients.yamtrack.clientSecretHash .Values.authelia.oidcHmacSecret .Values.authelia.dbEncryptionKey .Values.authelia.accessControlRules | sha256sum }}
+      securityContext:
+        container:
+          runAsUser: {{ .Values.platform.uid }}
+          runAsGroup: {{ .Values.platform.uid }}
+      {{- include "infra.resources" (dict "tier" "small") | nindent 6 }}
+      probes:
+        startup:
+          failureThreshold: 30
+      extraVolumeMounts:
+        - name: notifier-data
+          mountPath: "/notifications"
+        - name: users-database
+          mountPath: "/config/users"
+          readOnly: true
+        - name: oidc-secrets
+          mountPath: "/secrets/oidc"
+          readOnly: true
+      extraVolumes:
+        - name: notifier-data
+          emptyDir: {}
+        - name: users-database
+          secret:
+            secretName: authelia-users
+            items:
+              - key: users-database.yaml
+                path: users-database.yaml
+        - name: oidc-secrets
+          secret:
+            secretName: authelia-oidc-secrets
+        - name: authelia-db-data
+          persistentVolumeClaim:
+            claimName: authelia-db-pvc
+        - name: authelia-session-data
+          persistentVolumeClaim:
+            claimName: authelia-session-pvc
+      extraContainers:
+        - name: postgresql
+          image: bitnami/postgresql:latest@sha256:ba3a722cc92ac9117df59b3253734667e805fab90b01f4df50368f7964d44567
+          ports:
+            - name: tcp-postgresql
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: [pg_isready, -U, authelia]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+            initialDelaySeconds: 15
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: authelia-postgresql
+                  key: password
+            - name: POSTGRES_USER
+              value: authelia
+            - name: POSTGRES_DATABASE
+              value: authelia
+          volumeMounts:
+            - name: authelia-db-data
+              mountPath: /bitnami/postgresql
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+        - name: redis
+          image: bitnami/redis:latest@sha256:94663aefa4f26531c1f63dfe3d0ea175c45a6b70cd3d30323324a86d928532b0
+          ports:
+            - name: tcp-redis
+              containerPort: 6379
+          readinessProbe:
+            tcpSocket:
+              port: 6379
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+            initialDelaySeconds: 5
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: authelia-redis
+                  key: redis-password
+            - name: REDIS_REPLICATION_MODE
+              value: master
+          volumeMounts:
+            - name: authelia-session-data
+              mountPath: /bitnami/redis/data
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+    secret:
+      # External secrets referenced via secret_name: must be listed here so
+      # the chart mounts them at /secrets/<name>/<path>.
+      additionalSecrets:
+        authelia-redis: {}
+        authelia-postgresql: {}
+        authelia-secrets: {}
+    configMap:
+      server:
+        timeouts:
+          read: "30 seconds"
+          write: "30 seconds"
+      authentication_backend:
+        ldap:
+          enabled: false
+        file:
+          enabled: true
+          path: /config/users/users-database.yaml
+        password_reset:
+          disable: true
+      session:
+        # Keep in sync with vps0 Authelia: sessions survive intermittent
+        # daily use, but "Remember me" is still the opt-in 1-month path.
+        inactivity: '12 hours'
+        expiration: '7 days'
+        redis:
+          enabled: true
+          deploy: false
+          host: "127.0.0.1"
+          port: 6379
+          username: ""
+          password:
+            secret_name: authelia-redis
+            path: redis-password
+          database_index: 0
+          maximum_active_connections: 8
+          minimum_idle_connections: 0
+          tls:
+            enabled: false
+          high_availability:
+            enabled: false
+            sentinel_name: "mysentinel"
+            username: ""
+            password:
+              value: ""
+            nodes: []
+        cookies:
+          - subdomain: "auth"
+            domain: "{{ .Values.platform.domain }}"
+
+      storage:
+        encryption_key:
+          secret_name: authelia-secrets
+          path: encryption-key
+        local:
+          enabled: false
+        postgres:
+          enabled: true
+          deploy: false
+          address: "tcp://127.0.0.1:5432"
+          timeout: "5 seconds"
+          password:
+            secret_name: authelia-postgresql
+            path: password
+          tls:
+            enabled: false
+      notifier:
+        filesystem:
+          enabled: true
+          filename: /notifications/notification.txt
+        smtp:
+          enabled: false
+      identity_providers:
+        oidc:
+          enabled: true
+          hmac_secret:
+            secret_name: authelia-secrets
+            path: oidc-hmac
+          jwks:
+            - key:
+                # NOTE: the chart does not support external secrets for
+                # CryptographicKey objects (path:/secret_name: generate a
+                # RANDOM key instead — verified the hard way) — the PEM must
+                # stay embedded as value:.
+                value: |
+{{ .Values.authelia.jwksKey | indent 18 }}
+          clients:
+          - client_id: 'immich'
+            client_name: 'immich'
+            client_secret:
+               path: '/secrets/oidc/oidc.immich.client-secret'
+            public: false
+            authorization_policy: 'two_factor'
+            redirect_uris:
+              - 'https://immich.{{ .Values.platform.domain }}/auth/login'
+              - 'https://immich.{{ .Values.platform.domain }}/user-settings'
+              - 'app.immich:/'
+              - 'app.immich:///oauth-callback'
+            scopes:
+              - 'openid'
+              - 'profile'
+              - 'email'
+            userinfo_signed_response_alg: 'none'
+            token_endpoint_auth_method: 'client_secret_post'
+          - client_id: 'open-webui'
+            client_name: 'Open WebUI'
+            client_secret:
+               path: '/secrets/oidc/oidc.openwebui.client-secret'
+            public: false
+            authorization_policy: 'two_factor'
+            require_pkce: true
+            redirect_uris:
+              - 'https://gpt.{{ .Values.platform.domain }}/oauth/oidc/callback'
+            scopes:
+              - 'openid'
+              - 'profile'
+              - 'groups'
+              - 'email'
+            response_types:
+              - 'code'
+            grant_types:
+              - 'authorization_code'
+            access_token_signed_response_alg: 'none'
+            userinfo_signed_response_alg: 'none'
+            token_endpoint_auth_method: 'client_secret_basic'
+          - client_id: 'headlamp'
+            client_name: 'Headlamp'
+            client_secret:
+               path: '/secrets/oidc/oidc.headlamp.client-secret'
+            public: false
+            authorization_policy: 'two_factor'
+            require_pkce: true
+            redirect_uris:
+              - 'https://k8s.{{ .Values.platform.domain }}/oidc-callback'
+            scopes:
+              - 'openid'
+              - 'profile'
+              - 'groups'
+              - 'email'
+            response_types:
+              - 'code'
+            grant_types:
+              - 'authorization_code'
+            access_token_signed_response_alg: 'none'
+            userinfo_signed_response_alg: 'none'
+            # Headlamp's backend uses HTTP Basic auth for the token exchange.
+            token_endpoint_auth_method: 'client_secret_basic'
+          - client_id: 'linkwarden'
+            client_name: 'Linkwarden'
+            client_secret:
+               path: '/secrets/oidc/oidc.linkwarden.client-secret'
+            public: false
+            authorization_policy: 'one_factor'
+            consent_mode: 'implicit'
+            redirect_uris:
+              - 'https://links.{{ .Values.platform.domain }}/api/v1/auth/callback/authelia'
+            scopes:
+              - 'openid'
+              - 'profile'
+              - 'groups'
+              - 'email'
+            userinfo_signed_response_alg: 'none'
+          - client_id: 'grafana'
+            client_name: 'Grafana'
+            client_secret:
+               path: '/secrets/oidc/oidc.grafana.client-secret'
+            public: false
+            authorization_policy: 'two_factor'
+            require_pkce: true
+            redirect_uris:
+              - 'https://grafana.{{ .Values.platform.domain }}/login/generic_oauth'
+            scopes:
+              - 'openid'
+              - 'profile'
+              - 'groups'
+              - 'email'
+            response_types:
+              - 'code'
+            grant_types:
+              - 'authorization_code'
+            access_token_signed_response_alg: 'none'
+            userinfo_signed_response_alg: 'none'
+            # Grafana's OAuth client (x/oauth2 autodetect) falls back to
+            # params-based auth after Authelia's token endpoint rejects
+            # basic-auth probing (immich uses the same mode successfully).
+            token_endpoint_auth_method: 'client_secret_post'
+          - client_id: 'filebrowser'
+            client_name: 'FileBrowser'
+            client_secret:
+               path: '/secrets/oidc/oidc.filebrowser.client-secret'
+            public: false
+            authorization_policy: 'two_factor'
+            redirect_uris:
+              - 'https://files.{{ .Values.platform.domain }}/api/auth/oidc/callback'
+            scopes:
+              - 'openid'
+              - 'profile'
+              - 'groups'
+              - 'email'
+            response_types:
+              - 'code'
+            grant_types:
+              - 'authorization_code'
+            access_token_signed_response_alg: 'none'
+            userinfo_signed_response_alg: 'none'
+            # FileBrowser's Go OIDC client auto-detects (basic first).
+            token_endpoint_auth_method: 'client_secret_basic'
+          - client_id: 'nextcloud'
+            client_name: 'Nextcloud'
+            client_secret:
+               path: '/secrets/oidc/oidc.nextcloud.client-secret'
+            public: false
+            authorization_policy: 'two_factor'
+            require_pkce: true
+            pkce_challenge_method: 'S256'
+            redirect_uris:
+              - 'https://nextcloud.{{ .Values.platform.domain }}/apps/user_oidc/code'
+              - 'https://nextcloud.{{ .Values.platform.domain }}/index.php/apps/user_oidc/code'
+            scopes:
+              - 'openid'
+              - 'profile'
+              - 'email'
+              - 'groups'
+            response_types:
+              - 'code'
+            grant_types:
+              - 'authorization_code'
+            access_token_signed_response_alg: 'none'
+            userinfo_signed_response_alg: 'none'
+            # user_oidc defaults to the discovery-advertised method, but set
+            # this explicitly to match the Nextcloud app config.
+            token_endpoint_auth_method: 'client_secret_post'
+          - client_id: 'yamtrack'
+            client_name: 'YamTrack'
+            client_secret:
+               path: '/secrets/oidc/oidc.yamtrack.client-secret'
+            public: false
+            authorization_policy: 'two_factor'
+            consent_mode: 'implicit'
+            require_pkce: true
+            pkce_challenge_method: 'S256'
+            redirect_uris:
+              - 'https://tvtrack.{{ .Values.platform.domain }}/accounts/oidc/authelia/login/callback/'
+            scopes:
+              - 'openid'
+              - 'profile'
+              - 'email'
+            response_types:
+              - 'code'
+            grant_types:
+              - 'authorization_code'
+            access_token_signed_response_alg: 'none'
+            userinfo_signed_response_alg: 'none'
+            # django-allauth sends the client credentials in the token request.
+            token_endpoint_auth_method: 'client_secret_post'
+      log:
+        # Deliberate: logtfy parses the Authelia log for login notifications.
+        level: debug
+      totp:
+        issuer: {{ .Values.platform.domain }}
+      access_control:
+        default_policy: 'deny'
+        rules:
+          - domain: '*.{{ .Values.platform.domain }}'
+            resources:
+            - '^/\.well-known/acme-challenge/.*$'
+            policy: bypass
+          - domain: tv.{{ .Values.platform.domain }}
+            policy: bypass
+          - domain: ha.{{ .Values.platform.domain }}
+            policy: bypass
+          - domain: music.{{ .Values.platform.domain }}
+            policy: bypass
+          - domain: immich.{{ .Values.platform.domain }}
+            policy: bypass
+          - domain: links.{{ .Values.platform.domain }}
+            policy: bypass
+          - domain: auth.{{ .Values.platform.domain }}
+            policy: bypass
+          # Registration is the only open-write surface; require SSO for it.
+          # The matching exact-path edge.routes opodsync rule opts /register.php into forward auth.
+          - domain: opodsync.{{ .Values.platform.domain }}
+            resources:
+            - '^/register\.php$'
+            policy: two_factor
+          - domain: opodsync.{{ .Values.platform.domain }}
+            policy: bypass
+          # Grafana's unauthenticated health endpoint is probed by the external
+          # Uptime Kuma monitor. Keep the rest of the Grafana route protected.
+          - domain: grafana.{{ .Values.platform.domain }}
+            resources:
+            - '^/api/health$'
+            policy: bypass
+          # Deployment-specific rules from config/srv0/values.yaml.
+          # First match wins; the built-in bypass rules above take precedence.
+{{- with .Values.authelia.accessControlRules }}
+{{ tpl . $ | indent 10 }}
+{{- end }}
+          - domain: '*.{{ .Values.platform.domain }}'
+            policy: two_factor
+            subject:
+            - 'group:admins'
+      regulation:
+        max_retries: 3
+        find_time: 120
+        ban_time: 3600

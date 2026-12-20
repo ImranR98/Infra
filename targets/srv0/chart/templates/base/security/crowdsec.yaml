@@ -1,0 +1,360 @@
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: crowdsec
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  chart: crowdsec
+  repo: https://crowdsecurity.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: {{ .Values.platform.network.namespaces.platform }}
+  version: 0.24.3
+  valuesContent: |-
+    image:
+      repository: crowdsecurity/crowdsec
+      tag: v1.8.3
+    container_runtime: containerd
+
+    tls:
+      enabled: true
+      # Annotations prevent null secretTemplate rendering (CrowdSec chart v0.24.0 bug).
+      certManager:
+        # Use the long-lived CA from crowdsec-pki.yaml instead of the chart's
+        # 90-day CA, which renews at the same instant as every leaf.
+        issuerRef:
+          name: crowdsec-root-ca-issuer
+          kind: Issuer
+        secretTemplate:
+          annotations:
+            crowdsec.io/component: "true"
+
+    appsec:
+      enabled: true
+      {{- include "infra.resources" (dict "tier" "small" "cpuLimit" "500m") | nindent 6 }}
+      acquisitions:
+        - source: appsec
+          listen_addr: "0.0.0.0:7422"
+          path: /
+          appsec_config: crowdsecurity/virtual-patching
+          labels:
+            type: appsec
+      env:
+        - name: COLLECTIONS
+          value: "crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules"
+      service:
+        type: ClusterIP
+    config:
+      profiles.yaml: |
+        name: default_ip_remediation
+        debug: false
+        filters:
+            - Alert.Remediation == true && Alert.GetScope() == "Ip"
+        decisions:
+            - type: ban
+              duration: 672h
+        notifications:
+            - http_default
+        on_success: break
+      # Restrict chart auto-registration to the pod network; the default also
+      # trusts 192.168/16 and 172.16/12, which is unnecessary here.
+      config.yaml.local: |
+        api:
+          server:
+            auto_registration:
+              enabled: true
+              token: "${REGISTRATION_TOKEN}"
+              allowed_ranges:
+                - "127.0.0.1/32"
+                - "10.42.0.0/16"
+
+    agent:
+      # Node sensor: run on every Linux node.
+      tolerations:
+        - operator: Exists
+      # Whitelists and the notification config are volume-mounted from a
+      # Secret; the pods only read them at startup (no SIGHUP is sent).
+      podAnnotations:
+        checksum/lapi-configs: {{ printf "%s|%s|%s" .Values.platform.target .Values.ntfy.writeOnlyAccountToken .Values.platform.domain | sha256sum }}
+      {{- include "infra.resources" (dict "tier" "small" "cpuLimit" "500m") | nindent 6 }}
+      podSecurityContext:
+        fsGroup: {{ .Values.platform.uid }}
+        seLinuxOptions:
+          type: spc_t        # NOTE: crowdsec must run as root — /staging/ tini-init and SELinux
+      containerSecurityContext:
+        allowPrivilegeEscalation: false
+      acquisition:
+        - namespace: edge
+          podName: traefik-*
+          program: traefik
+          poll_without_inotify: true
+      extraVolumes:
+        - name: crowdsec-lapi-configs
+          secret:
+            secretName: crowdsec-lapi-configs
+            defaultMode: 0600
+      extraVolumeMounts:
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/navidrome.yaml
+          subPath: navidrome.whitelist.yaml
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/immich.yaml
+          subPath: immich.whitelist.yaml
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/homeassistant.yaml
+          subPath: homeassistant.whitelist.yaml
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/seerr.yaml
+          subPath: seerr.whitelist.yaml
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/linkwarden.yaml
+          subPath: linkwarden.whitelist.yaml
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/fmd.yaml
+          subPath: fmd.whitelist.yaml
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/crowdsec-webui.yaml
+          subPath: crowdsec-webui.whitelist.yaml
+      env:
+        - name: COLLECTIONS
+          value: "crowdsecurity/linux crowdsecurity/traefik"
+
+    lapi:
+      replicas: 1
+      podAnnotations:
+        checksum/lapi-configs: {{ printf "%s|%s|%s" .Values.platform.target .Values.ntfy.writeOnlyAccountToken .Values.platform.domain | sha256sum }}
+        checksum/crowdsec-secrets: {{ printf "%s|%s|%s" .Values.crowdsec.bouncerKey .Values.crowdsec.lapiSecret .Values.crowdsec.webUiLapiPassword | sha256sum }}
+      {{- include "infra.resources" (dict "tier" "medium" "cpuLimit" "500m") | nindent 6 }}
+      podSecurityContext:
+        fsGroup: {{ .Values.platform.uid }}
+        seLinuxOptions:
+          level: s0
+      containerSecurityContext:
+        allowPrivilegeEscalation: false
+      dashboard:
+        enabled: false
+      env:
+        # TLS + AGENTS_ALLOWED_OU prevents appsec entering "unknown" after reboot.
+        - name: AGENTS_ALLOWED_OU
+          value: agent-ou,appsec-ou
+        - name: BOUNCER_KEY_traefik
+          valueFrom:
+            secretKeyRef:
+              name: crowdsec-secrets
+              key: bouncer-key
+      extraVolumes:
+        - name: crowdsec-lapi-configs
+          secret:
+            secretName: crowdsec-lapi-configs
+            defaultMode: 0600
+      extraVolumeMounts:
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/notifications/http.yaml
+          subPath: http.yaml
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/navidrome.yaml
+          subPath: navidrome.whitelist.yaml
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/immich.yaml
+          subPath: immich.whitelist.yaml
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/homeassistant.yaml
+          subPath: homeassistant.whitelist.yaml
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/seerr.yaml
+          subPath: seerr.whitelist.yaml
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/linkwarden.yaml
+          subPath: linkwarden.whitelist.yaml
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/fmd.yaml
+          subPath: fmd.whitelist.yaml
+        - name: crowdsec-lapi-configs
+          mountPath: /etc/crowdsec/postoverflows/s01-whitelist/crowdsec-webui.yaml
+          subPath: crowdsec-webui.whitelist.yaml
+      persistentVolume:
+        config:
+          enabled: false
+        data:
+          enabled: true
+          existingClaim: crowdsec-pvc
+      secrets:
+        externalSecret:
+          name: crowdsec-secrets
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-crowdsec-internal
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  podSelector:
+    matchLabels:
+      k8s-app: crowdsec
+      type: lapi
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              k8s-app: crowdsec
+              type: agent
+      ports:
+        - port: 8080
+    - from:
+        - podSelector:
+            matchLabels:
+              k8s-app: crowdsec
+              type: appsec
+      ports:
+        - port: 8080
+    - from:
+        - podSelector:
+            matchLabels:
+              app: crowdsec-web-ui
+      ports:
+        - port: 8080
+        - port: 6060
+  policyTypes:
+    - Ingress
+---
+# The Web UI scrapes the agent and AppSec metrics directly; the policy above
+# only opens the LAPI pod. Without this, deny-all-ingress drops those scrapes
+# and the parser/scenario/AppSec panels stay empty.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-crowdsec-component-metrics
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: k8s-app
+        operator: In
+        values:
+          - crowdsec
+      - key: type
+        operator: In
+        values:
+          - agent
+          - appsec
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: crowdsec-web-ui
+      ports:
+        - port: 6060
+  policyTypes:
+    - Ingress
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: crowdsec-pvc
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: crowdsec-lapi-configs
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+type: Opaque
+stringData:
+  http.yaml: |
+    type: http
+    name: http_default
+    log_level: debug
+    format: |
+      {{ "{{.|toJson}}" }}
+    url: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_crowdsec
+    method: POST
+    headers:
+      Authorization: Bearer {{ .Values.ntfy.writeOnlyAccountToken }}
+      Title: CrowdSec on {{ .Values.platform.target }}
+      Priority: min
+  navidrome.whitelist.yaml: |
+    name: navidrome
+    description: "Whitelist for Navidrome"
+    whitelist:
+      reason: "Downloading from Navidrome using client apps can cause false positives"
+      expression:
+        - evt.Meta.target_fqdn == 'music.{{ .Values.platform.domain }}'
+        - evt.Overflow.Alert.GetScenario() in ['crowdsecurity/http-probing', 'crowdsecurity/http-crawl-non_statics']
+  immich.whitelist.yaml: |
+    name: immich
+    description: "Whitelist for Immich"
+    whitelist:
+      reason: "Browsing Immich can cause false positives (missing thumbnails 404, token-expiry 401 bursts)"
+      expression:
+        - evt.Meta.target_fqdn == 'immich.{{ .Values.platform.domain }}'
+        - evt.Overflow.Alert.GetScenario() in ['crowdsecurity/http-probing', 'LePresidente/http-generic-401-bf', 'LePresidente/http-generic-403-bf']
+        - evt.Meta.http_path matches '/api/.*'
+        - evt.Meta.http_status in ['404', '401', '403']
+  homeassistant.whitelist.yaml: |
+    name: homeassistant
+    description: "Whitelist for HomeAssistant"
+    whitelist:
+      reason: "HomeAssistant webhooks can cause false positives"
+      expression:
+        - evt.Meta.target_fqdn == 'ha.{{ .Values.platform.domain }}'
+        - evt.Overflow.Alert.GetScenario() in ['LePresidente/http-generic-403-bf']
+        - evt.Meta.http_verb == 'POST'
+        - evt.Meta.http_path matches '^/api/webhook/.+'
+  seerr.whitelist.yaml: |
+    name: seerr
+    description: "Whitelist for Seerr"
+    whitelist:
+      reason: "Browsing Seerr without login causes 403 on API endpoints"
+      expression:
+        - evt.Meta.target_fqdn == 'seerr.{{ .Values.platform.domain }}'
+        - evt.Overflow.Alert.GetScenario() in ['crowdsecurity/http-probing', 'LePresidente/http-generic-403-bf']
+        - evt.Meta.http_status == '403'
+        - evt.Meta.http_path matches '^/api/.*'
+  linkwarden.whitelist.yaml: |
+    name: linkwarden
+    description: "Whitelist for Linkwarden"
+    whitelist:
+      reason: "Linkwarden is a SPA: the UI fetches /api/v1 archive previews in bursts, tripping crawl scenarios"
+      expression:
+        - evt.Meta.target_fqdn == 'links.{{ .Values.platform.domain }}'
+        - evt.Overflow.Alert.GetScenario() in ['crowdsecurity/http-probing', 'crowdsecurity/http-crawl-non_statics']
+        - evt.Meta.http_verb == 'GET'
+        - evt.Meta.http_path matches '^/api/v1/.+'
+  fmd.whitelist.yaml: |
+    name: fmd
+    description: "Whitelist for FindMyDevice"
+    whitelist:
+      reason: "Phone clients with a stale device key get 401 from fmd, tripping brute-force scenarios and self-banning the IP"
+      expression:
+        - evt.Meta.target_fqdn == 'fmd.{{ .Values.platform.domain }}'
+        - evt.Overflow.Alert.GetScenario() in ['LePresidente/http-generic-401-bf', 'LePresidente/http-generic-403-bf']
+        - evt.Meta.http_verb == 'POST'
+        - evt.Meta.http_path matches '^/api/v1/location'
+  crowdsec-webui.whitelist.yaml: |
+    name: crowdsec-webui
+    description: "Whitelist for CrowdSec Web UI"
+    whitelist:
+      reason: "The web UI is a SPA: the dashboard fetches the API in bursts, tripping crawl scenarios"
+      expression:
+        - evt.Meta.target_fqdn == 'crowdsec.{{ .Values.platform.domain }}'
+        - evt.Overflow.Alert.GetScenario() in ['crowdsecurity/http-probing', 'crowdsecurity/http-crawl-non_statics']
+        - evt.Meta.http_verb == 'GET'
+        - evt.Meta.http_path matches '^/api/.+'
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: crowdsec-secrets
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+type: Opaque
+stringData:
+  bouncer-key: "{{ .Values.crowdsec.bouncerKey }}"
+  csLapiSecret: "{{ .Values.crowdsec.lapiSecret }}"
+  webui-lapi-password: "{{ .Values.crowdsec.webUiLapiPassword }}"

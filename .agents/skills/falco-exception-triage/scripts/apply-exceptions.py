@@ -17,7 +17,7 @@ from pathlib import Path
 
 import yaml
 
-DEFAULT_PATH = Path("targets/srv0/k3s-base/files/falco/custom-rules.yaml")
+DEFAULT_PATH = Path("targets/srv0/chart/files/falco-custom-rules.yaml")
 
 
 def fail(message):

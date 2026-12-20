@@ -1,0 +1,105 @@
+---
+# Plaintext OIDC client secret. The seed Job mounts this Secret and writes it
+# to a short-lived 0600 file inside the Nextcloud pod; it is never placed in
+# the Nextcloud Deployment environment or the Job command line.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nextcloud-oidc-client-secret
+  namespace: apps
+type: Opaque
+stringData:
+  client-secret: "{{ .Values.authelia.oidcClients.nextcloud.clientSecret }}"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nextcloud-oidc-seed
+  namespace: apps
+data:
+  seed.sh: |
+{{ .Files.Get "files/nextcloud/seed.sh" | indent 4 }}
+  remote.sh: |
+{{ .Files.Get "files/nextcloud/remote.sh" | indent 4 }}
+---
+{{- $users := dict }}
+{{- if .Values.authelia.usersDatabase }}
+{{- $users = (fromYaml .Values.authelia.usersDatabase).users | default dict }}
+{{- end }}
+{{- $managed := list }}
+{{- range $name, $user := $users }}
+{{- if not $user.disabled }}
+{{- $managed = append $managed (dict "user" $name "displayname" ($user.displayname | default $name) "email" ($user.email | default "") "groups" ($user.groups | default list)) }}
+{{- end }}
+{{- end }}
+# Authelia users/groups for the seed hook. Only names, display names, emails
+# and group names are included; password hashes never leave the Authelia secret.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nextcloud-oidc-users
+  namespace: apps
+data:
+  users.json: |
+{{ toJson $managed | indent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nextcloud-oidc-seed
+  namespace: apps
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    helm.sh/hook-weight: "20"
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 480
+  template:
+    metadata:
+      labels:
+        app: nextcloud-oidc-seed
+    spec:
+      serviceAccountName: helm-hooks
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seed
+          image: bitnami/kubectl:latest@sha256:0f8dfc72d1fd8731347148ad1cb821c5053af1defea41d1500b37e5af9d61316
+          command: ["sh", "/scripts/seed.sh"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: SERVICES_DOMAIN
+              value: "{{ .Values.platform.domain }}"
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: oidc-secret
+              mountPath: /secrets/nextcloud-oidc
+              readOnly: true
+            - name: users
+              mountPath: /config
+              readOnly: true
+          {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
+      volumes:
+        - name: scripts
+          configMap:
+            name: nextcloud-oidc-seed
+            defaultMode: 0444
+        - name: oidc-secret
+          secret:
+            secretName: nextcloud-oidc-client-secret
+            defaultMode: 0444
+        - name: users
+          configMap:
+            name: nextcloud-oidc-users
+            defaultMode: 0444

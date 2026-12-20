@@ -19,7 +19,7 @@
       "customType": "regex",
       "description": "Sole K3s image manager: repository/tag pairs (with optional quotes around values), single-line image/jobImage refs, including a separate `digest:` line after `tag:` (the prometheus chart values use that shape and pull by digest). currentDigest is captured so digest-pinned images are recognized as pinned and refreshed; without it Renovate re-pins them and the branch update fails verification. The built-in kubernetes manager is intentionally not scoped to these files: it also extracts Deployment/NetworkPolicy API versions and duplicate image deps.",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-(base|apps)\\/templates\\/.+\\.ya?ml$/"
+        "/targets\\/srv0\\/chart\\/templates\\/.+\\.ya?ml$/"
       ],
       "matchStrings": [
         "repository:\\s*\"?(?<depName>[^\"\\s]+)\"?\\s*\\n(?:[^\\n]*\\n){0,10}?\\s*tag:\\s*\"?(?<currentValue>[^\"\\s@#]+)(?:(?:@|\\n\\s*digest:\\s*)(?<currentDigest>sha256:[a-f0-9]+))?\"?",
@@ -31,21 +31,9 @@
     },
     {
       "customType": "regex",
-      "description": "app-template inline image dicts: single-line \"image\" (dict \"repository\" \"...\" \"tag\" \"value@digest\"). The generic K3s manager only covers multi-line repository/tag pairs and image: lines, so these refs are otherwise invisible to Renovate.",
-      "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-apps\\/templates\\/.+\\.ya?ml$/"
-      ],
-      "matchStrings": [
-        "\"image\"\\s+\\(dict\\s+\"repository\"\\s+\"(?<depName>[^\"]+)\"\\s+\"tag\"\\s+\"(?<currentValue>[^\"@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\""
-      ],
-      "datasourceTemplate": "docker",
-      "versioningTemplate": "docker"
-    },
-    {
-      "customType": "regex",
       "description": "immich-machine-learning: GHCR publishes 200k+ tags (per-commit/PR/variant builds), so the docker datasource's fetch-all-pages enumeration intermittently fails and Renovate skips the update with no-result. Look the version up from the immich GitHub releases instead (tiny list, authenticated by the platform token). The template is fixed to the -rocm variant; currentValue captures only the base version.",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-apps\\/templates\\/immich.yaml/"
+        "/targets\\/srv0\\/chart\\/templates\\/apps\\/immich\\/helmchart.yaml/"
       ],
       "matchStrings": [
         "repository:\\s*(?<depName>ghcr\\.io/immich-app/immich-machine-learning)\\s*\\n\\s*tag:\\s*\"?(?<currentValue>v\\d+\\.\\d+\\.\\d+)-rocm\"?"
@@ -58,7 +46,7 @@
       "customType": "regex",
       "description": "Frigate images, including the -rocm variant. currentValue captures the base version so the default replacement preserves the suffix.",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-apps\\/templates\\/frigate.yaml/"
+        "/targets\\/srv0\\/chart\\/templates\\/apps\\/frigate.yaml/"
       ],
       "matchStrings": [
         "image:\\s*ghcr\\.io/blakeblackshear/frigate:(?<currentValue>\\d+\\.\\d+\\.\\d+)(?:-(?<variant>rocm))?"
@@ -71,7 +59,7 @@
       "customType": "regex",
       "description": "helm.cattle.io HelmChart CR chart versions (oci:// \u2014 via docker datasource; the helm datasource has no OCI support)",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-(base|apps)\\/.+\\.ya?ml$/"
+        "/targets\\/srv0\\/chart\\/.+\\.ya?ml$/"
       ],
       "matchStrings": [
         "chart:\\s*\"?oci://(?<depName>[^\"\\s]+)\"?\\s*\\n(?:[^\\n]*\\n){0,15}?\\s*version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
@@ -83,7 +71,7 @@
       "customType": "regex",
       "description": "helm.cattle.io HelmChart CR chart versions (classic chart:+repo: form)",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-(base|apps)\\/.+\\.ya?ml$/"
+        "/targets\\/srv0\\/chart\\/.+\\.ya?ml$/"
       ],
       "matchStrings": [
         "chart:\\s*\"?(?<depName>[^\"\\s]+)\"?\\s*\\n(?:[^\\n]*\\n){0,5}?\\s*repo:\\s*\"?(?<registryUrl>[^\"\\s]+)\"?\\s*\\n(?:[^\\n]*\\n){0,10}?\\s*version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
@@ -95,7 +83,7 @@
       "customType": "regex",
       "description": "upgrade.cattle.io Plan CR k3s versions",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-(base|apps)\\/.+\\.ya?ml$/"
+        "/targets\\/srv0\\/chart\\/.+\\.ya?ml$/"
       ],
       "matchStrings": [
         "version:\\s*\"?v(?<currentValue>\\d+\\.\\d+\\.\\d+\\+k3s\\d+)\"?"
@@ -108,8 +96,8 @@
       "customType": "regex",
       "description": "Traefik plugin version pins in additionalArguments (k3s HelmChartConfig + compose)",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-(base|apps)\\/.+\\.ya?ml$/",
-        "/targets\\/.+\\/compose\\/compose\\.ya?ml$/"
+        "/targets\\/srv0\\/chart\\/.+\\.ya?ml$/",
+        "/targets\\/.+\\/compose\\/compose(\\.[A-Za-z-]+)?\\.ya?ml$/"
       ],
       "matchStrings": [
         "--experimental\\.plugins\\.[^\\s.\"=]+\\.modulename=github\\.com/(?<owner>[^/]+)/(?<repo>[^\\s\"']+)[^\\n]*\\n\\s*-\\s*\"--experimental\\.plugins\\.[^\\s.\"=]+\\.version=v?(?<currentValue>[^\\s\"']+)"
@@ -122,7 +110,7 @@
       "customType": "regex",
       "description": "Home Assistant Frigate integration pinned version (no runtime GitHub API polling)",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-apps\\/templates\\/homeassistant.yaml/"
+        "/targets\\/srv0\\/chart\\/templates\\/apps\\/homeassistant.yaml/"
       ],
       "matchStrings": [
         "repo=blakeblackshear/frigate-hass-integration\\n(?:[^\\n]*\\n){0,10}?\\s*latest=\"v(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
@@ -135,7 +123,7 @@
       "customType": "regex",
       "description": "Advanced Camera Card pinned version (no runtime GitHub API polling)",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-apps\\/templates\\/homeassistant.yaml/"
+        "/targets\\/srv0\\/chart\\/templates\\/apps\\/homeassistant.yaml/"
       ],
       "matchStrings": [
         "card=dermotduffy/advanced-camera-card\\n(?:[^\\n]*\\n){0,10}?\\s*card_latest=\"v(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
@@ -148,7 +136,7 @@
       "customType": "regex",
       "description": "dotdc Grafana dashboard URLs in the native Grafana provisioning script (all six dashboards share one version)",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-base\\/files\\/grafana\\/download-dashboards\\.sh$/"
+        "/targets\\/srv0\\/chart\\/files\\/grafana-download-dashboards\\.sh$/"
       ],
       "matchStrings": [
         "raw\\.githubusercontent\\.com/dotdc/grafana-dashboards-kubernetes/v(?<currentValue>\\d+\\.\\d+\\.\\d+)/"
@@ -187,7 +175,7 @@
       "customType": "regex",
       "description": "D4TA chart images: repository/tag/digest are separate values. Capture the digest so Renovate refreshes it instead of treating latest as unpinned.",
       "managerFilePatterns": [
-        "/targets/srv0/k3s-apps/values\\.yaml$/"
+        "/targets/srv0/chart/values\\.yaml$/"
       ],
       "matchStrings": [
         "repository:\\s*(?<depName>ghcr\\.io/imranr98/d4ta-[a-z]+)\\s*\\n\\s*tag:\\s*\"?(?<currentValue>latest)\"?\\s*\\n\\s*digest:\\s*\"(?<currentDigest>sha256:[a-f0-9]{64})\""
@@ -199,7 +187,7 @@
       "customType": "regex",
       "description": "Grafana.com dashboards pinned by id/revision in the native Grafana provisioning script",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/k3s-base\\/files\\/grafana\\/download-dashboards\\.sh$/"
+        "/targets\\/srv0\\/chart\\/files\\/grafana-download-dashboards\\.sh$/"
       ],
       "matchStrings": [
         "grafana\\.com/api/dashboards/(?<packageName>\\d+)/revisions/(?<currentValue>\\d+)/download"
@@ -243,7 +231,7 @@
     {
       "description": "nfs-server source deps: isolated PR; after merge the image workflow rebuilds and a later Infra Renovate pass opens the digest PR",
       "matchFileNames": [
-        "targets/srv0/k3s-base/nfs-server-src/**"
+        "targets/srv0/nfs-server/**"
       ],
       "groupName": "nfs source deps",
       "automerge": false
@@ -321,14 +309,14 @@
     {
       "description": "nfs-server image source: a Dockerfile base bump is inert until the image is rebuilt and the digest re-pinned",
       "matchFileNames": [
-        "targets/srv0/k3s-base/nfs-server-src/Dockerfile"
+        "targets/srv0/nfs-server/Dockerfile"
       ],
       "prBodyNotes": [
-        "After merging, the NFS server image workflow rebuilds and pushes a new digest; the next Infra Renovate run pins it in the docker-digests PR. Deploy `srv0-base` after that PR merges. The Dockerfile bump alone does not change the running image."
+        "After merging, the NFS server image workflow rebuilds and pushes a new digest; the next Infra Renovate run pins it in the docker-digests PR. Deploy `srv0` after that PR merges. The Dockerfile bump alone does not change the running image."
       ]
     },
     {
-      "description": "Final image digest pins are the manual rollout gate; label them for the renovate-pr-ops skill",
+      "description": "Final image digest pins are the manual rollout gate; label them for the renovate skill",
       "matchUpdateTypes": [
         "digest",
         "pinDigest"

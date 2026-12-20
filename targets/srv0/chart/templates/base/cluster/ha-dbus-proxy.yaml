@@ -1,0 +1,94 @@
+# Filtered D-Bus proxy for Home Assistant (BlueZ only).
+#
+# This replaces the previous host systemd unit: the proxy runs as a Kubernetes
+# DaemonSet on srv0, reads the host system bus read-only, and writes only the
+# filtered socket to /run/ha-dbus-proxy/bus. HA mounts that directory, not the
+# full host /run/dbus/system_bus_socket.
+#
+# The Alpine base is pinned; xdg-dbus-proxy is installed at pod start because
+# the GHCR image push is not available to the dev account. Keep the image
+# digest pinned and move to a prebuilt image when one is published.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: ha-dbus-proxy
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+  labels:
+    app: ha-dbus-proxy
+spec:
+  selector:
+    matchLabels:
+      app: ha-dbus-proxy
+  template:
+    metadata:
+      labels:
+        app: ha-dbus-proxy
+    spec:
+      priorityClassName: system-node-critical
+      nodeSelector:
+        infra.local/external-exposed: "true"
+      tolerations:
+        - operator: Exists
+      securityContext:
+        seLinuxOptions:
+          type: spc_t
+      containers:
+        - name: proxy
+          image: alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              apk add --no-cache xdg-dbus-proxy >/dev/null
+              exec /usr/bin/xdg-dbus-proxy \
+                unix:path=/run/dbus/system_bus_socket \
+                /run/ha-dbus-proxy/bus \
+                --filter --talk=org.bluez --see=org.bluez
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                # apk preserves ownership on dbus-daemon-launch-helper.
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+          readinessProbe:
+            exec:
+              command:
+                - test
+                - -S
+                - /run/ha-dbus-proxy/bus
+            initialDelaySeconds: 5
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command:
+                - test
+                - -S
+                - /run/ha-dbus-proxy/bus
+            initialDelaySeconds: 30
+            periodSeconds: 60
+            timeoutSeconds: 5
+            failureThreshold: 3
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+          volumeMounts:
+            - name: system-dbus
+              mountPath: /run/dbus
+              readOnly: true
+            - name: filtered-dbus
+              mountPath: /run/ha-dbus-proxy
+      volumes:
+        - name: system-dbus
+          hostPath:
+            path: /run/dbus
+            type: Directory
+        - name: filtered-dbus
+          hostPath:
+            path: /run/ha-dbus-proxy
+            type: DirectoryOrCreate

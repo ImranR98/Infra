@@ -65,5 +65,5 @@ trap 'rm -rf "$HOME"' EXIT
 mkdir -p "$RENOVATE_CACHE_DIR"
 
 renovate_version="$(sed -n 's|.*image: renovate/renovate:\([0-9][0-9.]*\).*|\1|p' \
-    "$INFRA_ROOT/targets/srv0/k3s-base/templates/renovate.yaml" | head -1)"
+    "$INFRA_ROOT/targets/srv0/chart/templates/base/services/renovate.yaml" | head -1)"
 npx --yes -p "renovate@${renovate_version}" renovate "$@"

@@ -1,0 +1,291 @@
+{{- $lanCidr := required "platform.network.lanCidr must be set in config/srv0/values.yaml" .Values.platform.network.lanCidr -}}
+{{- $enforceProxy := eq .Values.platform.network.egressProxyMode "enforce" -}}
+# Egress containment for the apps namespace.
+#
+# A default-deny egress plus these baseline allows stops a compromised app pod
+# from reaching LAN hosts (router, NAS, cameras, other devices) and from
+# reaching most base/kube-system services. App-to-app traffic is intentionally
+# broad at L3; each destination's ingress policy remains the fine-grained
+# boundary, so this does not open an app that has no explicit ingress allow.
+#
+# Exceptions:
+#   - qbittorrent: BitTorrent peers connect to arbitrary public ports.
+#   - d4ta-flow: reaches the vps0 archive agent through the public-exposure tunnel.
+#   - d4ta-home: reaches the host-network lockdown blocker through the CNI gateway.
+#   - homeassistant/frigate: LAN integrations and camera RTSP.
+#   - opencanary: a honeypot with its own strict policy; it must NOT inherit
+#     the cluster/internet allows, so the broad policies exclude it.
+---
+{{ include "infra.networkPolicy.denyEgress" (dict "ns" "apps") }}
+---
+{{ include "infra.networkPolicy.dnsEgress" (dict "ns" "apps" "exclusions" (list "opencanary")) }}
+---
+# App-to-app traffic is intentionally allowed at L3. The destination's
+# deny-all-ingress plus explicit allows decide whether the connection is
+# accepted. This replaces the old broad 10.42/10.43 allow, which also reached
+# every base and kube-system Service.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-apps-namespace-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: NotIn
+        values:
+          - opencanary
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: NotIn
+                values:
+                  - opencanary
+---
+# Cross-namespace app traffic (apps <-> apps-privileged) stays broad at L3;
+# the destination ingress policy is the boundary.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-apps-privileged-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: NotIn
+        values:
+          - opencanary
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.appsPrivileged }}
+          podSelector: {}
+---
+# The only cluster services every app needs: the apiserver (authenticated;
+# RBAC still applies) and the notification relay. Both the kubernetes Service
+# VIP and the node's LAN address are included because the latter is the
+# post-DNAT apiserver address for pods on other nodes.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-cluster-services-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: NotIn
+        values:
+          - opencanary
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.43.0.1/32
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 6443
+    - to:
+        - ipBlock:
+            cidr: {{ $lanCidr }}
+      ports:
+        - protocol: TCP
+          port: 6443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app: ntfy
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+# The D4TA lockdown blocker is hostNetwork, so the same-namespace pod selector
+# cannot match it. d4ta-home reaches it through the CNI gateway address.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-d4ta-home-blocker-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app: d4ta-home
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.42.0.1/32
+      ports:
+        - protocol: TCP
+          port: 8794
+---
+{{ include "infra.networkPolicy.internetEgress" (dict "ns" "apps" "exclusions" (list "opencanary") "enforceProxy" $enforceProxy "ports" (list 80 443 5228 5229 5230)) }}
+---
+# Apps may reach the forward proxy. In log-only mode every app can use it while
+# direct egress remains available as a fallback. In enforce mode only the
+# explicitly opted-in pods can reach it and their direct 80/443 allowance is
+# removed above.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-proxy
+  namespace: apps
+spec:
+  podSelector:
+    {{- if $enforceProxy }}
+    matchLabels:
+      egress-proxy: "true"
+    {{- else }}
+    matchExpressions:
+      - key: app
+        operator: NotIn
+        values:
+          - opencanary
+    {{- end }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app: egress-proxy
+      ports:
+        - protocol: TCP
+          port: 3128
+        - protocol: TCP
+          port: 3129
+---
+# Home Assistant's chart has no podLabels field; use its stable chart labels.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-homeassistant-egress-proxy
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: home-assistant
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app: egress-proxy
+      ports:
+        - protocol: TCP
+          port: 3128
+        - protocol: TCP
+          port: 3129
+---
+# Linkwarden's Playwright/safeFetch paths use PROXY, but its monolith archiver
+# intentionally goes through an internal SSRF proxy with a direct connection.
+# Keep direct egress as fallback and still allow the broad proxy listener.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-linkwarden-egress-proxy
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app: linkwarden
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app: egress-proxy
+      ports:
+        - protocol: TCP
+          port: 3128
+        - protocol: TCP
+          port: 3129
+---
+# BitTorrent peers sit on arbitrary (high) public ports.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-qbittorrent-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app: qbittorrent
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+---
+# Home Assistant integrates with devices on the home LAN.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-homeassistant-lan-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: home-assistant
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: {{ $lanCidr }}
+---
+# Frigate pulls camera streams over RTSP.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frigate-lan-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: frigate
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: {{ $lanCidr }}
+      ports:
+        - protocol: TCP
+          port: 554
+        - protocol: TCP
+          port: 8554

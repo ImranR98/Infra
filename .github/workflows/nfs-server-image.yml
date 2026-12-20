@@ -4,10 +4,10 @@ on:
   push:
     branches: [master]
     paths:
-      - targets/srv0/k3s-base/nfs-server-src/**
+      - targets/srv0/nfs-server/**
   pull_request:
     paths:
-      - targets/srv0/k3s-base/nfs-server-src/**
+      - targets/srv0/nfs-server/**
   workflow_dispatch:
     inputs:
       image_tag:
@@ -37,8 +37,8 @@ jobs:
       - name: Build image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
-          context: targets/srv0/k3s-base/nfs-server-src
-          file: targets/srv0/k3s-base/nfs-server-src/Dockerfile
+          context: targets/srv0/nfs-server
+          file: targets/srv0/nfs-server/Dockerfile
           platforms: linux/amd64
           push: false
           load: true
@@ -96,8 +96,8 @@ jobs:
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
-          context: targets/srv0/k3s-base/nfs-server-src
-          file: targets/srv0/k3s-base/nfs-server-src/Dockerfile
+          context: targets/srv0/nfs-server
+          file: targets/srv0/nfs-server/Dockerfile
           platforms: linux/amd64
           push: true
           provenance: true

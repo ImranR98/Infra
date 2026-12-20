@@ -1,0 +1,6 @@
+# Baseline ingress for namespaces that only need deny-all + Traefik ingress.
+# Edge and kube-system have custom policies in ingress-edge.yaml and
+# ingress-kube-system.yaml.
+{{- range $ns := list "base" "apps" .Values.platform.network.namespaces.platform .Values.platform.network.namespaces.appsPrivileged }}
+{{ include "infra.networkPolicy.ingressBaseline" (dict "ns" $ns) }}
+{{- end }}

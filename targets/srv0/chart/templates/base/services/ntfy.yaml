@@ -1,0 +1,190 @@
+{{- define "ntfy.server.config" -}}
+base-url: "https://ntfy.{{ .Values.platform.domain }}"
+cache-file: "/home/ntfy/cache.db"
+attachment-cache-dir: "/home/ntfy/attachments"
+behind-proxy: true
+listen-http: ":3000"
+# auth-file required for auth-default-access to take effect.
+auth-file: "/home/ntfy/user.db"
+auth-default-access: deny-all
+{{- end -}}
+{{- define "ntfy.auth" -}}
+auth-users: "admin:{{ .Values.ntfy.adminPasswordHash }}:admin,service:{{ .Values.ntfy.writeOnlyAccountPasswordHash }}:user"
+auth-tokens: "service:{{ .Values.ntfy.writeOnlyAccountToken }}"
+auth-access: "service:*:write-only"
+{{- end -}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-notification-ingress
+  namespace: base
+spec:
+  podSelector:
+    matchLabels:
+      app: ntfy
+  ingress:
+    - from:
+        # CrowdSec LAPI in platform (egress: allow-crowdsec-ntfy-egress).
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
+          podSelector:
+            matchLabels:
+              k8s-app: crowdsec
+              type: lapi
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: apps
+          podSelector:
+            matchLabels:
+              app: logtfy
+        # D4TA home notification relay: the only publisher (modules post to D4TA,
+        # never to ntfy directly).
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.appsPrivileged }}
+          podSelector:
+            matchLabels:
+              app: d4ta-home
+        # Grafana alert notifications (webhook contact point).
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+        # Renovate PR notifications (CronJob pod).
+        - podSelector:
+            matchLabels:
+              app: renovate
+        # AmneziaWG client-connect notifications in platform (hostNetwork pod;
+        # kept explicit so the intended publisher is documented in policy).
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
+          podSelector:
+            matchLabels:
+              app: remote-access-amneziawg
+      ports:
+        - port: 3000
+  policyTypes:
+    - Ingress
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ntfy
+  namespace: base
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ntfy
+  template:
+    metadata:
+      labels:
+        app: ntfy
+      annotations:
+        # server.yml and the auth file are read once at startup.
+        checksum/server-config: {{ include "ntfy.server.config" . | sha256sum }}
+        checksum/ntfy-auth: {{ include "ntfy.auth" . | sha256sum }}
+    spec:
+      runtimeClassName: kata-qemu-runtime-rs
+      securityContext:
+        fsGroup: {{ .Values.platform.uid }}
+        seLinuxOptions:
+          level: s0
+      containers:
+        - name: ntfy
+          image: binwiederhier/ntfy:v2.38.4@sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559
+          securityContext:
+            runAsUser: {{ .Values.platform.uid }}
+            runAsGroup: {{ .Values.platform.uid }}
+            allowPrivilegeEscalation: false
+          args: ["serve"]
+          env:
+            - name: NTFY_AUTH_USERS
+              valueFrom:
+                secretKeyRef:
+                  name: ntfy-auth
+                  key: auth-users
+            - name: NTFY_AUTH_TOKENS
+              valueFrom:
+                secretKeyRef:
+                  name: ntfy-auth
+                  key: auth-tokens
+            - name: NTFY_AUTH_ACCESS
+              valueFrom:
+                secretKeyRef:
+                  name: ntfy-auth
+                  key: auth-access
+          ports:
+            - containerPort: 3000
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+          readinessProbe:
+            httpGet:
+              path: /v1/health
+              port: 3000
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: ntfy-data
+              mountPath: /home/ntfy
+            - name: ntfy-config
+              mountPath: /etc/ntfy
+              readOnly: true
+      volumes:
+        - name: ntfy-data
+          persistentVolumeClaim:
+            claimName: ntfy-pvc
+        - name: ntfy-config
+          secret:
+            secretName: ntfy-server-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ntfy
+  namespace: base
+spec:
+  selector:
+    app: ntfy
+  ports:
+    - protocol: TCP
+      port: 3000
+      targetPort: 3000
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ntfy-pvc
+  namespace: base
+  labels:
+    auto-backup: "true"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: local-apps
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ntfy-server-config
+  namespace: base
+type: Opaque
+stringData:
+  server.yml: |
+{{ include "ntfy.server.config" . | indent 4 }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ntfy-auth
+  namespace: base
+type: Opaque
+stringData:
+{{ include "ntfy.auth" . | indent 2 }}

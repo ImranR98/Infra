@@ -52,59 +52,29 @@ Placeholders used below: `<MAIN_PARENT_DIR>`, `<HOME_DIR>`, `<INFRA_STATE_DIR>`,
 ---
 ## 1. Storage concepts from scratch
 
-### PV, PVC, StorageClass, and CSI
-A **PersistentVolume (PV)** is the cluster-wide storage resource; a
-**PersistentVolumeClaim (PVC)** is a namespaced request for it. One PV binds to
-one PVC — think of the PV as a storage locker and the PVC as the ticket assigned
-to a pod. A **StorageClass** creates PVs on demand; a **CSI driver** performs
-the mount/unmount. `nfs-apps` uses `nfs.csi.k8s.io`; `local-apps` uses
-`local-path-provisioner`. Static claims name a PV with `volumeName`, or a PV's
-`claimRef` pre-binds the pair.
+A PV is cluster-wide storage; a PVC is a namespaced claim (one-to-one binding).
+StorageClasses provision PVs; CSI drivers mount them (`nfs-apps` via
+`nfs.csi.k8s.io`, `local-apps` via local-path-provisioner; static `hostpath`
+PVs pre-bind via `claimRef`/`volumeName`). RWX allows multi-node mount, RWO
+one node; apps must still tolerate concurrent writers on RWX. `Retain` reclaim
+plus `onDelete: retain` keeps NFS per-PVC subdirectories after PVC deletion.
+NFS mounts use `nfsvers=4.2`, `hard`, `noatime`, `nconnect=4`.
 
-**Access modes:** ReadWriteMany (RWX) permits mounting by pods on multiple
-nodes; ReadWriteOnce (RWO) permits read-write mounting on one node. Apps must
-still tolerate concurrent writers on RWX. **Reclaim policy `Retain`** means
-deleting a PVC does not delete the data; `nfs-apps` also sets `onDelete:
-retain` so the per-PVC subdirectory stays. A Released PV needs manual handling
-before reuse.
+`root_squash` maps container root to `nobody`, breaking root `chown`/chmod on
+`/exports/apps`; non-root UIDs (Postgres 999, `platform.uid`) pass numerically.
+`no_root_squash` is limited to dedicated root-entrypoint exports. Kata
+virtiofsd performs host opens as root even for guest non-root UIDs, so writable
+microVM NFS uses dedicated `no_root_squash` exports (root apps) or
+`root_squash,anonuid/anongid` mappings (Postgres 999; arr/Immich 1000). Never
+widen `/exports/apps`; review every exception in Security AR-8/AR-22.
 
-Mount options used by `nfs-apps` and the dedicated NFS PVs: `nfsvers=4.2` (the
-server serves TCP NFSv4.2 only), `hard` (keep retrying I/O if the server is
-unreachable; a stale mount can hang a pod), `noatime` (no metadata update on
-reads), and `nconnect=4` (up to four TCP connections per mount).
+`platform.uid` is the host user's UID/GID (init-config `--detect`, prereqs
+machine facts). Workloads use it for `runAsUser`/`fsGroup`/`PUID` so Main-tree
+files stay host-owned; changing it later or mixing owners causes permission
+errors. `fsGroup` cannot fix NFS root-squash opens. SELinux is active on srv0:
+shared-tree pods use `spc_t`/`s0` (or Immich's verified `container_t`/`s0`);
+changing pod SELinux contexts can look like permission failures.
 
-### NFS exports and root_squash
-NFS exports a directory over the network; export lines allow client ranges and
-set options such as read-only and squash settings. **`root_squash`** is the key
-surprise: a container acting as UID 0 over an export with `root_squash` is
-treated as `nobody` (typically UID 65534), so it cannot `chown` files, change
-permissions it does not own, or create root-owned files. Non-root UIDs such as
-PostgreSQL's 999 or `<MY_UID>` pass through unchanged because NFS carries
-numeric IDs, not usernames. **`no_root_squash`** disables that protection; this
-repo keeps `/exports/apps` on `root_squash` and uses dedicated exports for root
-entrypoints and Kata microVMs. Kata's virtiofsd performs host `open()`/I/O as
-root even when the guest process runs as another UID, so plain `/exports/apps`
-makes non-world-writable files fail. MicroVM writes therefore use
-`no_root_squash` (root-running apps) or `root_squash,anonuid/anongid` mapping
-the client root to the workload UID (PostgreSQL 999; arr media 1000).
-
-### UIDs, `MY_UID`, fsGroup, and SELinux
-Linux files belong to numeric UIDs/GIDs. `MY_UID` is the host user's UID/GID:
-`scripts/init-config.sh srv0 --detect` writes the detected UID to config;
-`scripts/common.sh` defaults it to the invoking user's UID (`SUDO_UID` under
-sudo, otherwise 1000 for a plain root shell) and `scripts/prereqs.sh` writes it
-into each Compose machine-fact `.env`. Many workloads run as
-`runAsUser`/`runAsGroup`/`fsGroup` or `PUID`/`PGID` equal to `MY_UID`, keeping
-Main-tree files owned by the host user. Changing `MY_UID` after files exist or
-mixing container UIDs with another owner causes permission errors. `fsGroup` is
-not a fix on NFS: Immich's Postgres template avoids it because kubelet's root
-open of the NFS mount is squashed before it can inspect or chown the tree.
-SELinux is active on `srv0` ([Security](../reference/security.md)): shared-tree pods use
-`spc_t`/`s0` so shared files stay readable by containers and backup pods, while
-Immich uses verified `container_t` with `s0`. Changing a pod's SELinux context
-can cause denials that look like permission errors.
-
----
 ## 2. The layers in this homelab
 
 | Layer | Backing | Host location |
@@ -115,11 +85,11 @@ can cause denials that look like permission errors.
 | Dedicated NFS exports | Static NFS PVs over `/nextcloud`, `/meili`, `/freshrss`, `/remote-access`, `/linkwarden-data`, `/linkwarden-db`, `/nextcloud-db`, `/open-webui-pipelines`, `/arrstack-media`, `/immich-library`, `/immich-media` | Specific `app-data/...` directories and read-only Media |
 | Compose bind mounts | Per-target `docker compose` binds | `<INFRA_STATE_DIR>/compose_live_state/...` (plus some home paths) |
 
-Paths come from `targets/srv0/k3s-common/templates/_paths.tpl`:
-`MAIN_PARENT_DIR` is required; `<MAIN_PARENT_DIR>/Main` is the Main tree and
-`<MAIN_PARENT_DIR>/Main/Infra` the default repo. `HOME_DIR` defaults to
-`MAIN_PARENT_DIR`; `INFRA_STATE_DIR` defaults to `<HOME_DIR>/infra_state`
-(`~/infra_state`). Under sudo, scripts resolve `SUDO_USER`'s home so root-run
+Paths come from `targets/srv0/chart/templates/_paths.tpl`:
+`platform.paths.mainParent` is required; `<MAIN_PARENT_DIR>/Main` is the Main
+tree and `<MAIN_PARENT_DIR>/Main/Infra` the default repo. `platform.paths.home`
+defaults to `platform.paths.mainParent`; `platform.paths.infraState` defaults
+to `<HOME_DIR>/infra_state` (`~/infra_state`). Under sudo, scripts resolve `SUDO_USER`'s home so root-run
 restores use the deploy user's tree, not root's `HOME`. `scripts/common.sh`
 exports `STATE_ROOT` (default `INFRA_STATE_DIR`), `COMPOSE_STATE_DIR`
 (`$STATE_ROOT/compose_live_state`), and `K3S_STATE_DIR`
@@ -130,7 +100,7 @@ and the other host prerequisites listed in
 [Operations: first boot](../reference/operations.md#first-boot).
 
 ### Storage classes
-**`nfs-apps`** (`csi-driver-nfs.yaml`) is the default class: `provisioner:
+**`nfs-apps`** (`cluster/csi-driver-nfs.yaml`) is the default class: `provisioner:
 nfs.csi.k8s.io`, `server: nfs-server.base.svc.cluster.local`, `share: /apps`,
 `subDir: ${pvc.metadata.namespace}/${pvc.metadata.name}`, `onDelete: retain`,
 `mountPermissions: "0777"`, mount options (`nfsvers=4.2`, `hard`, `noatime`,
@@ -144,7 +114,7 @@ pinned `csi-driver-nfs` `4.13.6` in `kube-system` with the snapshot CRDs and
 controller sidecar enabled (preventing csi-snapshotter error logs); this repo
 defines no VolumeSnapshot backups.
 
-**`local-apps`** (`local-apps.yaml`) is the RWO local twin: pinned
+**`local-apps`** (`cluster/local-apps.yaml`) is the RWO local twin: pinned
 `local-path-provisioner` `0.0.38` runs in `platform` (its helper pods mount
 `hostPath`, rejected by baseline `base`), uses the same `<NAMESPACE>/<PVC>/`
 layout under `app-data`, `Retain`, and `WaitForFirstConsumer`, and is
@@ -152,7 +122,7 @@ restricted to `infra.local/hostpath-main=true`. It exists because SQLite/POSIX
 workloads need a real filesystem: on NFS the client drops the page cache on
 every `fcntl` lock, serializing SQLite WAL transactions.
 
-**Static `hostpath` PV/PVC pairs** (`host-volumes.yaml`, `d4ta-storage.yaml`)
+**Static `hostpath` PV/PVC pairs** (`storage/host-volumes.yaml`, `d4ta/storage.yaml`)
 use `storageClassName: hostpath`, `local.path`, `Retain`, and `nodeAffinity`
 for `infra.local/hostpath-main=true` or `infra.local/external-exposed=true`.
 Despite the name they are Kubernetes `local` PVs pre-bound with `volumeName`.
@@ -171,7 +141,6 @@ server and static PVs belong there.
 | `hostpath-main-node-file-pipelines` | `<MAIN_PARENT_DIR>/.file-pipelines` | `apps-privileged` |
 | `hostpath-main-node-media` | `<MEDIA_DIR_PATH>` or `<MAIN_PARENT_DIR>/Main/Media` | `apps` |
 | `hostpath-main-node-media-privileged-pv` (PVC `hostpath-main-node-media-pvc`) | Same media path | `apps-privileged` |
-| `hostpath-main-node-whatsapp` | `<MAIN_PARENT_DIR>/Main/WhatsApp` | `apps` |
 | `external-exposed-node-syslog` (PV `...-pv`, PVC `...-pvc`) | `<JOURNAL_DIR>` or `/var/log/journal` (`apps`) | `apps` |
 | `d4ta-config-pv/pvc`, `d4ta-ledger-pv/pvc` | `<D4TA_CONFIG_PATH>` or Main/Code/Apps/D4TA/config; `<D4TA_LEDGER_PATH>` or Main/Documents/Balance | `apps-privileged` |
 
@@ -223,13 +192,13 @@ model trees) are not part of Compose state restore.
 ---
 ## 3. The in-cluster NFS server
 
-`targets/srv0/k3s-base/templates/nfs-server.yaml` runs a single-replica
+`targets/srv0/chart/templates/base/storage/nfs-server.yaml` runs a single-replica
 `Deployment` `nfs-server` in `platform` with `strategy: Recreate` and
 `nodeSelector: infra.local/hostpath-main: "true"`. It is a normal pod-network
 Deployment (not `hostNetwork`), reached through the ClusterIP Service; only the
 CSI node plugin is hostNetwork.
 
-- **Image/kernel setup**: built by `nfs-server-src/` (Alpine 3.25 +
+- **Image/kernel setup**: built by `targets/srv0/nfs-server/` (Alpine 3.25 +
   `nfs-utils` + `entrypoint.sh`) and digest-pinned by `build.sh`; privileged
   `nfs-modules` init runs `modprobe nfs nfsd` with host `/lib/modules`.
 - **Process**: privileged container mounts the export host dirs and
@@ -362,7 +331,7 @@ ownership and btrfs NOCOW.
 ### Static `hostpath`: shared media and the Main tree
 
 `hostpath-main-node-media-pv` points directly at `<MAIN_PARENT_DIR>/Main/Media`
-(or `MEDIA_DIR_PATH`) with `local.path` and `hostpath-main` affinity. Immich
+(or `platform.paths.media`) with `local.path` and `hostpath-main` affinity. Immich
 mounts the `apps` pair at `/external` read-only; D4TA/TAG5 and FL0W mount the
 `apps-privileged` pair over the same dir (TAG5 uses `subPath: Camera`). The pod
 sees ordinary host dirs; Immich writes as `<MY_UID>` and the host shows
@@ -371,7 +340,7 @@ concurrent-writer caveats apply. The Main-tree pair exposes
 `<MAIN_PARENT_DIR>/Main` to FileBrowser, Syncthing, and D4TA FL0W; FileBrowser
 has fixed rules excluding `Infra/state_backups` and `Infra/config` from indexing
 (without `viewable: true`, unlike the configurable
-`FILEBROWSER_INDEX_EXCLUDES` entries which stay viewable; accepted broad-mount
+`filebrowser.indexExcludes` entries which stay viewable; accepted broad-mount
 risk AR-12).
 
 ### Compose: vps0 Traefik state
@@ -399,14 +368,14 @@ qBittorrent config, Syncthing config, Home Assistant config, Frigate config,
 Jellyfin config, Yamtrack PostgreSQL, Radarr/Sonarr/Prowlarr configs, FreshRSS
 data/extensions, ntfy, Seerr, OpenPodSync, FMD, FMD Stats, D4TA TAG5). Charts
 that cannot label an inline PVC get a separately created PVC (e.g.
-`seerr-config` in `arr-apps.yaml`). Also captured:
+`seerr-config` in `apps/arr-stack.yaml`). Also captured:
 
 - **DB dumps** under `db-dumps/<NS>/<PVC>/`: `postgres.dump` for Postgres,
   otherwise SQLite files. AR-20 says the daily backup finds the Postgres pod
   for each labelled PVC and runs `pg_dump` through `pods/exec`; RBAC for the
   `d4ta-flow-backup` ServiceAccount (`pods` get/list + `pods/exec` create in
-  `apps-privileged`, `apps`, `base`; PVC get/list cluster-wide) lives in the
-  D4TA chart and both `d4ta-backup-rbac.yaml` files.
+  `apps`, `base`; PVC get/list cluster-wide) lives in the D4TA chart and
+  `chart/templates/apps/d4ta/backup-rbac.yaml`.
 - **Compose state** in `compose/<TARGET>/`, restored by
   `state-restore.sh compose <SRV0|VPS0>` into the target's `COMPOSE_STATE_DIR`.
 - **A manifest** in the snapshot directory; its schema is defined by the
@@ -437,10 +406,11 @@ From [Operations: backups](../reference/operations.md#backups) and
 `state_backups/latest` points to the newest, and the newest two are kept. The
 schedule, exact copy/exclusion implementation, DB discovery, manifest schema,
 and pruning code live in the **external D4TA project** (the FL0W app image/repo),
-not in Infra. This repo wires the platform side: `d4ta-backup-rbac.yaml` in
-`k3s-apps`/`k3s-base`, `d4ta-storage.yaml` (PVCs, labels/excludes), and the
+not in Infra. This repo wires the platform side:
+`chart/templates/apps/d4ta/backup-rbac.yaml`, `chart/templates/apps/d4ta/storage.yaml`
+(PVCs, labels/excludes), and the
 D4TA chart (`charts/d4ta-0.1.9.tgz`). FL0W runs as root so backup tasks can read
-every app PVC; it mounts the Main claims, the `INFRA_STATE_DIR` hostPath (the
+every app PVC; it mounts the Main claims, the `platform.paths.infraState` hostPath (the
 chart comment says runtime state is deliberately a hostPath because SQLite's
 online backup needs to create the `-shm` sidecar next to the live database),
 the `state_backups` hostPath, the config claim writable for `.state`,
@@ -470,7 +440,7 @@ point-in-time recovery.
 
 - **Labels go on the PVC**, not the PV or Deployment; charts that do not label
   inline PVCs need an outer-chart PVC (Seerr is the precedent).
-- **`remote-access-amneziawg-pvc` is unlabelled.** `vpn.yaml` and the config
+- **`remote-access-amneziawg-pvc` is unlabelled.** `services/vpn.yaml` and the config
   template comment call it `auto-backup`, but the PVC manifest has no
   `auto-backup: "true"` label (`docs/deep-dives/remote-access-vpn.md` flags this too).
 - **Exclusion syntax is external.** Most annotations are space-separated, but
@@ -554,7 +524,7 @@ From `scripts/common.sh` and `scripts/state-restore.sh`: `INFRA_ROOT`,
   export. Kata virtiofsd opens shared paths as host root even for non-root
   guest processes, so writable microVM state must use one of the reviewed
   dedicated exports above.
-- **`MY_UID` drift**: hostPath trees are owned by `<MY_UID>`; changing the
+- **`platform.uid` drift**: hostPath trees are owned by `<MY_UID>`; changing the
   deploy user or creating dirs as root breaks writes. Compare `ls -ln` on the
   host with the pod's `runAsUser`. Do not rely on `fsGroup` over NFS.
 - **Existing PVs miss new StorageClass parameters**: `mountPermissions: "0777"`
@@ -587,7 +557,7 @@ From `scripts/common.sh` and `scripts/state-restore.sh`: `INFRA_ROOT`,
 - **Syncthing trust boundary**: `.stignore` does not exclude `config/` or
   `state_backups/` (except restic locks); trusted remote devices receive
   secrets and snapshots under AR-1. After restoring `vps0` state, rerun
-  `scripts/render-vps0-authelia.sh`.
+  `targets/vps0/authelia/render.sh`.
 
 ---
 ## 8. Inspecting live state (read-only)
@@ -658,21 +628,21 @@ Compose targets use `sudo systemctl status infra-compose.service` and
 
 | Concern | File |
 |---|---|
-| NFS CSI class/driver/snapshot sidecar | `targets/srv0/k3s-base/templates/csi-driver-nfs.yaml` |
-| `local-apps` provisioner | `targets/srv0/k3s-base/templates/local-apps.yaml` |
-| Static Main-tree/media PV/PVCs | `targets/srv0/k3s-base/templates/host-volumes.yaml` |
-| NFS server Deployment/exports/alias/policy | `targets/srv0/k3s-base/templates/nfs-server.yaml` |
-| NFS server image/entrypoint/build | `targets/srv0/k3s-base/nfs-server-src/` |
-| Path helpers | `targets/srv0/k3s-common/templates/_paths.tpl` |
-| D4TA PVCs/labels/excludes, backup RBAC | `targets/srv0/k3s-apps/templates/d4ta-storage.yaml`, `targets/srv0/{k3s-apps,k3s-base}/templates/d4ta-backup-rbac.yaml` |
-| Dedicated NFS exception PV/PVCs | `targets/srv0/k3s-apps/templates/{nextcloud,linkwarden,simple-apps}.yaml`, `targets/srv0/k3s-base/templates/vpn.yaml` |
-| Arrstack/media/static media PVs | `targets/srv0/k3s-apps/templates/{qbittorrent,jellyfin,navidrome}.yaml` |
-| Other labels/excludes/mounts | `targets/srv0/k3s-base/templates/{ntfy,authelia}.yaml`, `targets/srv0/k3s-apps/templates/*.yaml` |
-| D4TA chart (FL0W/RBAC/schedules/mounts) | `targets/srv0/k3s-apps/charts/d4ta-0.1.9.tgz` |
+| NFS CSI class/driver/snapshot sidecar | `targets/srv0/chart/templates/base/cluster/csi-driver-nfs.yaml` |
+| `local-apps` provisioner | `targets/srv0/chart/templates/base/cluster/local-apps.yaml` |
+| Static Main-tree/media PV/PVCs | `targets/srv0/chart/templates/base/storage/host-volumes.yaml` |
+| NFS server Deployment/exports/alias/policy | `targets/srv0/chart/templates/base/storage/nfs-server.yaml` |
+| NFS server image/entrypoint/build | `targets/srv0/nfs-server/` |
+| Path helpers | `targets/srv0/chart/templates/_paths.tpl` |
+| D4TA PVCs/labels/excludes, backup RBAC | `targets/srv0/chart/templates/apps/d4ta/storage.yaml`, `targets/srv0/chart/templates/apps/d4ta/backup-rbac.yaml` |
+| Dedicated NFS exception PV/PVCs | `targets/srv0/chart/templates/apps/{nextcloud,linkwarden,freshrss}.yaml` (plus `apps/immich/storage.yaml`), `targets/srv0/chart/templates/base/services/vpn.yaml` |
+| Arrstack/media/static media PVs | `targets/srv0/chart/templates/apps/{arr-stack,qbittorrent,jellyfin,navidrome,yamtrack}.yaml` |
+| Other labels/excludes/mounts | `targets/srv0/chart/templates/base/services/ntfy.yaml`, `targets/srv0/chart/templates/base/security/authelia/`, `targets/srv0/chart/templates/apps/*.yaml` |
+| D4TA chart (FL0W/RBAC/schedules/mounts) | `targets/srv0/chart/charts/d4ta-0.1.9.tgz` |
 | Config template comments/paths | `targets/srv0/config_template/values.yaml` |
 | Restore/env/prereqs/UID scripts | `scripts/{state-restore,common,prereqs,init-config}.sh` |
 | K3s node labels | `scripts/k3s-server.sh`, `scripts/k3s-join.sh` |
-| Storage/backup alerts | `targets/srv0/k3s-base/files/alerting/grafana-rules.yaml` |
-| Syncthing ignore/hub app | `.stignore`, `targets/srv0/k3s-apps/templates/syncthing.yaml`; spoke Syncthing is device-level |
-| Compose state bind mounts | `targets/vps0/compose/compose.yaml`, `targets/{bigpc,pc,rpi}/compose/compose.yaml` |
+| Storage/backup alerts | `targets/srv0/chart/files/alerting/grafana-rules.yaml` |
+| Syncthing ignore/hub app | `.stignore`, `targets/srv0/chart/templates/apps/syncthing.yaml`; spoke Syncthing is device-level |
+| Compose state bind mounts | `targets/vps0/compose/compose.{edge,apps}.yaml`, `targets/{bigpc,pc,rpi}/compose/compose.yaml` |
 | Design docs | `docs/reference/platform.md#storage`, `docs/reference/operations.md#backups`, `docs/reference/apps.md`, `docs/reference/security.md`, `docs/deep-dives/remote-access-vpn.md` |

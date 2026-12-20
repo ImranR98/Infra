@@ -1,0 +1,34 @@
+{{- $lanCidr := required "platform.network.lanCidr must be set in config/srv0/values.yaml" .Values.platform.network.lanCidr -}}
+# Egress containment for the base namespace.
+#
+# Base is infrastructure, not a trust group with user apps. Default-deny plus
+# these allows keeps a compromised base pod out of the LAN and out of app /
+# kube-system Services. Base allows DNS, same-namespace traffic, the apiserver,
+# and public internet (cert-manager, CrowdSec, Grafana, Renovate and ntfy need
+# public endpoints). Kubelet/Alloy app scrapes and health probes live in
+# egress-platform.yaml, not here.
+---
+{{ include "infra.networkPolicy.denyEgress" (dict "ns" "base") }}
+---
+{{ include "infra.networkPolicy.dnsEgress" (dict "ns" "base") }}
+---
+# Base components talk to each other: Authelia -> Postgres/Redis, CrowdSec ->
+# LAPI/AppSec, Grafana -> Prometheus/Loki, Alloy -> Prometheus/Loki, Renovate ->
+# ntfy, and the webhook/controller paths. Destination ingress still gates each
+# specific service.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-base-namespace-egress
+  namespace: base
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector: {}
+---
+{{ include "infra.networkPolicy.internetEgress" (dict "ns" "base" "ports" (list 80 443 5228 5229 5230)) }}
+---
+{{ include "infra.networkPolicy.apiserverEgress" (dict "ns" "base" "lanCidr" $lanCidr) }}
