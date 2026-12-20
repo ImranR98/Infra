@@ -25,7 +25,7 @@ spec:
   valuesContent: |-
     image:
       repository: "rancher/mirrored-library-traefik"
-      tag: "3.7.16"
+      tag: "3.8.1"
     # Traefik is namespaced to `edge`: one Role/RoleBinding, no ClusterRole.
     # The CRD and Ingress providers only watch `edge`; ExternalName backends
     # connect to the real Services without reading base/apps Secrets.
