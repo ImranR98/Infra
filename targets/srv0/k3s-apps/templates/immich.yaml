@@ -508,7 +508,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: postgresql
-          image: ghcr.io/immich-app/postgres:18-vectorchord1.5.0-pgvector0.8.7@sha256:144a8b17a1ad69b10086b64d5a5a76d360faf40d371f1d9818089329dfa9a122
+          image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0-pgvector0.8.7@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3
           securityContext:
             runAsUser: 999
             runAsGroup: 999
@@ -545,7 +545,7 @@ spec:
             - name: POSTGRES_DB
               value: immich
             - name: PGDATA
-              value: /var/lib/postgresql/data/pgdata
+              value: /var/lib/postgresql/data/19
             - name: POSTGRES_INITDB_ARGS
               value: --data-checksums
             # The Immich Postgres image refuses NFS-backed PGDATA unless this
