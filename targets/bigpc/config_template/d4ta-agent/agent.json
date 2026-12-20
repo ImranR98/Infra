@@ -5,7 +5,7 @@
   "enrollment": {
     "enabled": true,
     "windowSeconds": 0,
-    "allowFrom": ["192.168.8.0/24"]
+    "allowFrom": ["<LAN_CIDR>"]
   },
   "jobs": {
     "wine-saves": {

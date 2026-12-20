@@ -1,4 +1,4 @@
-name: imranr/internal-docker-network
+name: internal-docker-network
 description: "Whitelist for the internal Docker network"
 whitelist:
   reason: "Internal monitors (Uptime Kuma, logtfy) and other stack containers probing through Traefik can cause false positives"
