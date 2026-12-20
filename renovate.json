@@ -23,8 +23,8 @@
       ],
       "matchStrings": [
         "repository:\\s*\"?(?<depName>[^\"\\s]+)\"?\\s*\\n(?:[^\\n]*\\n){0,10}?\\s*tag:\\s*\"?(?<currentValue>[^\"\\s@#]+)(?:(?:@|\\n\\s*digest:\\s*)(?<currentDigest>sha256:[a-f0-9]+))?\"?",
-        "image:\\s*(?<depName>[^\\s@:\"']+):(?<currentValue>[^\\s@:\"'#]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?",
-        "jobImage:\\s*(?<depName>[^\\s@:\"']+):(?<currentValue>[^\\s@:\"'#]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?"
+        "image:\\s*\"?(?<depName>[^\\s@:\"']+):(?<currentValue>[^\\s@:\"'#]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\"?",
+        "jobImage:\\s*\"?(?<depName>[^\\s@:\"']+):(?<currentValue>[^\\s@:\"'#]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\"?"
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
@@ -74,7 +74,7 @@
         "/targets\\/srv0\\/k3s-(base|apps)\\/.+\\.ya?ml$/"
       ],
       "matchStrings": [
-        "chart:\\s*oci://(?<depName>\\S+)\\s*\\n(?:[^\\n]*\\n){0,15}?\\s*version:\\s*(?<currentValue>\\S+)"
+        "chart:\\s*\"?oci://(?<depName>[^\"\\s]+)\"?\\s*\\n(?:[^\\n]*\\n){0,15}?\\s*version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "semver"
@@ -86,7 +86,7 @@
         "/targets\\/srv0\\/k3s-(base|apps)\\/.+\\.ya?ml$/"
       ],
       "matchStrings": [
-        "chart:\\s*(?<depName>\\S+)\\s*\\n(?:[^\\n]*\\n){0,5}?\\s*repo:\\s*(?<registryUrl>\\S+)\\s*\\n(?:[^\\n]*\\n){0,10}?\\s*version:\\s*(?<currentValue>\\S+)"
+        "chart:\\s*\"?(?<depName>[^\"\\s]+)\"?\\s*\\n(?:[^\\n]*\\n){0,5}?\\s*repo:\\s*\"?(?<registryUrl>[^\"\\s]+)\"?\\s*\\n(?:[^\\n]*\\n){0,10}?\\s*version:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
       ],
       "datasourceTemplate": "helm",
       "versioningTemplate": "semver"
