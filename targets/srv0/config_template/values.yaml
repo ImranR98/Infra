@@ -107,6 +107,7 @@ AUTHELIA_HEADLAMP_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/auth
 AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
 AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHABLE: "change_me" # also FileBrowser's OIDC client secret; hash it with: authelia crypto hash generate pbkdf2 --variant sha512 --password '<PASSWORD>'
 AUTHELIA_NEXTCLOUD_CLIENT_SECRET_HASHABLE: "change_me" # docker run --rm authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
+AUTHELIA_YAMTRACK_CLIENT_SECRET_HASHABLE: "change_me" # docker run --rm authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
 # The precomputed hashes of the *_HASHABLE values above (k3s-chart-only; the
 # chart mounts these into Authelia's OIDC client definitions).
 AUTHELIA_IMMICH_CLIENT_SECRET_HASHED: "change_me"
@@ -115,6 +116,7 @@ AUTHELIA_HEADLAMP_CLIENT_SECRET_HASHED: "change_me"
 AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHED: "change_me"
 AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHED: "change_me" # hash of the filebrowser plaintext above
 AUTHELIA_NEXTCLOUD_CLIENT_SECRET_HASHED: "change_me" # hash of the nextcloud plaintext above
+AUTHELIA_YAMTRACK_CLIENT_SECRET_HASHED: "change_me" # hash of the yamtrack plaintext above
 
 # ====== App group mapping ======
 # Open WebUI maps these Authelia groups to its allowed/admin roles.
@@ -291,6 +293,13 @@ LINKWARDEN_MEILI_MASTER_KEY: "change_me" # openssl rand -base64 32
 # Links archived in parallel per batch (each spawns Chromium + monolith, ~1-2Gi
 # each on big pages). Low = lower peak memory at the cost of bulk-import speed.
 LINKWARDEN_ARCHIVE_TAKE_COUNT: "1"
+
+# ====== Yamtrack ======
+# AUTHELIA_YAMTRACK_CLIENT_SECRET_HASHABLE (above) must match Yamtrack's OIDC
+# client secret. OIDC auto-provisions users on first login; the edge gates the
+# local signup/login endpoints behind Authelia forward-auth.
+YAMTRACK_SECRET: "change_me" # openssl rand -base64 32
+YAMTRACK_DB_PASSWORD: "change_me" # openssl rand -hex 16
 
 # ====== FileBrowser ======
 # Session signing key (FILEBROWSER_JWT_TOKEN_SECRET). OIDC is the only login

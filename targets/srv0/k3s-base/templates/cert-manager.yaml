@@ -13,6 +13,11 @@ spec:
   version: 1.22.0
   valuesContent: |-
     installCRDs: true
+    # Let's Encrypt occasionally returns transient 403/404 during order
+    # finalization (replica lag). The default first retry is one hour; shorten
+    # it so a launch/edge deploy with a new SAN self-heals quickly.
+    extraArgs:
+      - --certificate-request-minimum-backoff-duration=5m
     image:
       repository: quay.io/jetstack/cert-manager-controller
       tag: v1.22.0

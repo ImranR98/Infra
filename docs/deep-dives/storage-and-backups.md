@@ -341,7 +341,12 @@ dedicated `no_root_squash` export/root-entrypoint pattern and is labelled
 root keygen entrypoint, but has no `auto-backup: "true"` label (see backup
 discovery pitfalls).
 
-### `local-apps`: D4TA FL0W home and TAG5
+### `local-apps`: D4TA FL0W home, TAG5 and Yamtrack
+
+`yamtrack-db-pvc` (`apps`, 5Gi RWO, `local-apps`) holds Yamtrack's PostgreSQL
+data. It is labelled `auto-backup: "true"` and is dumped through the sidecar's
+PostgreSQL pod; Redis runs as scratch state in the same microVM and has no
+PVC.
 
 `d4ta-flow-home-pvc` (`apps-privileged`, 2Gi RWO, `local-apps`) is FL0W's HOME.
 Its `prepare-runtime` init runs as root with `CHOWN`, `FOWNER`, and
@@ -391,10 +396,10 @@ listed in `backup.infra/exclude` (documented as tokens/globs of rebuildable cach
 wyoming-whisper-data`). Both `nfs-apps` and `local-apps` PVCs are labelled in
 the templates (nextcloud DB/data, Linkwarden data/DB/Meili, Immich DB,
 qBittorrent config, Syncthing config, Home Assistant config, Frigate config,
-Jellyfin config, Radarr/Sonarr/Prowlarr configs, FreshRSS data/extensions,
-ntfy, Seerr, OpenPodSync, FMD, FMD Stats, D4TA TAG5). Charts that cannot label
-an inline PVC get a separately created PVC (e.g. `seerr-config` in `arr-apps.yaml`). Also
-captured:
+Jellyfin config, Yamtrack PostgreSQL, Radarr/Sonarr/Prowlarr configs, FreshRSS
+data/extensions, ntfy, Seerr, OpenPodSync, FMD, FMD Stats, D4TA TAG5). Charts
+that cannot label an inline PVC get a separately created PVC (e.g.
+`seerr-config` in `arr-apps.yaml`). Also captured:
 
 - **DB dumps** under `db-dumps/<NS>/<PVC>/`: `postgres.dump` for Postgres,
   otherwise SQLite files. AR-20 says the daily backup finds the Postgres pod

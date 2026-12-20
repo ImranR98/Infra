@@ -178,3 +178,16 @@ EDGE_ROUTES:
     exposure: public
     service: {name: jellyfin, namespace: apps, port: 8096}
     middlewares: [crowdsec-bouncer, jellyfin-ratelimit]
+  tvtrack:
+    exposure: public
+    service: {name: yamtrack, namespace: apps, port: 80}
+    # Native Authelia OIDC handles login; do not add forward-auth to the app
+    # route. The local allauth signup/login endpoints are hidden by
+    # SOCIALACCOUNT_ONLY but still routable, so gate them explicitly.
+    rules:
+      - path: /accounts/signup
+        middlewares: [crowdsec-bouncer, geoblock, forwardauth-authelia]
+      - path: /accounts/login
+        middlewares: [crowdsec-bouncer, geoblock, forwardauth-authelia]
+      - path: /
+        middlewares: [crowdsec-bouncer, geoblock]
