@@ -567,7 +567,7 @@ services:
 
     # Plausible - Web Analytics
     plausible_db:
-        image: postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         container_name: plausible_db
         user: "$MY_UID:$MY_UID"
         restart: unless-stopped
@@ -576,6 +576,7 @@ services:
         volumes:
             - ${COMPOSE_STATE_DIR}/plausible/db:/var/lib/postgresql/data
         environment:
+            - PGDATA=/var/lib/postgresql/data/pg19
             - POSTGRES_PASSWORD=$PLAUSIBLE_DB_PASSWORD
         healthcheck:
             test: ["CMD-SHELL", "pg_isready -U postgres"]
@@ -1025,7 +1026,7 @@ services:
             - "traefik.http.services.shlink.loadbalancer.server.port=8080"
         logging: *logging
     shlink_db:
-        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         container_name: shlink_db
         restart: unless-stopped
         user: "$MY_UID:$MY_UID"
@@ -1034,6 +1035,7 @@ services:
         volumes:
             - ${COMPOSE_STATE_DIR}/shlink/db:/var/lib/postgresql/data
         environment:
+            - PGDATA=/var/lib/postgresql/data/pg19
             - POSTGRES_PASSWORD=$SHLINK_DB_PASSWORD
         healthcheck:
             test: ["CMD-SHELL", "pg_isready -U postgres"]
