@@ -2,7 +2,7 @@
 
 Back to [docs index](../README.md).
 
-This page explains the WireGuard tunnel that carries `home.<domain>` requests
+This page explains the WireGuard tunnel that carries `home.<DOMAIN>` requests
 from **vps0** to **srv0** (the host peer `10.99.0.2`). The same hub also has
 peers for qBittorrent and the initramfs preboot client; those are summarized at
 the end, but the focus here is the vps0 ↔ srv0 web path.
@@ -92,11 +92,11 @@ The generated configs (without private keys) look like this:
 Address    = 10.99.0.1/32
 ListenPort = 51822
 MTU        = 1280
-PrivateKey = <vps0 server private key>
+PrivateKey = <VPS0_SERVER_PRIVATE_KEY>
 
 [Peer]
 # srv0 host
-PublicKey  = <srv0 client public key>
+PublicKey  = <SRV0_CLIENT_PUBLIC_KEY>
 AllowedIPs = 10.99.0.2/32
 
 # ... other peers .3 and .4 ...
@@ -106,14 +106,14 @@ AllowedIPs = 10.99.0.2/32
 
 ```ini
 [Interface]
-PrivateKey = <srv0 client private key>
+PrivateKey = <SRV0_CLIENT_PRIVATE_KEY>
 Address    = 10.99.0.2/32
 MTU        = 1280
 
 [Peer]
-PublicKey  = <vps0 server public key>
+PublicKey  = <VPS0_SERVER_PUBLIC_KEY>
 AllowedIPs = 10.99.0.1/32
-Endpoint   = <vps0 public IP>:51822
+Endpoint   = <VPS0_PUBLIC_IP>:51822
 PersistentKeepalive = 25
 ```
 
@@ -133,7 +133,7 @@ srv0 is behind the home router/CGNAT, so it has no stable inbound address. That'
 why srv0 is the **client** and vps0 is the **server**:
 
 1. srv0 sends a WireGuard handshake UDP packet from an ephemeral local port out
-   to `<vps0 public IP>:51822`.
+   to `<VPS0_PUBLIC_IP>:51822`.
 2. The home router NAT records a mapping for that UDP flow.
 3. vps0 receives it, verifies the key, and remembers srv0's current outer
    `IP:port`.
@@ -309,7 +309,7 @@ hostnames can therefore pass through the tunnel to srv0. On srv0, cert-manager
 creates an HTTP-01 solver Ingress (priority 42, beating the web→websecure
 redirect's priority 10) that routes to the solver pod on port 8089; the
 `allow-acme-solver` NetworkPolicy allows Traefik to reach that pod. So
-`http://<host>/.well-known/acme-challenge/...` → vps0:80 → tunnel → srv0:80 →
+`http://<HOST>/.well-known/acme-challenge/...` → vps0:80 → tunnel → srv0:80 →
 solver.
 
 Priority 100 makes the `http-to-public-exposure` router beat vps0's catch-all
@@ -480,29 +480,29 @@ which is where DNAT comes in.
 
 ### DNAT port map (`forwards.conf`)
 
-Format: `<tcp|udp> <public_port> <tunnel_ip> <target_port> [masq]`
+Format: `<TCP|UDP> <PUBLIC_PORT> <TUNNEL_IP> <TARGET_PORT> [masq]`
 
 For each line, `apply-forwards.sh up` adds:
 
 1. **PREROUTING DNAT** — rewrite incoming traffic to public `vps0:port` to
-   `<tunnel_ip>:<target_port>`:
+   `<TUNNEL_IP>:<TARGET_PORT>`:
 
    ```text
-   nat PREROUTING -p <proto> --dport <public_port> -j DNAT --to-destination <target_ip>:<target_port>
+   nat PREROUTING -p <PROTO> --dport <PUBLIC_PORT> -j DNAT --to-destination <TARGET_IP>:<TARGET_PORT>
    ```
 
 2. **Direction-scoped FORWARD accepts** — outbound to the target and return from
    the target's exact source port:
 
    ```text
-   FORWARD -o pubexp-server0 -d <target_ip> -p <proto> --dport <target_port> -j ACCEPT
-   FORWARD -i pubexp-server0 -s <target_ip> -p <proto> --sport <target_port> -j ACCEPT
+   FORWARD -o pubexp-server0 -d <TARGET_IP> -p <PROTO> --dport <TARGET_PORT> -j ACCEPT
+   FORWARD -i pubexp-server0 -s <TARGET_IP> -p <PROTO> --sport <TARGET_PORT> -j ACCEPT
    ```
 
 3. **Optional MASQUERADE** — if the line has the `masq` flag:
 
    ```text
-   nat POSTROUTING -o pubexp-server0 -d <target_ip> -p <proto> --dport <target_port> -j MASQUERADE
+   nat POSTROUTING -o pubexp-server0 -d <TARGET_IP> -p <PROTO> --dport <TARGET_PORT> -j MASQUERADE
    ```
 
    This rewrites the source to `10.99.0.1` (the tunnel interface's own IP). It's
@@ -582,7 +582,7 @@ Every 60 seconds, after a 60-second startup delay:
 4. If loss ≤ 5%: reset counters; if it had been recovering, log recovery.
 5. If loss > 5% for **two consecutive checks**:
    - Pick a random UDP port in `40000–59999`.
-   - `wg set pubexp-client0 listen-port <port>` — this rebinds the client's
+   - `wg set pubexp-client0 listen-port <PORT>` — this rebinds the client's
      outer UDP socket, forcing a new NAT mapping.
    - Ping `10.99.0.1` a few times to generate traffic so vps0 learns the new
      endpoint immediately (WireGuard updates the peer endpoint from
@@ -610,7 +610,7 @@ vps0's `logtfy` runs a `generic_logs` module instance named
 that watches `public-exposure-watch` logs for `PREBOOT handshake` and posts to
 the module's `ntfyTopic`, which is `logtfy`.
 
-logtfy builds the destination topic as `<topicPrefix><ntfyTopic>`:
+logtfy builds the destination topic as `<TOPIC_PREFIX><NTFY_TOPIC>`:
 
 - **Self-hosted ntfy** (served by srv0 at `https://ntfy.<SERVICES_DOMAIN>`):
   `topicPrefix` is `${TARGET}_services_` → topic `vps0_services_logtfy`.

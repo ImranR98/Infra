@@ -96,7 +96,7 @@ services:
         logging: *logging
 
     # D4TA archive agent for Wine prefixes. D4TA on srv0 reaches it at
-    # http://<bigpc-ip>:8788 over the LAN; enrollment is token-gated and
+    # http://<BIGPC_IP>:8788 over the LAN; enrollment is token-gated and
     # allowFrom is the LAN CIDR. The agent archives each Heroic prefix and the
     # Main-local prefixes (grouped under heroic/ and main/) for the Wine Game
     # Saves task.

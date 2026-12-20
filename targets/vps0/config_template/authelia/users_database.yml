@@ -8,7 +8,7 @@ users:
   admin:
     disabled: false
     displayname: "Admin"
-    password: "<argon2-hash-from-the-command-above>"
+    password: "<ARGON2_HASH>"
     email: contact@example.org
     groups:
       - admins

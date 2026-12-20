@@ -252,7 +252,7 @@ Internal publishers also need ntfy's ingress policy `allow-notification-ingress`
 | vps0 self-hosted (`ntfy_home`) | `https://ntfy.home.<BASE_SERVICES_DOMAIN>` | Bearer write token | `${TARGET}_services_` → `vps0_services_` |
 | fallback (`ntfy_official`) | `https://ntfy.sh` | none (`authHeader: null`) | `${NTFY_FALLBACK_PREFIX}` |
 
-The vps0 `ntfy.home` URL travels through the public-exposure tunnel to srv0's ntfy. The fallback prefix **must end with `_`** so names read like `<prefix>logtfy` (`vps0_services_logtfy` self-hosted vs `<NTFY_FALLBACK_PREFIX>logtfy` on `ntfy.sh`). `ntfy.sh` topics are public; the random prefix acts as a secret. Subscribe on `ntfy.sh` to `<NTFY_FALLBACK_PREFIX>logtfy` (and `<NTFY_FALLBACK_PREFIX>traefik` if used) with no account; subscribe on self-hosted ntfy with a read-capable account (`service` is write-only). The fallback exists for when `srv0` (and self-hosted ntfy) is down, including LUKS preboot. Per `docs/deep-dives/public-exposure-tunnel.md` and `docs/reference/operations.md`, failed self-hosted logtfy delivery falls back to `ntfy.sh`; exact retry/backoff is inside the logtfy image.
+The vps0 `ntfy.home` URL travels through the public-exposure tunnel to srv0's ntfy. The fallback prefix **must end with `_`** so names read like `<NTFY_FALLBACK_PREFIX>logtfy` (`vps0_services_logtfy` self-hosted vs `<NTFY_FALLBACK_PREFIX>logtfy` on `ntfy.sh`). `ntfy.sh` topics are public; the random prefix acts as a secret. Subscribe on `ntfy.sh` to `<NTFY_FALLBACK_PREFIX>logtfy` (and `<NTFY_FALLBACK_PREFIX>traefik` if used) with no account; subscribe on self-hosted ntfy with a read-capable account (`service` is write-only). The fallback exists for when `srv0` (and self-hosted ntfy) is down, including LUKS preboot. Per `docs/deep-dives/public-exposure-tunnel.md` and `docs/reference/operations.md`, failed self-hosted logtfy delivery falls back to `ntfy.sh`; exact retry/backoff is inside the logtfy image.
 
 **Grafana has no ntfy.sh fallback.** Its contact point only targets in-cluster ntfy; if Grafana or ntfy is down, Uptime Kuma on vps0 is the out-of-band alert. Exact publisher topics: Grafana `srv0_services_grafana`, Renovate `srv0_services_renovate`, VPN `srv0_services_vpn`, srv0 CrowdSec `srv0_services_crowdsec`, vps0 CrowdSec `vps0_services_crowdsec`.
 
@@ -260,7 +260,7 @@ The vps0 `ntfy.home` URL travels through the public-exposure tunnel to srv0's nt
 
 ## 5. Logtfy
 
-`logtfy` is image `ghcr.io/imranr98/logtfy:latest@<digest>` on both hosts. Its source is not vendored here; exact matching/regex/retry internals are external, while deployment/permissions/config keys below are verifiable.
+`logtfy` is image `ghcr.io/imranr98/logtfy:latest@<DIGEST>` on both hosts. Its source is not vendored here; exact matching/regex/retry internals are external, while deployment/permissions/config keys below are verifiable.
 
 ### 5.1 srv0 Deployment (`apps`)
 
@@ -306,7 +306,7 @@ From `targets/vps0/compose/compose.yaml`:
 - **no `networks:` entry** → only default Compose network; no proxy env,
   direct internet/public edge access; `depends_on: dockerproxy-logtfy`.
 
-`dockerproxy-logtfy` is a dedicated `wollomatic/socket-proxy` (read-only, `cap_drop: ALL`, `no-new-privileges`, `user 65534:$DOCKER_GID`, tmpfs socket dir, read-only Docker socket). GET allowlist: `(/v1\..{1,2})?/(version|info|containers/json.*|events.*|containers/<id>/(json|logs).*)` plus `HEAD /_ping`: metadata + logs, separate from Dozzle (`logs|stats` only) and Traefik (`json` needed by its Docker provider; AR-13).
+`dockerproxy-logtfy` is a dedicated `wollomatic/socket-proxy` (read-only, `cap_drop: ALL`, `no-new-privileges`, `user 65534:$DOCKER_GID`, tmpfs socket dir, read-only Docker socket). GET allowlist: `(/v1\..{1,2})?/(version|info|containers/json.*|events.*|containers/<ID>/(json|logs).*)` plus `HEAD /_ping`: metadata + logs, separate from Dozzle (`logs|stats` only) and Traefik (`json` needed by its Docker provider; AR-13).
 
 ### 5.3 Configured modules
 
@@ -331,7 +331,7 @@ To add one: copy the existing `loggerArg` style for the source you need (journal
 Debugging missing notifications:
 
 1. **Source emitted?** `sudo docker logs public-exposure-watch --tail=20`,
-   journal/sshd on host, or `kubectl -n <ns> logs <pod>`.
+   journal/sshd on host, or `kubectl -n <NS> logs <POD>`.
 2. **Module/source match?** Inspect sanitized config (never print `authHeader`):
    ```bash
    kubectl -n apps get secret logtfy-config -o jsonpath='{.data.logtfy\.json}' \
@@ -340,7 +340,7 @@ Debugging missing notifications:
             modules: [.moduleCustomization[] | {module, enabled, ntfyTopic, loggerArg, parserArg}]}'
    ```
    Check `loggerArg` against actual namespace/unit/container and RBAC
-   (`kubectl auth can-i get pods/log -n <ns> --as=system:serviceaccount:apps:logtfy-service-account`);
+   (`kubectl auth can-i get pods/log -n <NS> --as=system:serviceaccount:apps:logtfy-service-account`);
    check journal PVC mount or dockerproxy logs/allowlist.
 3. **logtfy logs:** `kubectl -n apps logs deploy/logtfy --tail=100` or
    `sudo docker logs logtfy --tail=100`; look for ntfy 401/403 (token), DNS/
@@ -363,9 +363,9 @@ The repo shows image pin, restarts, explicit enabling, and `defaultConfig`/`fall
 
 **Uptime Kuma (external watchdog).** `targets/vps0/compose/compose.yaml` runs Uptime Kuma 2.5.13 at `uptime.<CLOUD_SERVICES_DOMAIN>` (behind Authelia), state at `${COMPOSE_STATE_DIR}/uptime`. Per `docs/reference/operations.md`, it monitors `https://grafana.<SERVICES_DOMAIN>/api/health` and `https://ntfy.<SERVICES_DOMAIN>/v1/health` every 60s and notifies through `ntfy.sh`, independent of srv0; Grafana `/api/health` is an Authelia bypass. Monitor definitions/notification channels live in the runtime volume, not git, so exact checks/topic cannot be verified in source. It exists so an srv0/Grafana/ntfy outage is still reported; vps0 CrowdSec whitelists `172.19.0.0/24` internal monitors (`files/crowdsec/postoverflows/.../internal.yaml`).
 
-**Renovate PR summary.** `renovate-daily` CronJob runs `files/renovate-run.sh`: Renovate, then best-effort `files/renovate-notify.js --since <start>` (notifier failure does not affect Job exit). It lists open `deps` PRs created/updated since start and POSTs JSON to `http://ntfy.base.svc.cluster.local:3000`, topic `srv0_services_renovate`, bearer token from Secret `renovate-ntfy-token`: single PR gets title/URL; multiple become `Renovate: N PRs opened or updated` with a Markdown list; zero PRs posts nothing. Renovate failures are covered by the Grafana job rule.
+**Renovate PR summary.** `renovate-daily` CronJob runs `files/renovate-run.sh`: Renovate, then best-effort `files/renovate-notify.js --since <START>` (notifier failure does not affect Job exit). It lists open `deps` PRs created/updated since start and POSTs JSON to `http://ntfy.base.svc.cluster.local:3000`, topic `srv0_services_renovate`, bearer token from Secret `renovate-ntfy-token`: single PR gets title/URL; multiple become `Renovate: N PRs opened or updated` with a Markdown list; zero PRs posts nothing. Renovate failures are covered by the Grafana job rule.
 
-**Remote-access `conn-notify`.** `vpn.yaml` sidecar in `remote-access-amneziawg` (`hostNetwork`, `ClusterFirstWithHostNet` resolves ntfy). `files/ra-amneziawg-notify.sh` runs `awg show` every 30s, treats a handshake within 240s as online, primes state on start (no re-alert on pod restart), applies 600s per-peer cooldown, resolves peer name from `# <client>` comments in `/wg/ra-amneziawg0.conf` (fallback `unknown`), and POSTs `Title: AmneziaWG on srv0`, body `<name> connected.` to `http://ntfy.base.svc.cluster.local:3000/srv0_services_vpn` with token from `remote-access-amneziawg-ntfy-token`. See `docs/deep-dives/remote-access-vpn.md`.
+**Remote-access `conn-notify`.** `vpn.yaml` sidecar in `remote-access-amneziawg` (`hostNetwork`, `ClusterFirstWithHostNet` resolves ntfy). `files/ra-amneziawg-notify.sh` runs `awg show` every 30s, treats a handshake within 240s as online, primes state on start (no re-alert on pod restart), applies 600s per-peer cooldown, resolves peer name from `# <CLIENT>` comments in `/wg/ra-amneziawg0.conf` (fallback `unknown`), and POSTs `Title: AmneziaWG on srv0`, body `<NAME> connected.` to `http://ntfy.base.svc.cluster.local:3000/srv0_services_vpn` with token from `remote-access-amneziawg-ntfy-token`. See `docs/deep-dives/remote-access-vpn.md`.
 
 **CrowdSec notifications.** vps0's `crowdsec` container (LAPI + agent + AppSec; a separate `crowdsec_web_ui` container serves the UI) mounts `files/crowdsec/profiles.yaml`: IP remediation bans 672h (28 days) and notifies via `http_default`, posting JSON to `https://ntfy.home.<BASE_SERVICES_DOMAIN>/vps0_services_crowdsec` with bearer token, title `CrowdSec on vps0`, priority `min`. srv0's CrowdSec chart in `platform` (LAPI, agent DaemonSet, AppSec, separate `crowdsec-web-ui`, TLS via long-lived `crowdsec-root-ca` + cert-roll CronJob) has the same profile inline and `http.yaml` from Secret `crowdsec-lapi-configs`, posting to `http://ntfy.base.svc.cluster.local:3000/srv0_services_crowdsec`, title `CrowdSec on srv0`, priority `min` (remember the ntfy ingress mismatch in section 4.2).
 

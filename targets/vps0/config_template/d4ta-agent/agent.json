@@ -1,11 +1,11 @@
 {
-  "listen": "<vps0-tunnel-ip>",
+  "listen": "<VPS0_TUNNEL_IP>",
   "port": 8788,
   "stateDir": "/state",
   "enrollment": {
     "enabled": true,
     "windowSeconds": 0,
-    "allowFrom": ["<srv0-tunnel-ip>/32"]
+    "allowFrom": ["<SRV0_TUNNEL_IP>/32"]
   },
   "jobs": {
     "vps0-state": {

@@ -30,7 +30,7 @@ TZ: "America/Toronto"
 # ====== Ntfy ======
 NTFY_WRITE_ONLY_ACCOUNT_TOKEN: "change_me" # "tk_$(openssl rand -hex 16)"
 # Public ntfy.sh fallback topic prefix; keep the trailing "_" (modules append
-# their topic name, e.g. <prefix>logtfy).
+# their topic name, e.g. <NTFY_FALLBACK_PREFIX>logtfy).
 NTFY_FALLBACK_PREFIX: "change_me_" # "$(openssl rand -hex 16)_"
 NTFY_ADMIN_PASSWORD_HASH: "change_me" # docker run --rm -it binwiederhier/ntfy user hash
 NTFY_WRITE_ONLY_ACCOUNT_PASSWORD_HASH: "change_me" # docker run --rm -it binwiederhier/ntfy user hash
@@ -59,7 +59,7 @@ JOURNAL_DIR: ""
 #   <MAIN_PARENT_DIR>
 HOME_DIR: ""
 # LAN CIDR used by egress/NFS/readiness NetworkPolicies.
-LAN_CIDR: "<lan-cidr>"
+LAN_CIDR: "<LAN_CIDR>"
 
 # ====== Hardware (fixed in charts) ======
 # The srv0 hardware is fixed in the charts: Frigate and Immich ML use ROCm on
@@ -105,8 +105,8 @@ AUTHELIA_IMMICH_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/authel
 AUTHELIA_OPENWEBUI_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
 AUTHELIA_HEADLAMP_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
 AUTHELIA_LINKWARDEN_CLIENT_SECRET_HASHABLE: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
-AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHABLE: "change_me" # also FileBrowser's OIDC client secret; hash it with: authelia crypto hash generate pbkdf2 --variant sha512 --password '<value>'
-AUTHELIA_NEXTCLOUD_CLIENT_SECRET_HASHABLE: "change_me" # docker run --rm authelia/authelia:4.39.28 authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
+AUTHELIA_FILEBROWSER_CLIENT_SECRET_HASHABLE: "change_me" # also FileBrowser's OIDC client secret; hash it with: authelia crypto hash generate pbkdf2 --variant sha512 --password '<PASSWORD>'
+AUTHELIA_NEXTCLOUD_CLIENT_SECRET_HASHABLE: "change_me" # docker run --rm authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
 # The precomputed hashes of the *_HASHABLE values above (k3s-chart-only; the
 # chart mounts these into Authelia's OIDC client definitions).
 AUTHELIA_IMMICH_CLIENT_SECRET_HASHED: "change_me"
@@ -124,7 +124,7 @@ OPENWEBUI_ADMIN_ROLES: "admins"
 FILEBROWSER_ADMIN_GROUP: "admins"
 # llama.cpp backend (Compose on bigpc) and the bigpc D4TA agent are reached
 # through a selectorless Service + EndpointSlice / egress /32. Keep it an IP.
-BIGPC_HOST: "<bigpc-ip>"
+BIGPC_HOST: "<BIGPC_IP>"
 
 # ====== Bootstrap-private apps (optional) ======
 # Set BOOTSTRAP_PRIVATE_APPS: "true" in config/srv0/values.yaml during a first
@@ -138,7 +138,7 @@ CROWDSEC_LAPI_SECRET: "change_me" # openssl rand -hex 32
 # LAPI machine password for the crowdsec-web-ui dashboard (see k3s-base/templates/crowdsec-web-ui.yaml).
 # Register the machine once after the first deploy (keep -f /dev/null so the
 # container's own credentials file is not overwritten):
-#   kubectl -n base exec deploy/crowdsec-lapi -- cscli machines add crowdsec-web-ui --password '<value>' -f /dev/null
+#   kubectl -n base exec deploy/crowdsec-lapi -- cscli machines add crowdsec-web-ui --password '<PASSWORD>' -f /dev/null
 CROWDSEC_WEBUI_LAPI_PASSWORD: "change_me" # openssl rand -hex 32
 
 # ====== Immich ======
@@ -148,10 +148,10 @@ IMMICH_DB_PASSWORD: "change_me" # openssl rand -hex 16
 # Format: mosquitto password file lines ("user:hash"), ONE LINE PER ENTRY, each line
 # indented with 4 spaces (rendered into a YAML block scalar, like AUTHELIA_USERS_DATABASE).
 # IMPORTANT: generate hashes with the SAME mosquitto_passwd version as the runtime
-# image (eclipse-mosquitto:2.0.22-openssl). Newer mosquitto_passwd (2.1+) emits
+# image (currently eclipse-mosquitto:2.0.23-openssl). Newer mosquitto_passwd (2.1+) emits
 # $7$1000$ hashes that 2.0.x cannot decode ("Unable to decode password salt").
-#   tmpfile=$(mktemp) && docker run --rm -v "$tmpfile":/pw eclipse-mosquitto:2.0.22-openssl mosquitto_passwd -b /pw frigate '<FRIGATE_MQTT_PASSWORD>' \
-#   && docker run --rm -v "$tmpfile":/pw eclipse-mosquitto:2.0.22-openssl mosquitto_passwd -b /pw homeassistant '<homeassistant-password>' && cat "$tmpfile"
+#   tmpfile=$(mktemp) && docker run --rm -v "$tmpfile":/pw eclipse-mosquitto:2.0.23-openssl mosquitto_passwd -b /pw frigate '<FRIGATE_MQTT_PASSWORD>' \
+#   && docker run --rm -v "$tmpfile":/pw eclipse-mosquitto:2.0.23-openssl mosquitto_passwd -b /pw homeassistant '<HOMEASSISTANT_PASSWORD>' && cat "$tmpfile"
 MOSQUITTO_CREDENTIALS: "change_me" # tmpfile=$(mktemp) && mosquitto_passwd -b "$tmpfile" admin 'your-password' && cat "$tmpfile" && rm "$tmpfile"
 
 # ====== Frigate (NVR) ======
@@ -168,7 +168,7 @@ FRIGATE_MQTT_PASSWORD: "change_me" # openssl rand -hex 16 (also add `frigate` us
 FRIGATE_ADDITIONAL_CONFIG: |
   go2rtc:
       streams:
-        rpi: rtsp://admin:{FRIGATE_RTSP_PASSWORD}@<camera-ip>:8554/rpi#timeout=5
+        rpi: rtsp://admin:{FRIGATE_RTSP_PASSWORD}@<CAMERA_IP>:8554/rpi#timeout=5
   cameras:
       # Default camera: rpi go2rtc webcam stream (targets/rpi)
       rpi:
@@ -183,7 +183,7 @@ FRIGATE_ADDITIONAL_CONFIG: |
         detect:
           width: 640
           height: 480
-          # Frigate 0.17 defaults detect.enabled to FALSE - pin it ON in the
+          # Frigate defaults detect.enabled to FALSE - pin it ON in the
           # config, otherwise every Frigate restart silently disables
           # detection (and HA mirrors the off state onto switch.rpi_detect).
           enabled: true
@@ -284,7 +284,7 @@ LINKWARDEN_NEXTAUTH_SECRET: "change_me" # openssl rand -base64 32
 # The postgres PVC stores this at first initdb; changing it here afterwards
 # requires updating the DB too (local socket is trust):
 #   kubectl -n apps exec -i deploy/linkwarden -c postgresql -- \
-#     psql -U postgres   # then: ALTER USER postgres PASSWORD '<new>'; \q
+#     psql -U postgres   # then: ALTER USER postgres PASSWORD '<NEW_PASSWORD>'; \q
 # and restarting linkwarden, or it fails with Prisma P1000.
 LINKWARDEN_DB_PASSWORD: "change_me" # openssl rand -hex 16
 LINKWARDEN_MEILI_MASTER_KEY: "change_me" # openssl rand -base64 32
@@ -356,9 +356,9 @@ QBITTORRENT_WG_ENDPOINT_IP: "change_me"
 # keygen init container and persisted on remote-access-amneziawg-pvc
 # (auto-backup: "true"). The public endpoint and client names are deployment
 # specific and required here. Fetch a client profile on an unlocked host with:
-#   bash scripts/remote-access-client.sh <client>
+#   bash scripts/remote-access-client.sh <CLIENT>
 # (clients must support AmneziaWG; vanilla WireGuard apps cannot connect).
-REMOTE_ACCESS_AMNEZIAWG_ENDPOINT: "<vps0-host>:51820"
+REMOTE_ACCESS_AMNEZIAWG_ENDPOINT: "<VPS0_HOST>:51820"
 REMOTE_ACCESS_AMNEZIAWG_CLIENTS: "client1 client2"
 
 # ====== Observability ======
@@ -388,7 +388,7 @@ d4ta:
     # The route is generated from EDGE_ROUTES.data; the chart ingress is off.
     # ingress.host is still consumed for the suite's PUBLIC_URL.
     enabled: false
-    host: data.<services-domain>
+    host: data.<SERVICES_DOMAIN>
   mounts:
     ledger:
       claim: d4ta-ledger-pvc
@@ -449,8 +449,8 @@ d4ta:
     gitEmail: "change_me"
     egress:
       agentTunnelCidr: 10.99.0.1/32
-      bigpcHost: "<bigpc-host>"
-      lanCidr: "<lan-cidr>"
+      bigpcHost: "<BIGPC_HOST>"
+      lanCidr: "<LAN_CIDR>"
   vapid:
     existingSecret: tag5-vapid
   notify:
@@ -469,7 +469,7 @@ INFRA_STATE_DIR: ""
 TARGET: "srv0"
 
 # Renovate runner (targets/srv0/k3s-base/templates/renovate.yaml). Fill these in
-# config/<target>/values.yaml; the token and Docker Hub credentials are secrets.
+# config/<TARGET>/values.yaml; the token and Docker Hub credentials are secrets.
 # INFRA_REPO/APP_REPOS are the single source for the repo list: the CronJob
 # secret and local runs (scripts/repos.sh) both read them from this file.
 RENOVATE_GITHUB_TOKEN: "change_me"

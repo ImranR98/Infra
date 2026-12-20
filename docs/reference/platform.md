@@ -101,7 +101,7 @@ export maps those opens to `nobody` and existing non-world-writable files fail.
 Writable microVM NFS therefore uses dedicated per-PVC exports over the same
 host directories: `no_root_squash` for root-running apps (Linkwarden data,
 Open WebUI Pipelines, Nextcloud data, Meilisearch, FreshRSS extensions) and
-`root_squash,anonuid=<uid>,anongid=<gid>` for fixed-UID data (PostgreSQL 999
+`root_squash,anonuid=<UID>,anongid=<GID>` for fixed-UID data (PostgreSQL 999
 for Linkwarden/Nextcloud; arr media, Immich library, and read-only external
 media UID 1000). The parent `/exports/apps` stays `root_squash`. Workloads that
 still need hostPath, hostNetwork, host devices, or host services stay on runc:
@@ -196,7 +196,7 @@ a Traefik bump). Traefik has one namespaced `Role`/`RoleBinding`, no
 `targets/srv0/k3s-edge/values.yaml` (`EDGE_ROUTES`) is the only srv0 hostname
 inventory. It generates the exact-SAN `edge-tls` certificate (cert-manager
 HTTP-01), one `IngressRoute` per host in `edge`, and `ExternalName` Services
-(`<namespace>-<name>`). Public routes attach both secure listeners; private
+(`<NAMESPACE>-<NAME>`). Public routes attach both secure listeners; private
 routes (`exposure: private`) attach only to `websecure` and get `private-access`
 (`LAN_CIDR` + VPN subnet). `private: true` on a public host's path rule only
 prepends `private-access`. D4TA uses `EDGE_ROUTES.data`; keep
@@ -306,7 +306,7 @@ Renovate tracks the app, not just the chart.
 `vps0`, `bigpc`, `pc`, and `rpi` use Docker Compose from their own checkout.
 Each host runs its remaining Infra stack through the `infra-compose.service`
 unit installed by `scripts/prereqs.sh`; the unit includes the machine-fact
-`targets/<t>/compose/.env`, plus `config/<t>/compose.env` where a
+`targets/<TARGET>/compose/.env`, plus `config/<TARGET>/compose.env` where a
 `config_template` exists (`vps0`, `bigpc`; `srv0`'s sidecar uses
 `config/srv0/compose.env`). `pc` and `rpi` have no config env. Compose-host
 Syncthing spokes are device-level services outside this repo; `srv0` is the

@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Infra is the infrastructure-as-code repo for a multi-machine homelab. Everything a
-target needs lives in `targets/<t>/`; shared logic sits in `scripts/`; secrets live in
+target needs lives in `targets/<TARGET>/`; shared logic sits in `scripts/`; secrets live in
 the gitignored `config/`. There is no build step. `docs/` is the handbook; this file is
 the rulebook.
 

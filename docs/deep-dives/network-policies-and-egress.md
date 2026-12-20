@@ -457,7 +457,7 @@ pods after changing NO_PROXY/proxy URL.
 `bash scripts/egress-report.sh [since]` (default `24h`, passed to
 `kubectl logs --since`) requires `kubectl` and `jq`. It maps current pod IPs
 from `kubectl -n apps get pods` to names, reads
-`kubectl -n base logs deploy/egress-proxy --since=<since>`, parses Squid's
+`kubectl -n base logs deploy/egress-proxy --since=<SINCE>`, parses Squid's
 log with awk (field 3 client IPv4, field 6 method, field 7 URL; strips
 `:port`, scheme/path/port), counts `(ip, host)`, joins current pods, and prints
 `pod<TAB>domain<TAB>count` sorted by pod then descending count.
@@ -532,7 +532,7 @@ rules, firewalld trusts `10.100.0.0/24`, and `private-access` includes VPN
 
 ### D. Why an app pod cannot reach a LAN host directly
 
-A pod in `apps` running `curl http://<router-lan-ip>/` targets a private IP
+A pod in `apps` running `curl http://<ROUTER_LAN_IP>/` targets a private IP
 excluded by `allow-internet-egress` (`ipBlock except`). The other egress allows
 are same-namespace/apps-privileged pods, apiserver `10.43.0.1`, `base/ntfy`,
 the proxy, and narrow per-app exceptions; none matches the router. The CNI
@@ -584,14 +584,14 @@ short timeouts; probes create logs and may hit external services.
 
 ```bash
 kubectl -n apps exec -it deploy/nextcloud -c postgresql -- sh -c 'pg_isready -U nextcloud'
-kubectl -n apps exec -it deploy/<app> -- sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}\n" --noproxy "*" https://example.com/'
-kubectl -n apps exec -it deploy/<app> -- sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}\n" https://example.com/'
-kubectl -n apps exec -it deploy/<app> -- sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}\n" --noproxy "*" http://<router-lan-ip>/'
-kubectl -n apps exec -it deploy/<app> -- getent hosts egress-proxy.base.svc.cluster.local
+kubectl -n apps exec -it deploy/<APP> -- sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}\n" --noproxy "*" https://example.com/'
+kubectl -n apps exec -it deploy/<APP> -- sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}\n" https://example.com/'
+kubectl -n apps exec -it deploy/<APP> -- sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}\n" --noproxy "*" http://<ROUTER_LAN_IP>/'
+kubectl -n apps exec -it deploy/<APP> -- getent hosts egress-proxy.base.svc.cluster.local
 ```
 
 From LAN/VPN or srv0 host, test Traefik:
-`curl -sk -o /dev/null -w '%{http_code}\n' https://<app>.<SERVICES_DOMAIN>/`.
+`curl -sk -o /dev/null -w '%{http_code}\n' https://<APP>.<SERVICES_DOMAIN>/`.
 
 ### Common failure modes
 

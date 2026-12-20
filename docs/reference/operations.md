@@ -34,7 +34,7 @@ bash scripts/prereqs.sh
 bash scripts/init-config.sh srv0 --detect   # vps0/bigpc: omit --detect
 ```
 
-Fill `config/<target>/` from its `config_template/` (see
+Fill `config/<TARGET>/` from its `config_template/` (see
 [Deploy and config flow](../deep-dives/deploy-and-config-flow.md#2-configuration-and-secrets-model)).
 CI runs `scripts/validate.sh srv0` and `vps0`; local validation is optional.
 
@@ -239,14 +239,14 @@ See the `renovate-pr-ops` skill for the full PR/deploy workflow.
 ## Backups
 
 The backup task keeps the newest two snapshots under
-`state_backups/snapshots/<UTC timestamp>/` (`latest` points at the newest).
+`state_backups/snapshots/<UTC_TIMESTAMP>/` (`latest` points at the newest).
 Layout, labels/exclusions, Syncthing replication, and restore semantics are in
 [Storage and backups](../deep-dives/storage-and-backups.md).
 
 ```bash
 bash scripts/state-restore.sh list
 bash scripts/state-restore.sh restore [snapshot] [--live]
-bash scripts/state-restore.sh db <ns/pvc> [snapshot]
+bash scripts/state-restore.sh db <NS/PVC> [snapshot]
 bash scripts/state-restore.sh compose srv0|vps0 [snapshot] [--live]
 ```
 
@@ -268,7 +268,7 @@ verify app startup, login, a write, and sequence health.
   `crypt-ssh` opens dropbear on the LAN.
 - **Public-exposure keys**: `bash scripts/public-exposure-keygen.sh [--force]` on
   srv0. `--force` invalidates every client profile.
-- **Remote-access clients**: `bash scripts/remote-access-client.sh <client>` on an
+- **Remote-access clients**: `bash scripts/remote-access-client.sh <CLIENT>` on an
   unlocked host.
 - **vps0 Authelia**: edit `config/vps0/authelia/` then run
   `bash scripts/render-vps0-authelia.sh` before deploying.

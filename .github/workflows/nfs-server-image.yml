@@ -76,7 +76,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # GHCR repository names must be lowercase; github.repository_owner preserves
-      # the account's display case (e.g. ImranR98), which buildx rejects.
+      # the account's display case (e.g. ExampleOwner), which buildx rejects.
       - name: Set image name
         run: |
           set -euo pipefail

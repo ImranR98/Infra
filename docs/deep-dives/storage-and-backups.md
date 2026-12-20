@@ -24,30 +24,30 @@ srv0 host filesystem (LUKS root)
 +-- <INFRA_STATE_DIR>/                      runtime state root (default ~/infra_state)
       +-- compose_live_state/               Compose bind state (vps0, bigpc, rpi, ...)
       +-- k3s_live_state/app-data/          local-apps PVs AND NFS /exports/apps
-            +-- <namespace>/<pvc>/          one directory per persistent claim
+            +-- <NAMESPACE>/<PVC>/          one directory per persistent claim
 
 Kubernetes pod
   PVC --bind--> PV
                 +-- nfs-apps  -> CSI nfs.csi.k8s.io -> ClusterIP Service
                 |                                   -> nfs-server pod (platform)
                 |                                   -> /exports/apps (root_squash)
-                |                                      or a dedicated /exports/<app>
+                |                                      or a dedicated /exports/<APP>
                 |                                      (reviewed scoped exports)
                 +-- local-apps -> local-path-provisioner on srv0 local disk (RWO)
                 +-- hostpath   -> static local PV pinned to hostpath-main node
   mountPath inside container (files are owned by the container's UID on the host)
 
 state_backups/ (inside repo, Syncthing-replicated)
-  +-- snapshots/<UTC timestamp>/             newest two kept, `latest` -> newest
+  +-- snapshots/<UTC_TIMESTAMP>/             newest two kept, `latest` -> newest
   |     +-- app-data/                        labelled PVC copies, minus excludes
-  |     +-- db-dumps/<ns>/<pvc>/             postgres.dump or SQLite files
-  |     +-- compose/<srv0|vps0>/             Compose state tree
+  |     +-- db-dumps/<NS>/<PVC>/             postgres.dump or SQLite files
+  |     +-- compose/<SRV0|VPS0>/             Compose state tree
   |     +-- manifest
-  +-- latest -> snapshots/<newest>
+  +-- latest -> snapshots/<NEWEST>
 ```
 
 Placeholders used below: `<MAIN_PARENT_DIR>`, `<HOME_DIR>`, `<INFRA_STATE_DIR>`,
-`<SERVICES_DOMAIN>`, `<MY_UID>`, `<LAN_CIDR>`, `<ns>`, `<pvc>`, `<VPS0_HOST>`.
+`<SERVICES_DOMAIN>`, `<MY_UID>`, `<LAN_CIDR>`, `<NS>`, `<PVC>`, `<VPS0_HOST>`.
 
 ---
 ## 1. Storage concepts from scratch
@@ -109,8 +109,8 @@ can cause denials that look like permission errors.
 
 | Layer | Backing | Host location |
 |---|---|---|
-| `nfs-apps` (default) | In-cluster NFS server, share `/apps`, CSI `nfs.csi.k8s.io` | `<INFRA_STATE_DIR>/k3s_live_state/app-data/<ns>/<pvc>` |
-| `local-apps` | Pinned `local-path-provisioner` on srv0 local disk | Same `app-data/<ns>/<pvc>/` tree |
+| `nfs-apps` (default) | In-cluster NFS server, share `/apps`, CSI `nfs.csi.k8s.io` | `<INFRA_STATE_DIR>/k3s_live_state/app-data/<NS>/<PVC>` |
+| `local-apps` | Pinned `local-path-provisioner` on srv0 local disk | Same `app-data/<NS>/<PVC>/` tree |
 | `hostpath` static PVs | `local.path` PV + `nodeAffinity` (not a dynamic class) | Main tree and selected host paths |
 | Dedicated NFS exports | Static NFS PVs over `/nextcloud`, `/meili`, `/freshrss`, `/remote-access`, `/linkwarden-data`, `/linkwarden-db`, `/nextcloud-db`, `/open-webui-pipelines`, `/arrstack-media`, `/immich-library`, `/immich-media` | Specific `app-data/...` directories and read-only Media |
 | Compose bind mounts | Per-target `docker compose` binds | `<INFRA_STATE_DIR>/compose_live_state/...` (plus some home paths) |
@@ -146,7 +146,7 @@ defines no VolumeSnapshot backups.
 
 **`local-apps`** (`local-apps.yaml`) is the RWO local twin: pinned
 `local-path-provisioner` `0.0.38` runs in `platform` (its helper pods mount
-`hostPath`, rejected by baseline `base`), uses the same `<namespace>/<pvc>/`
+`hostPath`, rejected by baseline `base`), uses the same `<NAMESPACE>/<PVC>/`
 layout under `app-data`, `Retain`, and `WaitForFirstConsumer`, and is
 restricted to `infra.local/hostpath-main=true`. It exists because SQLite/POSIX
 workloads need a real filesystem: on NFS the client drops the page cache on
@@ -183,7 +183,7 @@ writers on the same files even though both are RWX.
 
 | PV | Share | Host layout / PVC |
 |---|---|---|
-| dynamic `nfs-apps` | `/apps` | `app-data/<ns>/<pvc>` via `subDir` |
+| dynamic `nfs-apps` | `/apps` | `app-data/<NS>/<PVC>` via `subDir` |
 | `nextcloud-data-pv` | `/nextcloud` | `app-data/apps/nextcloud-data-pvc`; `apps/nextcloud-data-pvc` |
 | `linkwarden-data-pv` | `/linkwarden-data` | `app-data/apps/linkwarden-data-pvc`; `apps/linkwarden-data-pvc` |
 | `linkwarden-db-pv` | `/linkwarden-db` | `app-data/apps/linkwarden-db-pvc`; `apps/linkwarden-db-pvc` |
@@ -396,14 +396,14 @@ ntfy, Seerr, OpenPodSync, FMD, FMD Stats, D4TA TAG5). Charts that cannot label
 an inline PVC get a separately created PVC (e.g. `seerr-config` in `arr-apps.yaml`). Also
 captured:
 
-- **DB dumps** under `db-dumps/<ns>/<pvc>/`: `postgres.dump` for Postgres,
+- **DB dumps** under `db-dumps/<NS>/<PVC>/`: `postgres.dump` for Postgres,
   otherwise SQLite files. AR-20 says the daily backup finds the Postgres pod
   for each labelled PVC and runs `pg_dump` through `pods/exec`; RBAC for the
   `d4ta-flow-backup` ServiceAccount (`pods` get/list + `pods/exec` create in
   `apps-privileged`, `apps`, `base`; PVC get/list cluster-wide) lives in the
   D4TA chart and both `d4ta-backup-rbac.yaml` files.
-- **Compose state** in `compose/<target>/`, restored by
-  `state-restore.sh compose <srv0|vps0>` into the target's `COMPOSE_STATE_DIR`.
+- **Compose state** in `compose/<TARGET>/`, restored by
+  `state-restore.sh compose <SRV0|VPS0>` into the target's `COMPOSE_STATE_DIR`.
 - **A manifest** in the snapshot directory; its schema is defined by the
   external D4TA implementation, not this repo.
 
@@ -427,8 +427,8 @@ captured:
 
 From [Operations: backups](../reference/operations.md#backups) and
 `scripts/state-restore.sh`, snapshots are
-`state_backups/snapshots/<UTC timestamp>/` with `app-data/`,
-`db-dumps/<ns>/<pvc>/...`, `compose/<target>/...`, and a manifest;
+`state_backups/snapshots/<UTC_TIMESTAMP>/` with `app-data/`,
+`db-dumps/<NS>/<PVC>/...`, `compose/<TARGET>/...`, and a manifest;
 `state_backups/latest` points to the newest, and the newest two are kept. The
 schedule, exact copy/exclusion implementation, DB discovery, manifest schema,
 and pruning code live in the **external D4TA project** (the FL0W app image/repo),
@@ -471,7 +471,7 @@ point-in-time recovery.
 - **Exclusion syntax is external.** Most annotations are space-separated, but
   `d4ta-tags-pvc` uses commas (`"thumbs,previews,face-thumbs,models"`); verify
   the D4TA parser rather than assuming both forms work identically.
-- **Renamed/recreated PVCs** get a new dynamic dir (`<ns>/<pvc>`) and need
+- **Renamed/recreated PVCs** get a new dynamic dir (`<NS>/<PVC>`) and need
   labels reapplied. The hostPath D4TA config/ledger claims are unlabelled; the
   repo does not show the external task discovering hostPath claims.
 
@@ -485,8 +485,8 @@ Run it on `srv0` with `state_backups` present (it is Syncthing-replicated).
 |---|---|
 | `bash scripts/state-restore.sh list` | Print snapshot directory names newest-first (alias `snapshots`). |
 | `bash scripts/state-restore.sh restore [snapshot] [--live]` | Stage the whole snapshot; with `--live`, replace `$K3S_STATE_DIR/app-data/`. |
-| `bash scripts/state-restore.sh db <ns/pvc> [snapshot]` | Stage `db-dumps/<ns>/<pvc>/` and print the restore command/notes. Never changes the live DB. |
-| `bash scripts/state-restore.sh compose srv0\|vps0 [snapshot] [--live]` | Stage `compose/<target>/`; with `--live`, replace the target's `COMPOSE_STATE_DIR`. |
+| `bash scripts/state-restore.sh db <NS/PVC> [snapshot]` | Stage `db-dumps/<NS>/<PVC>/` and print the restore command/notes. Never changes the live DB. |
+| `bash scripts/state-restore.sh compose srv0\|vps0 [snapshot] [--live]` | Stage `compose/<TARGET>/`; with `--live`, replace the target's `COMPOSE_STATE_DIR`. |
 
 `[snapshot]` defaults to `latest`; otherwise it is a directory name under
 `state_backups/snapshots/`.
@@ -518,8 +518,8 @@ for `compose`).
   (default `~/.ssh/known_hosts`). Override those env vars when needed; stop
   the Compose stack first.
 
-`db <ns/pvc>` is staging-only: if `postgres.dump` exists it prints
-`pg_restore --clean --if-exists -U <user> -d <db> <stage>/postgres.dump` and
+`db <NS/PVC>` is staging-only: if `postgres.dump` exists it prints
+`pg_restore --clean --if-exists -U <USER> -d <DB> <STAGE>/postgres.dump` and
 warns to verify/reset sequences; otherwise it prints SQLite paths and says to
 stop the owning app before copying a SQLite file into place.
 
@@ -596,7 +596,7 @@ kubectl get pvc -A; kubectl get pv; kubectl get storageclass
 kubectl get pvc -A -l auto-backup=true -o json |
   jq -r '.items[] | [.metadata.namespace, .metadata.name,
     (.metadata.annotations["backup.infra/exclude"] // "")] | @tsv'
-kubectl describe pvc -n <ns> <pvc>; kubectl get pv <pv> -o yaml
+kubectl describe pvc -n <NS> <PVC>; kubectl get pv <PV> -o yaml
 # NFS server / CSI
 kubectl -n platform get deploy/nfs-server svc/nfs-server
 kubectl -n platform get pods -l app=nfs-server
@@ -607,7 +607,7 @@ kubectl -n kube-system get pods | grep -i nfs
 # Pod view vs host view, mounts, disk
 kubectl -n apps exec deploy/nextcloud -c postgresql -- df -h /var/lib/postgresql/data
 kubectl -n apps exec deploy/nextcloud -c postgresql -- ls -ln /var/lib/postgresql/data
-ls -ln <INFRA_STATE_DIR>/k3s_live_state/app-data/<ns>/<pvc>
+ls -ln <INFRA_STATE_DIR>/k3s_live_state/app-data/<NS>/<PVC>
 findmnt -t nfs,nfs4; df -h / <INFRA_STATE_DIR> <MAIN_PARENT_DIR>
 # Snapshots (metadata/listing only) and remote Compose state
 bash scripts/state-restore.sh list; readlink -f state_backups/latest

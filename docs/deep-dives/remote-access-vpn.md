@@ -12,7 +12,7 @@ page covers the nested VPN, obfuscation, routing, DNS, and edge integration.
 ## The one-sentence version
 
 A device with an AmneziaWG profile sends obfuscated WireGuard UDP traffic to
-`<vps0-host>:51820`; vps0 DNATs and masquerades it across the public-exposure
+`<VPS0_HOST>:51820`; vps0 DNATs and masquerades it across the public-exposure
 tunnel to srv0's `10.99.0.2:51830`, where the host-netns `amneziawg-go` server
 terminates it, assigns the client a `10.100.0.x` address, and routes its
 traffic to srv0 Traefik/apps, the LAN, or the internet.
@@ -34,8 +34,8 @@ srv0 host :51830/udp  (hostNetwork pod, userspace amneziawg-go)
    └── LAN / internet  (MASQUERADEd to srv0's outgoing IP; replies come back)
 ```
 
-Placeholders: `<vps0-host>`, `<SERVICES_DOMAIN>`, `<LAN_CIDR>`, and
-`<platform-namespace>` (chart default `platform`). Never commit a client
+Placeholders: `<VPS0_HOST>`, `<SERVICES_DOMAIN>`, `<LAN_CIDR>`, and
+`<PLATFORM_NAMESPACE>` (chart default `platform`). Never commit a client
 profile: it contains private keys.
 
 ## 1. Concepts from scratch
@@ -89,22 +89,22 @@ H1 = <100000-999999>   # H1-H4: four distinct random values
 H2 = <100000-999999>
 H3 = <100000-999999>
 H4 = <100000-999999>
-HeaderProtectionKey = <generated key>
+HeaderProtectionKey = <GENERATED_KEY>
 ContentPaddingAddition = 0-64
 
 [Peer] # client1
-PublicKey = <client1 public key>
-PresharedKey = <client1 PSK>
+PublicKey = <CLIENT1_PUBLIC_KEY>
+PresharedKey = <CLIENT1_PSK>
 AllowedIPs = 10.100.0.2/32
 ```
 
-Each `/wg/<client>.conf` also has the shared `S1`–`S4`, `H1`–`H4`,
+Each `/wg/<CLIENT>.conf` also has the shared `S1`–`S4`, `H1`–`H4`,
 `HeaderProtectionKey`, and `ContentPaddingAddition`, plus client-only fields
 and the full-tunnel peer:
 
 ```ini
 [Interface]
-PrivateKey = <client private key>
+PrivateKey = <CLIENT_PRIVATE_KEY>
 Address = 10.100.0.2/32
 DNS = 10.100.0.1
 MTU = 1180
@@ -118,9 +118,9 @@ I4 = <t>
 I5 = <r 128>
 
 [Peer]
-PublicKey = <server public key>
-PresharedKey = <client1 PSK>
-Endpoint = <vps0-host>:51820
+PublicKey = <SERVER_PUBLIC_KEY>
+PresharedKey = <CLIENT1_PSK>
+Endpoint = <VPS0_HOST>:51820
 AllowedIPs = 0.0.0.0/0
 PersistentKeepalive = 25
 ```
@@ -237,14 +237,14 @@ and stop kubelet MCS relabeling from breaking the config volume.
    first `.2`, second `.3`, etc.
 2. If `/wg/ra-amneziawg0.conf` exists and is non-empty, it **never
    regenerates** anything; it only warns if a listed client's
-   `/wg/<client>.conf` is missing and exits 0. Restarts, upgrades, and redeploys
+   `/wg/<CLIENT>.conf` is missing and exits 0. Restarts, upgrades, and redeploys
    preserve all keys and working devices.
 3. Only when the server config is absent/empty does it generate fresh server
    keys (`server.key`/`server.pub`), header-protection key (`server.hpk`), a
    key pair and PSK per client, shared `S1`–`S4`/`H1`–`H4` values,
    `ContentPaddingAddition = 0-64`, the server config with every client
    `[Peer]` (`Address = 10.100.0.1/24`, `ListenPort = 51830`, `MTU = 1180`),
-   and each `/wg/<client>.conf` (`10.100.0.x/32`, `DNS = 10.100.0.1`, endpoint,
+   and each `/wg/<CLIENT>.conf` (`10.100.0.x/32`, `DNS = 10.100.0.1`, endpoint,
    `AllowedIPs = 0.0.0.0/0`, `PersistentKeepalive = 25`). Key material is
    written to files, never printed.
 
@@ -283,9 +283,9 @@ Run on a machine with an unlocked kubeconfig (see
 `scripts/kubeconfig-unlock.sh` on srv0):
 
 ```bash
-bash scripts/remote-access-client.sh <client>
-# writes config/$(hostname)/remote-access/<client>.conf (mode 0600)
-bash scripts/remote-access-client.sh <client> --stdout   # print instead
+bash scripts/remote-access-client.sh <CLIENT>
+# writes config/$(hostname)/remote-access/<CLIENT>.conf (mode 0600)
+bash scripts/remote-access-client.sh <CLIENT> --stdout   # print instead
 ```
 
 The script runs `kubectl -n "${PLATFORM_NAMESPACE:-platform}" exec -c amneziawg
@@ -363,7 +363,7 @@ ns  IN  A   10.100.0.1
   not an interface filter, so LAN reachability depends on routing/firewall and
   the public internet has no route to the private address.
 - The zone is authoritative for `<SERVICES_DOMAIN>` and returns `10.100.0.1` for
-  the apex, `ns`, and every subdomain (`*`). Thus `<app>.<SERVICES_DOMAIN>`
+  the apex, `ns`, and every subdomain (`*`). Thus `<APP>.<SERVICES_DOMAIN>`
   resolves to srv0's tunnel IP where Traefik serves it on 443 with `edge-tls`;
   normal service URLs keep working.
 - `forward . 127.0.0.53` sends other names to systemd-resolved's host loopback
@@ -445,16 +445,16 @@ across both listeners (with `private: true` rules still gated by
 ## 7. End-to-end examples
 
 Both assume the client imported its profile and the VPN and DNS pods are up.
-The client's outer UDP traffic to `<vps0-host>:51820` always traverses the vps0
+The client's outer UDP traffic to `<VPS0_HOST>:51820` always traverses the vps0
 DNAT + public-exposure tunnel + srv0 `:51830` hop; only the inner payload
 differs.
 
 ### A. VPN client opens a private app URL
 
-Example: `https://<app>.<SERVICES_DOMAIN>/` where `<app>` is `exposure:
+Example: `https://<APP>.<SERVICES_DOMAIN>/` where `<APP>` is `exposure:
 private`.
 
-1. **Tunnel up**: the client handshakes with `<vps0-host>:51820`; vps0 DNATs
+1. **Tunnel up**: the client handshakes with `<VPS0_HOST>:51820`; vps0 DNATs
    to `10.99.0.2:51830` with MASQUERADE; the public-exposure tunnel carries it
    to srv0; `amneziawg-go` decrypts it on `ra-amneziawg0`. The client gets
    `10.100.0.x/32`; `AllowedIPs = 0.0.0.0/0` routes all traffic into the VPN,
@@ -483,7 +483,7 @@ Client opens `https://example.com/`:
    `example.com` is outside `<SERVICES_DOMAIN>`, so CoreDNS forwards to
    `127.0.0.53` and returns the public IP.
 2. **Client → srv0**: `AllowedIPs = 0.0.0.0/0` sends the TCP packet into the
-   tunnel. Outer UDP goes to `<vps0-host>:51820`, is DNATed and masqueraded
+   tunnel. Outer UDP goes to `<VPS0_HOST>:51820`, is DNATed and masqueraded
    across the public-exposure tunnel to srv0 `:51830`, and decrypts on
    `ra-amneziawg0` with source `10.100.0.x`.
 3. **srv0 forwarding/NAT**: the destination is LAN or internet (not pod/service
@@ -515,11 +515,11 @@ latest handshake timestamp is within `ONLINE_SECS=240` seconds (clients'
 primed on startup: unknown peers record their current status without notifying,
 so a pod restart while a client is connected does not re-alert. On an offline →
 online transition, with a per-peer `COOLDOWN_SECS=600` cooldown, it resolves
-the peer name from the `# <client>` comment before that `PublicKey` in
+the peer name from the `# <CLIENT>` comment before that `PublicKey` in
 `/wg/ra-amneziawg0.conf` (fallback `unknown`) and POSTs with `wget`:
 
 ```text
-POST $NTFY_URL/$NTFY_TOPIC   (Title: AmneziaWG on srv0, Body: <peer> connected.)
+POST $NTFY_URL/$NTFY_TOPIC   (Title: AmneziaWG on srv0, Body: <PEER> connected.)
 Authorization: Bearer $NTFY_TOKEN
 ```
 
@@ -531,8 +531,8 @@ token can publish to any topic but cannot read/subscribe to any topic
 (including its own). ntfy's `allow-notification-ingress` allows the
 `remote-access-amneziawg` pod in `PLATFORM_NAMESPACE` (default `platform`);
 because the pod is `hostNetwork: true`, check host/CNI behavior if alerts are
-missing. On publish failure the script logs `notify: publish failed for <name>`
-and then still prints `notify: <name> connected.` (misleading); the VPN path is
+missing. On publish failure the script logs `notify: publish failed for <NAME>`
+and then still prints `notify: <NAME> connected.` (misleading); the VPN path is
 unaffected.
 
 ## 9. Inspecting and debugging (read-only)
@@ -540,7 +540,7 @@ unaffected.
 Use the real namespace (default `platform`); commands avoid printing keys.
 
 ```bash
-NS=<platform-namespace>; POD=deploy/remote-access-amneziawg
+NS=<PLATFORM_NAMESPACE>; POD=deploy/remote-access-amneziawg
 kubectl -n "$NS" get deploy,pods -o wide | grep remote-access
 kubectl -n "$NS" logs $POD -c keygen
 kubectl -n "$NS" logs $POD -c amneziawg --tail=100
@@ -576,11 +576,11 @@ key/obfuscation mismatch). Client profile and DNS checks (on an unlocked host;
 never paste full profiles):
 
 ```bash
-# Fetches from the platform namespace by default (PLATFORM_NAMESPACE=<ns> overrides)
-bash scripts/remote-access-client.sh <client>
+# Fetches from the platform namespace by default (PLATFORM_NAMESPACE=<NS> overrides)
+bash scripts/remote-access-client.sh <CLIENT>
 grep -E '^(Address|DNS|MTU|Endpoint|AllowedIPs|PersistentKeepalive|Jc|Jmin|Jmax|S[1-4]|H[1-4]|I[1-5]|ContentPaddingAddition)[[:space:]]*=' \
-  config/<host>/remote-access/<client>.conf
-dig @10.100.0.1 <app>.<SERVICES_DOMAIN> A
+  config/<HOST>/remote-access/<CLIENT>.conf
+dig @10.100.0.1 <APP>.<SERVICES_DOMAIN> A
 dig @10.100.0.1 example.com A
 ```
 

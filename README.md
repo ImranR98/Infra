@@ -3,8 +3,8 @@
 The IaC system for my homelab and other devices.
 
 Documentation: **start with [docs/README.md](docs/README.md)** for the system
-overview, architecture, request paths, and the map of deep dives and reference
-pages.
+overview, architecture, request paths, repository conventions, and the map of
+deep dives and reference pages.
 
 <p align="center">
   <img src="./architecture.svg" alt="Infra architecture overview" width="800"/>

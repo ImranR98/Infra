@@ -44,7 +44,7 @@ single exact-SAN `edge-tls` certificate and chooses public vs LAN/VPN-only route
 
 Placeholders: `<BASE_SERVICES_DOMAIN>` (`staging.example.org` in the vps0 template),
 `<CLOUD_SERVICES_DOMAIN>` (`cloud.staging.example.org` there), and `<SERVICES_DOMAIN>` (`home.example.org` in the
-srv0 template; srv0 hosts are `<key>.<SERVICES_DOMAIN>`). vps0's tunnel rules hardcode
+srv0 template; srv0 hosts are `<KEY>.<SERVICES_DOMAIN>`). vps0's tunnel rules hardcode
 `home.<BASE_SERVICES_DOMAIN>` and `*.home.<BASE_SERVICES_DOMAIN>`, so `<SERVICES_DOMAIN>` must sit under that
 tree (typically `home.<BASE_SERVICES_DOMAIN>`). For WireGuard internals read
 [Public-exposure tunnel](public-exposure-tunnel.md); for the user VPN (`10.100.0.0/24`) read
@@ -53,7 +53,7 @@ tree (typically `home.<BASE_SERVICES_DOMAIN>`). For WireGuard internals read
 ## 1. Why two Traefik instances?
 
 **vps0 (public edge)** has the public IP/DNS and per-host Let's Encrypt certs for vps0 apps
-(`<host>.<CLOUD_SERVICES_DOMAIN>`, `<host>.<BASE_SERVICES_DOMAIN>`), runs public security controls, and owns the
+(`<HOST>.<CLOUD_SERVICES_DOMAIN>`, `<HOST>.<BASE_SERVICES_DOMAIN>`), runs public security controls, and owns the
 tunnel endpoint; it never decrypts `home.*` and does not know srv0's routes. **srv0 (private origin)** is not
 directly internet-reachable. It owns `home.*` hostnames and the single `edge-tls` cert. Public `home.*` arrives
 only via the tunnel (`10.99.0.1` → `10.99.0.2:8443`); LAN/VPN clients reach the same Traefik directly on `:443`.
@@ -82,7 +82,7 @@ Authelia and CrowdSec; neither depends on the other's auth state.
   IP/port. vps0 prepends it for `home.*`; srv0 trusts it only from `10.99.0.1/32`, recovering the real browser IP.
 - **Certificates, SANs, ACME**: a cert binds a key to DNS names in its **Subject Alternative Name (SAN)** list; no
   wildcards — `edge-tls` lists every exact hostname from `EDGE_ROUTES`. **ACME** proves domain control: **HTTP-01**
-  fetches `http://<host>/.well-known/acme-challenge/<token>` on port 80 (srv0 cert-manager, temporary solver
+  fetches `http://<HOST>/.well-known/acme-challenge/<TOKEN>` on port 80 (srv0 cert-manager, temporary solver
   Ingress); **TLS-ALPN-01** connects to port 443 with a special TLS ALPN protocol (vps0 Traefik, so it never
   intercepts port 80 and srv0 HTTP-01 passes through); **DNS-01** is unused (cert-manager supports HTTP-01/DNS-01,
   not TLS-ALPN-01).
@@ -91,7 +91,7 @@ Authelia and CrowdSec; neither depends on the other's auth state.
   Authelia, exchanges an authorization code for tokens, and keeps its own session.
 - **IngressRoute / ExternalName Service**: an IngressRoute is a Traefik CRD (`traefik.io/v1alpha1`) selecting
   entrypoints, match rules, ordered middlewares, backend Service, and TLS Secret; standard Ingress is used on srv0
-  only for cert-manager's solver. An ExternalName Service is a DNS alias (`<svc>.<ns>.svc.cluster.local`) with no
+  only for cert-manager's solver. An ExternalName Service is a DNS alias (`<SVC>.<NS>.svc.cluster.local`) with no
   pods; the edge chart emits one in `edge` per upstream so namespaced Traefik reaches `base`/`apps` Services
   without cross-namespace RBAC (needs `allowExternalNameServices: true`).
 - **Middleware ordering**: Traefik runs a router's middleware list in order, each wrapping the next; earlier
@@ -192,7 +192,7 @@ PSA `privileged` (hostPorts); `base`/`apps` enforce `baseline`.
   access-log format, `--experimental.abortonpluginfailure=true` (plugin failure aborts rather than running without
   security plugins), plugins geoblock `v0.3.9` / `crowdsec-bouncer-traefik-plugin` `v1.8.5`.
 - **HSTS middleware name:** `edge-middlewares.yaml` defines Middleware `hsts` in namespace `edge`. Traefik's CRD
-  provider refers to it as `edge-hsts@kubernetescrd` (`<namespace>-<name>@kubernetescrd`), which is exactly what
+  provider refers to it as `edge-hsts@kubernetescrd` (`<NAMESPACE>-<NAME>@kubernetescrd`), which is exactly what
   `traefik.yaml` references on the secure entrypoints. `nextcloud-hsts` is separate.
 - **PROXY trust:** `:8443` reads PROXY v2 only when the TCP peer is `10.99.0.1/32` (hub SNAT). vps0's
   `public-exposure-proxy` serversTransport prepends the browser's real IP/port; wrong trust means srv0
@@ -201,7 +201,7 @@ PSA `privileged` (hostPorts); `base`/`apps` enforce `baseline`.
 **`edge-tls` — one exact-SAN certificate for both secure listeners.**
 `targets/srv0/k3s-edge/templates/edge-certs.yaml` generates a cert-manager `Certificate` `edge-tls` in `edge`:
 `secretName: edge-tls`, `issuerRef: {name: letsencrypt-prod, kind: ClusterIssuer}`, one exact `dnsNames` entry
-`<each EDGE_ROUTES key>.<SERVICES_DOMAIN>`. Adding/removing a route key re-issues it on the next `srv0-edge`
+`<EDGE_ROUTE_KEY>.<SERVICES_DOMAIN>`. Adding/removing a route key re-issues it on the next `srv0-edge`
 deploy. Every IngressRoute sets `tls.secretName: edge-tls`; both secure listeners serve the same cert, private
 hostnames are in the SAN list too, and route placement/`private-access` is the gate. **No wildcards or per-app
 certs.**
@@ -211,7 +211,7 @@ ClusterIssuers using ACME **HTTP-01** with solver Ingress class `traefik` and an
 web`, `router.tls: "false"`, `router.priority: "42"` (beats the web→websecure redirect's priority 10). The solver
 pod runs in `edge`; `allow-acme-solver` selects `acme.cert-manager.io/http01-solver: "true"` and allows ingress
 from `edge`/Traefik on TCP **8089**. Challenge path: Let's Encrypt →
-`http://<host>.<SERVICES_DOMAIN>/.well-known/acme-challenge/...` → vps0:80 `http-to-public-exposure` (priority 100)
+`http://<HOST>.<SERVICES_DOMAIN>/.well-known/acme-challenge/...` → vps0:80 `http-to-public-exposure` (priority 100)
 → tunnel → srv0:80 → solver Ingress (priority 42) → solver pod:8089. srv0 also has self-signed `k3s-local-ca`/
 `ca-issuer` and the staging issuer; `edge-tls` uses `letsencrypt-prod`.
 
@@ -220,7 +220,7 @@ from `edge`/Traefik on TCP **8089**. Challenge path: Let's Encrypt →
 `targets/srv0/k3s-edge/values.yaml` is the **only srv0 hostname inventory**. Machine-specific values
 (`SERVICES_DOMAIN`, `LAN_CIDR`, `GEOBLOCK_CONFIG_SUBSET`, `CROWDSEC_BOUNCER_KEY`) come from
 `config/srv0/values.yaml` as a later `-f`; `srv0-edge` has no dependencies. Each key is a hostname label: host =
-`<key>.<SERVICES_DOMAIN>`:
+`<KEY>.<SERVICES_DOMAIN>`:
 
 ```yaml
 EDGE_ROUTES:
@@ -233,12 +233,12 @@ EDGE_ROUTES:
 **Generated by `edge-routes.yaml`:**
 
 1. **ExternalName Services:** every unique `(namespace, name)` referenced by a route/rule `service` gets Service
-   `<namespace>-<name>` in `edge`, type `ExternalName`, `externalName: <name>.<namespace>.svc.cluster.local`, port
+   `<NAMESPACE>-<NAME>` in `edge`, type `ExternalName`, `externalName: <NAME>.<NAMESPACE>.svc.cluster.local`, port
    `http` with the given port.
-2. **IngressRoutes** (one per host, plus `<host>-edge-proxy` only when bootstrap mode splits `proxy: true` rules):
+2. **IngressRoutes** (one per host, plus `<HOST>-edge-proxy` only when bootstrap mode splits `proxy: true` rules):
    entrypoints `websecure` always, `websecure-proxy` if `exposure: public` and not in bootstrap mode, `web` if
-   optional `route.http` (unused). Rules match `Host(<key>.<SERVICES_DOMAIN>)` AND `PathPrefix(<path>)` (default `pathType`/path
-   `/`) or `Path(<path>)` for `pathType: Exact`; no `rules` → one implicit `/` rule. Rule `middlewares`
+   optional `route.http` (unused). Rules match `Host(<KEY>.<SERVICES_DOMAIN>)` AND `PathPrefix(<PATH>)` (default `pathType`/path
+   `/`) or `Path(<PATH>)` for `pathType: Exact`; no `rules` → one implicit `/` rule. Rule `middlewares`
    **replace** route `middlewares` when the key is present (even `[]`), so path rules must repeat protection they
    want. Rule `service` overrides route `service`; `internal: api@internal` targets Traefik's API as a
    `TraefikService`. Every IngressRoute sets `tls.secretName: edge-tls`.
@@ -260,11 +260,11 @@ EDGE_ROUTES:
   PROXY-protocol IP, LAN/VPN callers pass.
 - `BOOTSTRAP_PRIVATE_APPS` / `proxy: true`: global first-boot switch. When `"false"` (normal), every public host
   is on both secure listeners and `proxy: true` is inert. When `"true"`, public main IngressRoutes drop
-  `websecure-proxy` and rules with `proxy: true` split into `<host>-edge-proxy` on both listeners (today only
+  `websecure-proxy` and rules with `proxy: true` split into `<HOST>-edge-proxy` on both listeners (today only
   `opodsync` `/register.php`). Leave it `"false"` normally.
 
 **Adding/changing/removing a route:** deploy the workload + Service in `base`/`apps`/`apps-privileged` (or add a
-vps0 Compose app + labels); add one `EDGE_ROUTES.<label>` entry with `exposure`, `service`, `middlewares` (and
+vps0 Compose app + labels); add one `EDGE_ROUTES.<LABEL>` entry with `exposure`, `service`, `middlewares` (and
 `rules` for path-specific backends/middlewares, `private: true` for a private path); choose auth (forward-auth,
 OIDC/app-native, or `exposure: private`) and put deployment-specific Authelia rules in `config/`, never charts;
 deploy in order `srv0-base` (if base/values changed),
@@ -280,7 +280,7 @@ IngressRoute without changing cert names.
 | Name | File | Purpose / settings |
 |---|---|---|
 | `geoblock` | `edge-middlewares.yaml` | `geoblock` v0.3.9; allowlist via `https://get.geojs.io/v1/ip/country/{ip}`; `allowLocalRequests: true`, `allowUnknownCountries: false`, `blackListMode: false` + `GEOBLOCK_CONFIG_SUBSET` from `config/srv0/values.yaml`; monthly update |
-| `crowdsec-bouncer` | `edge-middlewares.yaml` | plugin v1.8.5; `crowdsecMode: stream`; LAPI `https://crowdsec-service.<platform>.svc.cluster.local:8080`, `crowdsecLapiTLSInsecureVerify: "true"` deliberate, key from values; AppSec `http://crowdsec-appsec-service.<platform>.svc.cluster.local:7422/`; trusted forwarded IP `127.0.0.1/32` |
+| `crowdsec-bouncer` | `edge-middlewares.yaml` | plugin v1.8.5; `crowdsecMode: stream`; LAPI `https://crowdsec-service.<PLATFORM>.svc.cluster.local:8080`, `crowdsecLapiTLSInsecureVerify: "true"` deliberate, key from values; AppSec `http://crowdsec-appsec-service.<PLATFORM>.svc.cluster.local:7422/`; trusted forwarded IP `127.0.0.1/32` |
 | `crowdsec-bouncer-no-appsec` | `edge-middlewares.yaml` | same plugin, `crowdsecappsecenabled: false`; only D4TA FL0W upload path |
 | `forwardauth-authelia` | `edge-middlewares.yaml` | `forwardAuth` `http://authelia.base.svc.cluster.local/api/authz/forward-auth`, `trustForwardHeader: true`, copies `Remote-User`, `Remote-Groups`, `Remote-Email`, `Remote-Name` |
 | `private-access` | `edge-middlewares.yaml` | `ipAllowList` `<LAN_CIDR>` + `10.100.0.0/24`; auto-prepended private routes/rules |
@@ -415,7 +415,7 @@ boundary:
 |---|---|---|
 | Packaging | One container `crowdsecurity/crowdsec:v1.8.3`: LAPI + agent + AppSec; collections `linux,traefik,appsec-virtual-patching,appsec-generic-rules` | HelmChart `crowdsec` 0.24.3 (app v1.8.3) in `platform`: separate LAPI Deployment, agent DaemonSet (all nodes), AppSec Deployment, plus separate `crowdsec-web-ui` |
 | Logs/AppSec | `acquis.yaml`: `/var/log/traefik/access.log` (`type: traefik`) + AppSec listen `0.0.0.0:7422`, config `crowdsecurity/virtual-patching` | chart AppSec listen `0.0.0.0:7422`, path `/`, virtual-patching; agent acquisition edge pods `traefik-*`, program `traefik`, `poll_without_inotify: true` |
-| LAPI/bouncer | HTTP `crowdsec:8080`, AppSec HTTP `crowdsec:7422`; key in Compose env | TLS LAPI via `crowdsec-root-ca-issuer`; bouncer `https://crowdsec-service.<platform>.svc.cluster.local:8080` with `crowdsecLapiTLSInsecureVerify: "true"` deliberate; AppSec HTTP `crowdsec-appsec-service...:7422`; key in values/Secret/Middleware CR |
+| LAPI/bouncer | HTTP `crowdsec:8080`, AppSec HTTP `crowdsec:7422`; key in Compose env | TLS LAPI via `crowdsec-root-ca-issuer`; bouncer `https://crowdsec-service.<PLATFORM>.svc.cluster.local:8080` with `crowdsecLapiTLSInsecureVerify: "true"` deliberate; AppSec HTTP `crowdsec-appsec-service...:7422`; key in values/Secret/Middleware CR |
 | UI | `crowdsec_web_ui` on `crowdsec.<CLOUD_SERVICES_DOMAIN>` behind full stack; machine password in Compose env | `crowdsec-web-ui` on `crowdsec.<SERVICES_DOMAIN>` behind `admin-ratelimit,crowdsec-bouncer,forwardauth-authelia,geoblock`; password from `crowdsec-secrets`, mounts `crowdsec-root-ca`, scrapes LAPI/agent/AppSec metrics |
 | Whitelists | `internal.yaml` whitelists `^172[.]19[.]0[.]` (internal Docker monitors); SPA whitelists plausible/crowdsec-webui/send API GET bursts | `crowdsec-lapi-configs` Secret mounts 7 whitelists into agent+LAPI: navidrome, immich, homeassistant webhooks, seerr, linkwarden, fmd stale-key 401/403 POST, crowdsec-webui |
 | Notifications | HTTP POST JSON to `https://ntfy.home.<BASE_SERVICES_DOMAIN>/<TARGET>_services_crowdsec` | HTTP POST to `http://ntfy.base.svc.cluster.local:3000/<TARGET>_services_crowdsec`; `allow-crowdsec-ntfy-egress` permits LAPI→ntfy:3000 |
@@ -487,7 +487,7 @@ Its Role only `get`s those five Secrets and `get`/`patch`es those three named De
 ### B. Public srv0 app under `home.*`: `https://tv.<SERVICES_DOMAIN>/`
 
 1. DNS → vps0; SNI `tv.<SERVICES_DOMAIN>` matches vps0 TCP router `HostSNI(home.<BASE_SERVICES_DOMAIN>) ||
-   HostSNI(*.<home>.<BASE_SERVICES_DOMAIN>)` on `websecure`; `tls.passthrough: true` — no vps0 decrypt, cert, or middleware.
+   HostSNI(*.home.<BASE_SERVICES_DOMAIN>)` on `websecure`; `tls.passthrough: true` — no vps0 decrypt, cert, or middleware.
 2. vps0 forwards raw TLS to `10.99.0.2:8443` via `public-exposure-proxy` (PROXY v2 with browser real IP/port).
    Packet leaves Traefik (`172.19.0.7`), SNATs to `10.99.0.1`, crosses the tunnel to srv0 (NAT/firewall/MSS
    internals in [Public-exposure tunnel](public-exposure-tunnel.md)).
@@ -547,7 +547,7 @@ sudo docker logs crowdsec --tail=100
 sudo docker exec crowdsec cscli decisions list
 sudo docker exec crowdsec cscli metrics
 curl --noproxy '*' -skI https://docker.<CLOUD_SERVICES_DOMAIN>/
-openssl s_client -connect <vps0-ip>:443 -servername docker.<CLOUD_SERVICES_DOMAIN> \
+openssl s_client -connect <VPS0_IP>:443 -servername docker.<CLOUD_SERVICES_DOMAIN> \
   </dev/null 2>/dev/null | openssl x509 -noout -subject -dates -ext subjectAltName
 sudo iptables -t nat -S POSTROUTING | grep 172.19.0.7
 sudo iptables -S FORWARD | grep 10.99.0.2
@@ -577,7 +577,7 @@ kubectl auth can-i get secrets -n base --as=system:serviceaccount:edge:traefik
 kubectl -n edge get secret edge-tls -o jsonpath='{.data.tls\.crt}' \
   | base64 -d | openssl x509 -noout -subject -dates -ext subjectAltName
 curl --noproxy '*' -skI https://tv.<SERVICES_DOMAIN>/
-openssl s_client -connect <srv0-lan-ip>:443 -servername tv.<SERVICES_DOMAIN> \
+openssl s_client -connect <SRV0_LAN_IP>:443 -servername tv.<SERVICES_DOMAIN> \
   </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName
 ```
 
@@ -592,7 +592,7 @@ after Authelia changes. See [Operations: deploy](../reference/operations.md#depl
 | Redirect loop / repeated login redirects | Authelia rule order (first match wins, default deny), stale vps0 rendered config (rerun `render-vps0-authelia.sh`), cookie/domain mismatch, missing auth-domain bypass (portal relies on it) |
 | App loads but API writes/XHR fail or redirect to portal | Authelia forward-auth in front of HTTP Basic Auth on `Authorization` — use app-native auth or app-specific sidecar; also check OIDC redirect URI/client-secret |
 | All clients look like `10.99.0.1`; geoblock/CrowdSec/rates wrong; private route 403 publicly | PROXY trust mismatch: check vps0 `public-exposure-proxy` `proxyProtocol.version: 2`, srv0 `trustedIPs=10.99.0.1/32`, tunnel SNAT source `10.99.0.1`; check Traefik logs for PROXY errors |
-| New host 404 or wrong cert | `EDGE_ROUTES` changed without `srv0-edge` deploy (no IngressRoute / SAN missing from `edge-tls`); check Certificate Ready/SANs, IngressRoutes, ExternalName alias `<ns>-<name>`, service/port; vps0 router missing `tls.certresolver=le` (note `plausible`) |
+| New host 404 or wrong cert | `EDGE_ROUTES` changed without `srv0-edge` deploy (no IngressRoute / SAN missing from `edge-tls`); check Certificate Ready/SANs, IngressRoutes, ExternalName alias `<NS>-<NAME>`, service/port; vps0 router missing `tls.certresolver=le` (note `plausible`) |
 | ACME renewal fails | Port-80 tunnel path broken (`http-to-public-exposure` priority 100 / `home.*` SNI vs `<SERVICES_DOMAIN>`), solver priority 42 vs redirect 10 changed, `allow-acme-solver` 8089 blocked, cert-manager/solver unhealthy; inspect Challenge/Order in `edge` + Traefik logs |
 | Public srv0 routes 404/502 after bootstrap/toggle | `BOOTSTRAP_PRIVATE_APPS` left `"true"` (global switch removes `websecure-proxy` from all public routes except `proxy:true`); set `"false"` and redeploy `srv0-edge` |
 | LAN/VPN blocked or ACME solver unreachable | Check edge `allow-traefik-ingress` ipBlocks (hub 80/8443; LAN/VPN 80/443 only), app-namespace `allow-traefik-ingress`, `private-access` ranges `<LAN_CIDR>`+`10.100.0.0/24`, Traefik pod label `app.kubernetes.io/name: traefik` |
@@ -605,7 +605,7 @@ after Authelia changes. See [Operations: deploy](../reference/operations.md#depl
 - **vps0 pinned Traefik IP `172.19.0.7`** — tunnel SNAT/FORWARD allows only this source; changing the subnet/IP or
   sharing the home-proxy source widens trust or breaks `home.*`.
 - **vps0 `home.*` SNI/Host patterns and port 80** — hardcoded `home.<BASE_SERVICES_DOMAIN>` /
-  `*.<home>.<BASE_SERVICES_DOMAIN>` must match `<SERVICES_DOMAIN>`; priority 100 beats catch-all 1. Adding a
+  `*.home.<BASE_SERVICES_DOMAIN>` must match `<SERVICES_DOMAIN>`; priority 100 beats catch-all 1. Adding a
   port-80 `/.well-known` interceptor (for example switching vps0 to HTTP-01) breaks srv0 HTTP-01 renewals;
   dropping `tlsChallenge=true` alone breaks vps0's own certificate issuance/renewal.
 - **srv0 `websecure-proxy` PROXY trust / vps0 proxyProtocol** — changing `trustedIPs=10.99.0.1/32`,
