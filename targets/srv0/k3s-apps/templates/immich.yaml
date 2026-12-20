@@ -162,7 +162,7 @@ spec:
             main:
               image:
                 repository: valkey/valkey
-                tag: "9.2"
+                tag: "9.2.2"
               securityContext:
                 allowPrivilegeEscalation: false
                 capabilities:
