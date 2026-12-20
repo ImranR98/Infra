@@ -55,6 +55,15 @@ blocked, failed, or a major awaiting approval). Infra PRs are the human gate.
 - **Infra changes are the human gate.** Show the PR diff and `validate` result,
   wait for explicit approval, then merge and push (unless the user
   pre-authorized the named batch). Never auto-merge Infra.
+- **Major-version callouts.** Renovate suppresses some majors (for example
+  `postgres`, `clickhouse/clickhouse-server`, `fedora`, and `helm/helm` are
+  disabled for majors in `renovate.json`) and can miss majors hidden by tag
+  shapes or untracked pins. Every run must explicitly call out these major
+  version updates with current → available versions. Research compatibility,
+  migrations, and backup/rollback needs, then offer to perform the upgrade
+  manually when safe; if it is not safe, explain why (for example Nextcloud 35
+  supports PostgreSQL 14–18, not 19). Include them in the approval question and
+  final report.
 - **Deploy on consent.** One consolidated ask per batch: targets in order, exact
   commands, verification plan, and what stays held.
 - **Use the `question` tool for every consent gate.** Whenever this skill needs
@@ -324,6 +333,9 @@ Report format:
 - **Deployed** — target, what changed, verification result, and the compose
   image-prune result (reclaimed space, or "command printed").
 - **Held** — PR plus reason and evidence; what the next run should re-check.
+- **Major updates** — major-version updates Renovate will not open/merge
+  (blocked by rules or hidden by tracking/tag-shape gaps), current → available,
+  whether safe to do manually or why held.
 - **Pending commands** — for machines this agent cannot reach, including the
   post-deploy compose prune and `bash scripts/prereqs.sh` when a tooling pin
   changed.
