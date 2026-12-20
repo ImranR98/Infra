@@ -14,7 +14,7 @@ metadata:
 spec:
   chart: traefik
   repo: https://traefik.github.io/charts
-  version: "42.2.0"
+  version: "43.3.1"
   targetNamespace: edge
   createNamespace: false
   failurePolicy: abort
@@ -24,8 +24,8 @@ spec:
   forceConflicts: true
   valuesContent: |-
     image:
-      repository: "rancher/mirrored-library-traefik"
-      tag: "3.7.16"
+      repository: traefik
+      tag: v3.8.3
     # Traefik is namespaced to `edge`: one Role/RoleBinding, no ClusterRole.
     # The CRD and Ingress providers only watch `edge`; ExternalName backends
     # connect to the real Services without reading base/apps Secrets.
