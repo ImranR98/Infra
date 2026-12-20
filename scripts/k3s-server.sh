@@ -15,9 +15,13 @@ node_ip="$(get_node_ip)"
 echo "==> Node prep"
 $SU env K3S_ROLE=server bash "$INFRA_ROOT/scripts/k3s-node-prep.sh"
 
-echo "==> Installing K3s"
+k3s_version="$(sed -n 's/^[[:space:]]*version:[[:space:]]*"\?\(v[0-9][^"[:space:]]*\)"\?.*/\1/p' \
+    "$INFRA_ROOT/targets/srv0/k3s-base/templates/system-upgrade.yaml" | head -1)"
+[ -n "$k3s_version" ] || { echo "Error: could not read the K3s Plan version" >&2; exit 1; }
+
+echo "==> Installing K3s $k3s_version"
 if ! command -v k3s >/dev/null 2>&1; then
-    curl -sfL https://get.k3s.io | INSTALL_K3S_SKIP_START=true INSTALL_K3S_VERSION=stable sh -
+    curl -sfL https://get.k3s.io | INSTALL_K3S_SKIP_START=true INSTALL_K3S_VERSION="$k3s_version" sh -
 fi
 
 echo "==> Writing server config"

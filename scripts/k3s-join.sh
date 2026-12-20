@@ -30,13 +30,17 @@ done
 echo "==> Reading the K3s server token (sudo on this machine)"
 token="$($SU cat /var/lib/rancher/k3s/server/token)"
 server_ip="$(get_node_ip)"
+k3s_version="$(sed -n 's/^[[:space:]]*version:[[:space:]]*"\?\(v[0-9][^"[:space:]]*\)"\?.*/\1/p' \
+    "$INFRA_ROOT/targets/srv0/k3s-base/templates/system-upgrade.yaml" | head -1)"
+[ -n "$k3s_version" ] || { echo "Error: could not read the K3s Plan version" >&2; exit 1; }
 
-echo "==> Provisioning $node_ip over SSH (sudo on the node)"
+echo "==> Provisioning $node_ip over SSH (sudo on the node, K3s $k3s_version)"
 remote_script="$(
     printf 'K3S_JOIN_ROLE=%q\n' "$k3s_role"
     printf 'K3S_JOIN_TOKEN=%q\n' "$token"
     printf 'K3S_SERVER_IP=%q\n' "$server_ip"
     printf 'K3S_NODE_IP=%q\n' "$node_ip"
+    printf 'K3S_VERSION=%q\n' "$k3s_version"
     cat "$INFRA_ROOT/scripts/k3s-node-prep.sh"
     cat <<'REMOTE_SCRIPT'
 
@@ -46,7 +50,7 @@ if [ "$K3S_JOIN_ROLE" = agent ]; then
     printf 'K3S_TOKEN=%s\n' "$K3S_JOIN_TOKEN" >/etc/systemd/system/k3s-agent.service.env
     export INSTALL_K3S_EXEC="agent --server https://$K3S_SERVER_IP:6443 --node-ip $K3S_NODE_IP"
     if ! command -v k3s >/dev/null 2>&1; then
-        curl -sfL https://get.k3s.io | INSTALL_K3S_SKIP_START=true INSTALL_K3S_VERSION=stable sh -
+        curl -sfL https://get.k3s.io | INSTALL_K3S_SKIP_START=true INSTALL_K3S_VERSION="$K3S_VERSION" sh -
     fi
     systemctl daemon-reload
     systemctl enable --now k3s-agent
@@ -68,7 +72,7 @@ REMOTE_SCRIPT
     printf 'K3S_AUDIT_POLICY_EOF\n'
     cat <<'REMOTE_SCRIPT2'
     if ! command -v k3s >/dev/null 2>&1; then
-        curl -sfL https://get.k3s.io | INSTALL_K3S_SKIP_START=true INSTALL_K3S_VERSION=stable sh -
+        curl -sfL https://get.k3s.io | INSTALL_K3S_SKIP_START=true INSTALL_K3S_VERSION="$K3S_VERSION" sh -
     fi
     systemctl daemon-reload
     systemctl enable --now k3s
