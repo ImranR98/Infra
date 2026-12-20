@@ -9,7 +9,7 @@ source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 set_my_uid
 
 SU="sudo"
-HELM_VERSION="3.22.2"
+HELM_VERSION="4.3.3"
 
 helm_version_of() {
     [ -x "$1" ] || return 0
