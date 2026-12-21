@@ -62,7 +62,8 @@ provider.
 
 ## Accepted risks
 
-Review date: 2026-12-21 (tvtrack microVM on the mapped `tvtrack-data` NFS
+Review date: 2026-12-21 (vps0 SSH TCP forwarding narrowed to the srv0 jump
+target, AR-15; tvtrack microVM on the mapped `tvtrack-data` NFS
 export added to AR-14/AR-22; microVM rollout, Immich API split, and scoped NFS
 exports documented 2026-12-18, AR-22; Syncthing `hostNetwork` decision reverted
 2026-12-13, AR-18; FL0W upload AppSec exception added 2026-12-13). Do not re-open an item as
@@ -80,7 +81,7 @@ a new finding unless its re-review trigger has changed or new evidence appears.
 | AR-12 | `filebrowser` and `d4ta-flow` have broad `Main`/`infra_state` mounts | Intentional: file manager and backup orchestrator. Filebrowser is OIDC admin-only and excludes `Infra/state_backups`/`Infra/config` from indexing; d4ta-flow is behind Authelia and is the backup tool. | Either app becomes unauthenticated, or a non-admin path can reach the mounts. |
 | AR-13 | vps0 `dockerproxy-traefik` permits `containers/{id}/json` | Required by the Traefik Docker provider. Dozzle has logs/stats only and logtfy has its own inspect/log proxy; neither shares Traefik's proxy. | A Traefik plugin/provider change removes inspect, or Dozzle/logtfy no longer need their proxies. |
 | AR-14 | Public apps without Authelia (`immich`, `nextcloud`, `jellyfin`, `navidrome`, `linkwarden`, `seerr`, `ntfy`, `open-webui`, `fmd`, `opodsync`, `tvtrack`) use their own auth | Intentional so native clients and OIDC flows work. Registration is disabled/gated where applicable (`opodsync /register.php` is behind Authelia; `ntfy` denies anonymous). | An app enables open signup, loses its own auth, or gets a public admin/default account. |
-| AR-15 | vps0 SSH permits root key-only login; `ubuntu` has no NOPASSWD grant | Key-only root is the deploy path; password auth and X11 are off, allow-agent-forwarding is on, TCP forwarding is off, fail2ban is active. | The key set changes or an alternate auth method is enabled. |
+| AR-15 | vps0 SSH permits root key-only login; `ubuntu` has no NOPASSWD grant | Key-only root is the deploy path; password auth and X11 are off, allow-agent-forwarding is on, TCP forwarding is limited to the srv0 jump target (`AllowTcpForwarding local`, `PermitOpen 10.99.0.2:22`), fail2ban is active. | The key set changes, an alternate auth method is enabled, or forwarding widens beyond `10.99.0.2:22`. |
 | AR-16 | Traefik can read Secrets in `edge` | The CRD and Ingress providers always start Secret informers for watched namespaces. Traefik watches only `edge`; Secrets there are `edge-tls`, cert-manager temporary material, and the Traefik Helm release metadata (chart values only). | An application Secret or non-cert workload is added to `edge`, the Role is widened, or a provider namespace changes. |
 | AR-17 | `srv0` Helm release Secret contains every rendered Secret value | Normal Helm storage in `base`. Accepted to keep raw `helm upgrade`; readable by subjects with Secret read in `base` (currently cert-manager/cainjector and cluster admins); app SAs consume mounted Secrets without API read. | A `base` subject with Secret read is compromised or widened, or the chart moves off Helm. |
 | AR-18 | `syncthing` runs with `hostNetwork: true` in `apps-privileged` | Required for LAN sync: local discovery is broadcast/multicast and does not cross a pod netns, and the `apps-privileged` egress baseline excludes RFC1918. hostNetwork restores direct LAN TCP and the node-loopback GUI (`ssh -L 8385:localhost:8384`). Residual: CNI NetworkPolicies do not apply, so the pod shares the node netns. It keeps non-root, `ALL` caps dropped, `RuntimeDefault`, no SA token, and a pinned image. | Another container joins this pod, a listener is added beyond 22000/21027 and the loopback GUI, the Syncthing image/entrypoint trust changes, or a second workload needs the node netns. |
@@ -146,5 +147,5 @@ curl --noproxy '*' -sk -o /dev/null -w '%{http_code}\n' https://tv.<SERVICES_DOM
 curl --noproxy '*' -sk -o /dev/null -w '%{http_code}\n' https://opodsync.<SERVICES_DOMAIN>/register.php
 
 # vps0 host
-ssh root@<VPS0_HOST> 'sshd -T | grep -E "^(passwordauthentication|permitrootlogin|x11forwarding|allowtcpforwarding|allowagentforwarding) "; fail2ban-client status sshd; docker logs dockerproxy-traefik --tail 5; docker logs dockerproxy-ui --tail 5'
+ssh root@<VPS0_HOST> 'sshd -T | grep -E "^(passwordauthentication|permitrootlogin|x11forwarding|allowtcpforwarding|allowagentforwarding|permitopen) "; fail2ban-client status sshd; docker logs dockerproxy-traefik --tail 5; docker logs dockerproxy-ui --tail 5'
 ```

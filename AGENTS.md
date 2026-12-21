@@ -115,6 +115,11 @@ stated re-review trigger.
   Don't raise it without re-measuring. Keep VPN connection notifications. See
   `docs/README.md#tunnels-and-remote-access` and
   `docs/deep-dives/public-exposure-tunnel.md`.
+- **Targets** — don't SSH into external servers without the user's explicit consent.
+  When consent is given, prefer LAN routes over internet routes. Look up targets in
+  `~/.ssh/config` when the user doesn't provide connection details.
+- **Other repos** — if the user mentions another repo without a path, look under
+  `~/Main/Code` first.
 
 ## Layout conventions
 

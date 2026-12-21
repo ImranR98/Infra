@@ -25,7 +25,7 @@ $SU install -m 0644 "$src_dir/sshd-hardening.conf" /etc/ssh/sshd_config.d/99-har
 $SU sed -i 's/^PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config.d/50-cloud-init.conf 2>/dev/null || true
 $SU sshd -t
 $SU systemctl reload ssh
-$SU sshd -T | grep -E '^(permitrootlogin|passwordauthentication|kbdinteractiveauthentication|x11forwarding|maxauthtries|allowagentforwarding|allowtcpforwarding) '
+$SU sshd -T | grep -E '^(permitrootlogin|passwordauthentication|kbdinteractiveauthentication|x11forwarding|maxauthtries|allowagentforwarding|allowtcpforwarding|permitopen) '
 
 echo "==> Removing unused ubuntu NOPASSWD grant"
 if [ -f /etc/sudoers.d/90-cloud-init-users ]; then
