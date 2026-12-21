@@ -63,7 +63,7 @@ spec:
           {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
           volumeMounts:
             - mountPath: /exports/tvtrack-data
-              name: tvtrack-storage
+              name: tvtrack-data-storage
       containers:
         - name: nfs-server
           image: ghcr.io/imranr98/nfs-server:latest@sha256:cf935fdc4c9782ca2a015090f8685ef1a0c46e4d6261376f47ce350e09977b8b
