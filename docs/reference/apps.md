@@ -61,13 +61,15 @@ ACLs live in `templates/base/network/egress-proxy.yaml`.
 
 Immich's pods are partly HelmChart inline values: the API `immich-server` runs
 as a Kata microVM, while GPU `immich-worker` and `immich-machine-learning` stay
-on runc. The `immich-seed` hook seeds OIDC/admin state using the scoped
-`helm-hooks` ServiceAccount and `immich-seed-admin` Secret; do not expect the
-generic rendered-manifest microVM security check to inspect the HelmChart pod
-values. It uses strict proxy mode and seeded OIDC client config. Storage:
-`immich-library-nfs` and read-only `immich-external-media` dedicated exports
-(UID 1000), DB on `nfs-apps`/`local-apps` as chart defines. External library
-scan runs every 10 minutes with inotify watching disabled (NFS).
+on runc. OAuth, ffmpeg, password-login, and library settings are declared in
+the outer-chart `immich-config` Secret and mounted read-only in both server and
+worker (`IMMICH_CONFIG_FILE`); the `immich-seed` hook only creates the initial
+admin through the scoped `helm-hooks` ServiceAccount. Do not expect the generic
+rendered-manifest microVM security check to inspect the HelmChart pod values.
+It uses strict proxy mode. Storage: `immich-library-nfs` and read-only
+`immich-external-media` dedicated exports (UID 1000), DB on
+`nfs-apps`/`local-apps` as chart defines. External library scan runs every 10
+minutes with inotify watching disabled (NFS).
 
 ### Open WebUI contract
 

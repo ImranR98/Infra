@@ -28,30 +28,13 @@ list sync.
 
 ## Deployment digest manager
 
-Root `renovate.json` (Infra) uses custom regex managers, not built-in
-`kubernetes` (which extracts API versions/duplicate deps). Managers cover:
-
-- `targets/srv0/chart/templates/**/*.yaml` image refs: multi-line
-  `repository`/`tag` (+ optional separate `digest:`), single-line `image:` lines
-  (`@sha256` captured so pinned refs refresh properly);
-- Immich machine-learning and Frigate variant-aware releases (generic Docker
-  dep disabled for them);
-- HelmChart CR chart versions (OCI via Docker datasource, classic via Helm);
-- Plan k3s versions, Traefik plugin pins (K3s + vps0 Compose), Home Assistant
-  card/integration pins, dotdc/Grafana.com dashboards in the Grafana download
-  script, `HELM_VERSION` in `scripts/prereqs.sh`, `KATA_VERSION` in
-  `scripts/kata-runtime.sh`, D4TA images in `targets/srv0/chart/values.yaml`,
-  `SUC_VERSION` in `docs/how-to/deploy.md`.
-
-Package rules group Docker digest/pinDigest updates into `docker digests` (no
-separate app-image group), isolate nfs source deps, pin floating tags, disable
-majors for postgres/clickhouse/fedora/helm, registry overrides for
-Authelia/Headlamp/Seerr, Immich Postgres tag shape, Immich server via GitHub
-releases, and label digest updates `infra-digest-pin`.
-
-Infra `automerge` is `false`; never change without consent. Infra PRs are the
-human gate (`renovate` skill). App non-majors auto-merge after `test`; majors
-are dashboard-gated.
+Root `renovate.json` is authoritative for Infra custom managers and package
+rules (use custom regex managers, not built-in `kubernetes` which extracts API
+versions/duplicate deps). Keep it aligned with image refs, HelmChart/Plan pins,
+Traefik plugin pins, dashboard URLs, tool pins, and D4TA images. Infra
+`automerge` is `false`; never change without consent. Infra PRs are the human
+gate (`renovate` skill). App non-majors auto-merge after `test`; majors are
+dashboard-gated.
 
 ## Deployment references
 

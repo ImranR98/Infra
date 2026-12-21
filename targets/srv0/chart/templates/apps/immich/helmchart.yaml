@@ -43,9 +43,10 @@ spec:
     defaultPodOptions:
       labels:
         egress-proxy: "true"
-      # The DB credentials Secret feeds env secretKeyRefs in both Immich pods.
+      # The DB and config Secrets feed both Immich components.
       annotations:
         checksum/immich-db-credentials: {{ .Values.immich.dbPassword | sha256sum }}
+        checksum/immich-config: {{ printf "%s|%s" .Values.authelia.oidcClients.immich.clientSecret .Values.platform.domain | sha256sum }}
       # The server's /external mount is the hostpath media PV, whose
       # nodeAffinity pins the pod to srv0. The accelerator resource chooses
       # the ML/hardware node; neither pod needs a nodeSelector.
@@ -157,6 +158,8 @@ spec:
             level: s0
 
     immich:
+      configurationKind: Secret
+      existingConfiguration: immich-config
       persistence:
         library:
           existingClaim: immich-library-nfs-pvc

@@ -130,8 +130,9 @@ for details.
   and `watxt`, broad for `flow` (arbitrary user URLs), and direct for `tags`
   because TAG5's web-push client ignores `NODE_USE_ENV_PROXY`. See
   [decision 0010](../decisions/0010-d4ta-single-suite-and-proxy-modes.md).
-- **Immich and Open WebUI contracts:** Immich has a seed hook for its admin
-  user and OIDC setup; Open WebUI maps Authelia groups into app roles via
+- **Immich and Open WebUI contracts:** Immich's OAuth/system settings live in
+  the `immich-config` Secret and its hook only creates the initial admin; Open
+  WebUI maps Authelia groups into app roles via
   `openWebUi.allowedRoles`/`adminRoles`. Details live in
   [Apps reference](../reference/apps.md).
 - **Frigate:** the GPU/ONNX detector model is fetched and SHA-256 verified by an

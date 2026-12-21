@@ -1,18 +1,7 @@
 # Seeding hook: Helm re-runs this Job on every install/upgrade
-# (post-install,post-upgrade). It runs in-cluster via kubectl with scoped
-# RBAC (see role below).
+# (post-install,post-upgrade). It creates the initial admin via kubectl with
+# scoped RBAC; OAuth and system settings are mounted from immich-config.
 
----
-# OIDC client secret for the Immich seed Job. Kept in a Secret so the
-# plaintext never lands in the Job spec (readable via `get jobs`).
-apiVersion: v1
-kind: Secret
-metadata:
-  name: immich-oidc-client-secret
-  namespace: apps
-type: Opaque
-stringData:
-  client-secret: "{{ .Values.authelia.oidcClients.immich.clientSecret }}"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -35,22 +24,12 @@ metadata:
   name: helm-hooks
   namespace: apps
 rules:
-  # immich-seed only: wait for the server pod, exec into it, and persist the
-  # admin password. No secret listing/watching (that would allow bulk reads)
-  # and no pods/log.
+  # Seed hooks only: wait for app pods and exec into them.
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["get", "list", "watch"]
   - apiGroups: [""]
     resources: ["pods/exec"]
-    verbs: ["create"]
-  - apiGroups: [""]
-    resources: ["secrets"]
-    resourceNames: ["immich-seed-admin"]
-    verbs: ["get", "patch", "update"]
-  - apiGroups: [""]
-    resources: ["secrets"]
-    resourceNames: ["immich-seed-admin"]
     verbs: ["create"]
   - apiGroups: ["apps"]
     resources: ["deployments"]
@@ -70,12 +49,9 @@ subjects:
     name: helm-hooks
     namespace: apps
 ---
-# Immich OAuth/password seeding. Skips when the admin already has an OAuth
-# identity (immich-admin list-users reads the DB in-container, no auth
-# needed); the admin password from the one-time sign-up is persisted in the
-# immich-seed-admin Secret so later runs can authenticate without the
-# version-fragile immich-admin interactive prompts. Runs in-cluster with
-# scoped RBAC.
+# Immich initial-admin seeding. Skips when an admin already exists; OAuth,
+# ffmpeg, password-login, and library settings are declarative in the
+# immich-config Secret.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -87,8 +63,6 @@ metadata:
     helm.sh/hook-weight: "10"
 spec:
   backoffLimit: 3
-  # Bound the whole hook so a stuck step fails the Job (and the release)
-  # quickly instead of hanging until Helm's 5m hook timeout.
   activeDeadlineSeconds: 240
   template:
     metadata:
@@ -102,15 +76,8 @@ spec:
           # Digest-pinned; Renovate tracks the digest.
           image: bitnami/kubectl:latest@sha256:0f8dfc72d1fd8731347148ad1cb821c5053af1defea41d1500b37e5af9d61316
           env:
-            - name: AUTHELIA_IMMICH_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: immich-oidc-client-secret
-                  key: client-secret
             - name: ADMIN_EMAIL
               value: "{{ .Values.platform.ownerEmail }}"
-            - name: SERVICES_DOMAIN
-              value: "{{ .Values.platform.domain }}"
           command: ["bash", "/scripts/seed.sh"]
           volumeMounts:
             - name: scripts

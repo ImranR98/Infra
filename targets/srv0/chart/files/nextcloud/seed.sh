@@ -17,14 +17,11 @@ CONTAINER=nextcloud
 echo "Waiting for Nextcloud to finish installing..."
 i=0
 while [ "$i" -lt 48 ]; do
-    if timeout 30 kubectl -n "$NAMESPACE" exec "$TARGET" -c "$CONTAINER" -- \
-        su -p -s /bin/sh www-data -c 'php occ status' 2>/dev/null |
-        grep -q 'installed: true'; then
-        if timeout 30 kubectl -n "$NAMESPACE" exec "$TARGET" -c "$CONTAINER" -- \
-            su -p -s /bin/sh www-data -c 'php occ status' 2>/dev/null |
-            grep -q 'maintenance: false'; then
-            break
-        fi
+    status="$(timeout 30 kubectl -n "$NAMESPACE" exec "$TARGET" -c "$CONTAINER" -- \
+        su -p -s /bin/sh www-data -c 'php occ status' 2>/dev/null || true)"
+    if printf '%s\n' "$status" | grep -q 'installed: true' &&
+        printf '%s\n' "$status" | grep -q 'maintenance: false'; then
+        break
     fi
     i=$((i + 1))
     sleep 5

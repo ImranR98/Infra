@@ -27,6 +27,7 @@ spec:
         egress-proxy: "true"
       annotations:
         checksum/immich-db-credentials: {{ .Values.immich.dbPassword | sha256sum }}
+        checksum/immich-config: {{ printf "%s|%s" .Values.authelia.oidcClients.immich.clientSecret .Values.platform.domain | sha256sum }}
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -55,6 +56,8 @@ spec:
           env:
             - name: NODE_USE_ENV_PROXY
               value: "1"
+            - name: IMMICH_CONFIG_FILE
+              value: /config/immich-config.yaml
             - name: DB_HOSTNAME
               value: immich-postgresql
             - name: DB_USERNAME
@@ -77,6 +80,9 @@ spec:
             - name: IMMICH_WORKERS_EXCLUDE
               value: api
           volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
             - name: data
               mountPath: /data
             - name: external
@@ -84,6 +90,9 @@ spec:
               readOnly: true
           {{- include "infra.resources" (dict "tier" "3xlarge" "device" "vaapi") | nindent 10 }}
       volumes:
+        - name: config
+          secret:
+            secretName: immich-config
         - name: data
           persistentVolumeClaim:
             claimName: immich-library-nfs-pvc
