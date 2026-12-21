@@ -29,7 +29,7 @@ spec:
     nodePathMap:
       - node: DEFAULT_PATH_FOR_NON_LISTED_NODES
         paths:
-          - {{ include "path.infraState" . }}/k3s_live_state/app-data
+          - {{ .Values.platform.paths.infraState | default (printf "%s/infra_state" (.Values.platform.paths.home | default .Values.platform.paths.mainParent)) }}/k3s_live_state/app-data
     storageClass:
       create: true
       name: local-apps

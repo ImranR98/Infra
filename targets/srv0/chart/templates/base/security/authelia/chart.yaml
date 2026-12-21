@@ -29,7 +29,7 @@ spec:
       # passwords, encryption key) are read at startup; a Secret-only change
       # doesn't touch the HelmChart CR, so hash the inputs into the pod.
       annotations:
-        checksum/authelia-secrets: {{ printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" .Values.authelia.usersDatabase .Values.authelia.dbPassword .Values.authelia.redisPassword .Values.authelia.jwksKey .Values.authelia.oidcClients.immich.clientSecretHash .Values.authelia.oidcClients.openWebUi.clientSecretHash .Values.authelia.oidcClients.headlamp.clientSecretHash .Values.authelia.oidcClients.linkwarden.clientSecretHash .Values.authelia.oidcClients.grafana.clientSecretHash .Values.authelia.oidcClients.filebrowser.clientSecretHash .Values.authelia.oidcClients.nextcloud.clientSecretHash .Values.authelia.oidcHmacSecret .Values.authelia.dbEncryptionKey .Values.authelia.accessControlRules | sha256sum }}
+        checksum/authelia: {{ toJson (dict "authelia" .Values.authelia "domain" .Values.platform.domain) | sha256sum }}
       securityContext:
         container:
           runAsUser: {{ .Values.platform.uid }}

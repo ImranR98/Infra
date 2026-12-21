@@ -8,8 +8,8 @@
 # claim so the git repository is independent of the config tree. Both are
 # pinned to the hostpath-main node by the PV affinity, not a pod nodeSelector.
 {{- $hostVolumes := list
-    (dict "name" "d4ta-config" "path" (include "path.d4taConfig" .) "size" "4Gi")
-    (dict "name" "d4ta-ledger" "path" (include "path.d4taLedger" .) "size" "100Mi")
+    (dict "name" "d4ta-config" "path" (.Values.platform.paths.d4ta.config | default (printf "%s/Main/Code/Apps/D4TA/config" .Values.platform.paths.mainParent)) "size" "4Gi")
+    (dict "name" "d4ta-ledger" "path" (.Values.platform.paths.d4ta.ledger | default (printf "%s/Main/Documents/Balance" .Values.platform.paths.mainParent)) "size" "100Mi")
 -}}
 {{- range $hostVolumes }}
 {{- $pv := printf "%s-pv" .name }}

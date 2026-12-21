@@ -106,7 +106,7 @@ the collectors/RBAC are static.
 
 ## Other alert sources and detection
 
-- **Renovate** runs daily in `base`, opens PRs, and sends a summary via ntfy
+- **Renovate** runs every six hours in `base`, opens PRs, and sends a summary via ntfy
   when PRs were opened/updated. Failures are covered by a Grafana job alert.
 - **Remote-access `conn-notify`** posts VPN connection events to ntfy.
 - **CrowdSec** posts bans/decisions to ntfy; vps0 and srv0 have their own

@@ -27,6 +27,9 @@ spec:
       loki:
         type: loki
         url: http://loki.base.svc.cluster.local:3100/loki/api/v1/push
+    # These collectors render the Alloy ConfigMaps only. The static alloy
+    # chart dependencies in chart/values.yaml run the DaemonSets with the
+    # shared ServiceAccount/ClusterRole from alloy-rbac.yaml.
     collectors:
       alloy-metrics:
         enabled: true
@@ -37,33 +40,6 @@ spec:
             - operator: Exists
         alloy:
           {{- include "infra.resources" (dict "tier" "2xlarge") | nindent 10 }}
-          rbac:
-            # Static Alloy (templates/alloy.yaml) owns collector RBAC.
-            create: false
-            rules:
-              - apiGroups: ["", "discovery.k8s.io", "networking.k8s.io"]
-                resources: ["endpoints", "endpointslices", "ingresses", "pods", "services"]
-                verbs: ["get", "list", "watch"]
-              - apiGroups: [""]
-                resources: ["pods", "pods/log", "namespaces"]
-                verbs: ["get", "list", "watch"]
-              - apiGroups: ["monitoring.grafana.com"]
-                resources: ["podlogs"]
-                verbs: ["get", "list", "watch"]
-              - apiGroups: ["monitoring.coreos.com"]
-                resources: ["prometheusrules", "alertmanagerconfigs", "podmonitors", "servicemonitors", "probes", "scrapeconfigs"]
-                verbs: ["get", "list", "watch"]
-              - apiGroups: [""]
-                resources: ["events"]
-                verbs: ["get", "list", "watch"]
-              - apiGroups: ["apps", "extensions"]
-                resources: ["replicasets"]
-                verbs: ["get", "list", "watch"]
-              - apiGroups: [""]
-                resources: ["nodes", "nodes/pods", "nodes/metrics"]
-                verbs: ["get", "list", "watch"]
-              - nonResourceURLs: ["/metrics"]
-                verbs: ["get"]
       alloy-logs:
         enabled: true
         presets: [clustered]
@@ -81,37 +57,11 @@ spec:
             seLinuxOptions:
               type: spc_t
           {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
-          rbac:
-            # Static Alloy (templates/alloy.yaml) owns collector RBAC.
-            create: false
-            rules:
-              - apiGroups: ["", "discovery.k8s.io", "networking.k8s.io"]
-                resources: ["endpoints", "endpointslices", "ingresses", "pods", "services"]
-                verbs: ["get", "list", "watch"]
-              - apiGroups: [""]
-                resources: ["pods", "pods/log", "namespaces"]
-                verbs: ["get", "list", "watch"]
-              - apiGroups: ["monitoring.grafana.com"]
-                resources: ["podlogs"]
-                verbs: ["get", "list", "watch"]
-              - apiGroups: ["monitoring.coreos.com"]
-                resources: ["prometheusrules", "alertmanagerconfigs", "podmonitors", "servicemonitors", "probes", "scrapeconfigs"]
-                verbs: ["get", "list", "watch"]
-              - apiGroups: [""]
-                resources: ["events"]
-                verbs: ["get", "list", "watch"]
-              - apiGroups: ["apps", "extensions"]
-                resources: ["replicasets"]
-                verbs: ["get", "list", "watch"]
-              - apiGroups: [""]
-                resources: ["nodes", "nodes/pods", "nodes/metrics"]
-                verbs: ["get", "list", "watch"]
-              - nonResourceURLs: ["/metrics"]
-                verbs: ["get"]
     alloy-operator:
-      # The collectors are static DaemonSets in templates/alloy.yaml. The
-      # operator is only needed to render the Alloy child releases; keeping it
-      # deployed re-adds a cluster-wide Secret-reading ClusterRole on upgrades.
+      # The collectors are static DaemonSets from the alloy chart dependencies
+      # in chart/values.yaml, with RBAC in alloy-rbac.yaml. The operator is
+      # only needed to render Alloy CRs; keeping it deployed re-adds a
+      # cluster-wide Secret-reading ClusterRole on upgrades.
       deploy: false
       namespaces: [{{ .Values.platform.network.namespaces.platform }}]
       rbac:

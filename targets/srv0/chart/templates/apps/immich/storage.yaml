@@ -16,103 +16,25 @@ spec:
       storage: 5Gi
   storageClassName: nfs-apps
 ---
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: immich-library-nfs-pv
-  labels:
-    app.kubernetes.io/managed-by: Helm
-  annotations:
-    meta.helm.sh/release-name: {{ .Release.Name }}
-    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
-spec:
-  capacity:
-    storage: 50Gi
-  accessModes:
-    - ReadWriteMany
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: nfs-apps
-  mountOptions:
-    - nfsvers=4.2
-    - hard
-    - noatime
-    - nconnect=4
-  csi:
-    driver: nfs.csi.k8s.io
-    volumeHandle: nfs-server.base.svc.cluster.local#immich-library#immich-library-nfs-pv#retain
-    volumeAttributes:
-      server: nfs-server.base.svc.cluster.local
-      share: /immich-library
-      onDelete: retain
-  claimRef:
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    name: immich-library-nfs-pvc
-    namespace: apps
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: immich-library-nfs-pvc
-  namespace: apps
-spec:
-  accessModes:
-    - ReadWriteMany
-  resources:
-    requests:
-      storage: 50Gi
-  storageClassName: nfs-apps
-  volumeName: immich-library-nfs-pv
+{{ include "infra.staticNfsPvPvc" (dict
+  "root" .
+  "ns" "apps"
+  "pv" "immich-library-nfs-pv"
+  "pvc" "immich-library-nfs-pvc"
+  "share" "/immich-library"
+  "size" "50Gi"
+) }}
 ---
 # Read-only mapping of Main/Media for Immich's external library; UID 1000 is
 # needed because 2k+ files are not world-readable under virtiofsd's root open.
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: immich-external-media-pv
-  labels:
-    app.kubernetes.io/managed-by: Helm
-  annotations:
-    meta.helm.sh/release-name: {{ .Release.Name }}
-    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
-spec:
-  capacity:
-    storage: 4096Gi
-  accessModes:
-    - ReadWriteMany
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: nfs-apps
-  mountOptions:
-    - nfsvers=4.2
-    - hard
-    - noatime
-    - nconnect=4
-  csi:
-    driver: nfs.csi.k8s.io
-    volumeHandle: nfs-server.base.svc.cluster.local#immich-media#immich-external-media-pv#retain
-    volumeAttributes:
-      server: nfs-server.base.svc.cluster.local
-      share: /immich-media
-      onDelete: retain
-  claimRef:
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    name: immich-external-media-pvc
-    namespace: apps
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: immich-external-media-pvc
-  namespace: apps
-spec:
-  accessModes:
-    - ReadWriteMany
-  resources:
-    requests:
-      storage: 4096Gi
-  storageClassName: nfs-apps
-  volumeName: immich-external-media-pv
+{{ include "infra.staticNfsPvPvc" (dict
+  "root" .
+  "ns" "apps"
+  "pv" "immich-external-media-pv"
+  "pvc" "immich-external-media-pvc"
+  "share" "/immich-media"
+  "size" "4096Gi"
+) }}
 ---
 # MIGraphX compiles one program per model/input shape and keeps every compiled
 # program resident; OCR alone has 7 detection canvases and 6 recognition widths

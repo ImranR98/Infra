@@ -6,9 +6,38 @@
 # metrics/probe paths into the app namespaces. No general platform->LAN egress:
 # hostNetwork components are subject to the host firewall, not this policy.
 ---
-{{ include "infra.networkPolicy.denyEgress" (dict "ns" .Values.platform.network.namespaces.platform) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-egress
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
 ---
-{{ include "infra.networkPolicy.dnsEgress" (dict "ns" .Values.platform.network.namespaces.platform) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -23,9 +52,55 @@ spec:
     - to:
         - podSelector: {}
 ---
-{{ include "infra.networkPolicy.internetEgress" (dict "ns" .Values.platform.network.namespaces.platform "ports" (list 80 443)) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-internet-egress
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
 ---
-{{ include "infra.networkPolicy.apiserverEgress" (dict "ns" .Values.platform.network.namespaces.platform "lanCidr" $lanCidr) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-apiserver-egress
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.43.0.1/32
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 6443
+    - to:
+        - ipBlock:
+            cidr: {{ $lanCidr }}
+      ports:
+        - protocol: TCP
+          port: 6443
 ---
 # Alloy (platform) remote-writes metrics and logs to the base stores. The
 # destination ingress policies in monitoring-network-policies.yaml allow the platform namespace.

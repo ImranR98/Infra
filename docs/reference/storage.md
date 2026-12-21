@@ -25,7 +25,7 @@ advisory because NFS has no quota.
 
 ## Paths
 
-`targets/srv0/chart/templates/_paths.tpl` defines:
+`platform.paths` in the srv0 values defines:
 
 - `platform.paths.mainParent` (required): Main tree is `<MAIN_PARENT_DIR>/Main`;
   repo checkout defaults to `<MAIN_PARENT_DIR>/Main/Infra`.
@@ -34,6 +34,12 @@ advisory because NFS has no quota.
 - `STATE_ROOT` defaults to `INFRA_STATE_DIR`; `COMPOSE_STATE_DIR` is
   `$STATE_ROOT/compose_live_state`; `K3S_STATE_DIR` is
   `$STATE_ROOT/k3s_live_state`.
+
+`targets/srv0/chart/files/nfs-exports.yaml` is the single inventory of
+in-cluster NFS exports. The NFS server derives its export table, mounts, and
+hostPath volumes from that file. `targets/srv0/chart/templates/_storage.tpl`
+provides the `infra.staticNfsPvPvc` helper for the repeated static NFS PV/PVC
+pair boilerplate.
 
 Directories under `k3s_live_state/app-data/<namespace>/<PVC>/` back both
 `local-apps` and NFS `/exports/apps` subdirectories.

@@ -39,9 +39,9 @@ owners causes permission errors; `fsGroup` cannot fix NFS root-squash opens.
 | Dedicated NFS exports | Per-app static PVs over `/exports/<app>` | Root-entrypoint and fixed-UID microVM state |
 | Compose binds | Per-target host binds | Compose state under `compose_live_state/` and selected home paths |
 
-Paths are centralized in `targets/srv0/chart/templates/_paths.tpl`. Real values
-live in gitignored config; scripts resolve the deploy user's home even under
-sudo so restores do not land under root's home.
+Host paths are derived from `platform.paths` in the srv0 values (defaults are
+under `mainParent`). Real values live in gitignored config; scripts resolve the
+deploy user's home even under sudo so restores do not land under root's home.
 
 ### The in-cluster NFS server
 

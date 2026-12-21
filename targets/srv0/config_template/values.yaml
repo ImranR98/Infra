@@ -49,13 +49,9 @@ platform:
     journal: ""
     # Defaults: <mainParent>
     home: ""
-    # Defaults: <mainParent>/Main/Infra. Drives the infra hostpath PV
-    # (Renovate + FL0W) and state_backups; the PV claim, not a nodeSelector,
-    # pins the pods.
-    infraRoot: ""
     # Runtime state root. Empty derives <home>/infra_state. Must be outside
-    # infraRoot. Holds compose_live_state and k3s_live_state (app-data volumes
-    # and K3s agent state).
+    # the Infra checkout. Holds compose_live_state and k3s_live_state (app-data
+    # volumes and K3s agent state).
     infraState: ""
     # D4TA host path overrides (defaults under <mainParent>/Main).
     d4ta:

@@ -1,135 +1,6 @@
 {{- $lanCidr := required "platform.network.lanCidr must be set in config/srv0/values.yaml" .Values.platform.network.lanCidr -}}
-{{- $enforceProxy := eq .Values.platform.network.egressProxyMode "enforce" -}}
-# Egress containment for the apps-privileged namespace.
-#
-# This mirrors the apps baseline (default deny; DNS, same-namespace, apiserver,
-# ntfy, internet, and the forward proxy) while keeping the app-specific
-# exceptions for the workloads that need host access. App-to-app L3 is broad in
-# both directions; each destination's ingress policy remains the boundary.
----
-{{ include "infra.networkPolicy.denyEgress" (dict "ns" .Values.platform.network.namespaces.appsPrivileged) }}
----
-{{ include "infra.networkPolicy.dnsEgress" (dict "ns" .Values.platform.network.namespaces.appsPrivileged "exclusions" (list "opencanary")) }}
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-namespace-egress
-  namespace: {{ .Values.platform.network.namespaces.appsPrivileged }}
-spec:
-  podSelector:
-    matchExpressions:
-      - key: app
-        operator: NotIn
-        values:
-          - opencanary
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - podSelector:
-            matchExpressions:
-              - key: app
-                operator: NotIn
-                values:
-                  - opencanary
----
-# Cross-namespace app traffic (apps <-> apps-privileged) stays broad at L3.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-apps-egress
-  namespace: {{ .Values.platform.network.namespaces.appsPrivileged }}
-spec:
-  podSelector:
-    matchExpressions:
-      - key: app
-        operator: NotIn
-        values:
-          - opencanary
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: apps
-          podSelector: {}
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-cluster-services-egress
-  namespace: {{ .Values.platform.network.namespaces.appsPrivileged }}
-spec:
-  podSelector:
-    matchExpressions:
-      - key: app
-        operator: NotIn
-        values:
-          - opencanary
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - ipBlock:
-            cidr: 10.43.0.1/32
-      ports:
-        - protocol: TCP
-          port: 443
-        - protocol: TCP
-          port: 6443
-    - to:
-        - ipBlock:
-            cidr: {{ $lanCidr }}
-      ports:
-        - protocol: TCP
-          port: 6443
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: base
-          podSelector:
-            matchLabels:
-              app: ntfy
-      ports:
-        - protocol: TCP
-          port: 3000
----
-{{ include "infra.networkPolicy.internetEgress" (dict "ns" .Values.platform.network.namespaces.appsPrivileged "exclusions" (list "opencanary") "enforceProxy" $enforceProxy "ports" (list 80 443 5228 5229 5230)) }}
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-egress-proxy
-  namespace: {{ .Values.platform.network.namespaces.appsPrivileged }}
-spec:
-  podSelector:
-    {{- if $enforceProxy }}
-    matchLabels:
-      egress-proxy: "true"
-    {{- else }}
-    matchExpressions:
-      - key: app
-        operator: NotIn
-        values:
-          - opencanary
-    {{- end }}
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: base
-          podSelector:
-            matchLabels:
-              app: egress-proxy
-      ports:
-        - protocol: TCP
-          port: 3128
-        - protocol: TCP
-          port: 3129
+# apps-privileged-specific egress exceptions. The shared baseline lives in
+# egress-apps-baseline.yaml.
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -177,6 +48,7 @@ spec:
         - protocol: TCP
           port: 8794
 ---
+# BitTorrent peers sit on arbitrary (high) public ports.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -199,6 +71,7 @@ spec:
               - 169.254.0.0/16
               - 100.64.0.0/10
 ---
+# Home Assistant integrates with devices on the home LAN.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -215,6 +88,7 @@ spec:
         - ipBlock:
             cidr: {{ $lanCidr }}
 ---
+# Frigate pulls camera streams over RTSP.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

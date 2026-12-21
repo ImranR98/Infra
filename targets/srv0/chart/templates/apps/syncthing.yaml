@@ -140,5 +140,5 @@ spec:
         # scheduling flexibility.
         - name: syncthing-data
           hostPath:
-            path: {{ include "path.syncthingData" . }}
+            path: {{ .Values.platform.paths.mainParent }}/.local/share/syncthing-data
             type: DirectoryOrCreate

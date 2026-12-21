@@ -1,0 +1,254 @@
+{{- $lanCidr := required "platform.network.lanCidr must be set in config/srv0/values.yaml" .Values.platform.network.lanCidr -}}
+{{- $enforceProxy := eq .Values.platform.network.egressProxyMode "enforce" -}}
+{{- $namespaces := list
+    (dict "ns" "apps" "peerNs" .Values.platform.network.namespaces.appsPrivileged "exclusions" (list))
+    (dict "ns" .Values.platform.network.namespaces.appsPrivileged "peerNs" "apps" "exclusions" (list "opencanary"))
+-}}
+# Shared egress baseline for the two app namespaces. Namespace-specific
+# exceptions live in egress-apps.yaml and egress-apps-privileged.yaml.
+{{- range $n := $namespaces }}
+{{- $exclusions := $n.exclusions }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-egress
+  namespace: {{ $n.ns }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+---
+# DNS is allowed so apps can resolve Services and external names.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: {{ $n.ns }}
+spec:
+  podSelector:
+{{- if $exclusions }}
+    matchExpressions:
+{{- range $exclusions }}
+      - key: app
+        operator: NotIn
+        values:
+          - {{ . }}
+{{- end }}
+{{- else }} {}
+{{- end }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# Same-namespace app traffic stays broad at L3; destination ingress decides.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-namespace-egress
+  namespace: {{ $n.ns }}
+spec:
+  podSelector:
+{{- if $exclusions }}
+    matchExpressions:
+{{- range $exclusions }}
+      - key: app
+        operator: NotIn
+        values:
+          - {{ . }}
+{{- end }}
+{{- else }} {}
+{{- end }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+{{- if $exclusions }}
+            matchExpressions:
+{{- range $exclusions }}
+              - key: app
+                operator: NotIn
+                values:
+                  - {{ . }}
+{{- end }}
+{{- else }} {}
+{{- end }}
+---
+# Cross-namespace app traffic stays broad at L3; destination ingress decides.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-peer-namespace-egress
+  namespace: {{ $n.ns }}
+spec:
+  podSelector:
+{{- if $exclusions }}
+    matchExpressions:
+{{- range $exclusions }}
+      - key: app
+        operator: NotIn
+        values:
+          - {{ . }}
+{{- end }}
+{{- else }} {}
+{{- end }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $n.peerNs }}
+          podSelector: {}
+---
+# The only cluster services every app needs: the apiserver and notification relay.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-cluster-services-egress
+  namespace: {{ $n.ns }}
+spec:
+  podSelector:
+{{- if $exclusions }}
+    matchExpressions:
+{{- range $exclusions }}
+      - key: app
+        operator: NotIn
+        values:
+          - {{ . }}
+{{- end }}
+{{- else }} {}
+{{- end }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.43.0.1/32
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 6443
+    - to:
+        - ipBlock:
+            cidr: {{ $lanCidr }}
+      ports:
+        - protocol: TCP
+          port: 6443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app: ntfy
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+# Public internet access. In enforce mode, proxy-opted-in pods and Home
+# Assistant (which uses its chart's stable labels) are excluded from direct
+# egress; the proxy policy below grants them the forward proxy path.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-internet-egress
+  namespace: {{ $n.ns }}
+spec:
+  podSelector:
+{{- if or $exclusions $enforceProxy }}
+    matchExpressions:
+{{- range $exclusions }}
+      - key: app
+        operator: NotIn
+        values:
+          - {{ . }}
+{{- end }}
+{{- if $enforceProxy }}
+      - key: egress-proxy
+        operator: NotIn
+        values:
+          - "true"
+      - key: app.kubernetes.io/name
+        operator: NotIn
+        values:
+          - home-assistant
+{{- end }}
+{{- else }} {}
+{{- end }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 5228
+        - protocol: TCP
+          port: 5229
+        - protocol: TCP
+          port: 5230
+---
+# Forward proxy access. In log-only mode every app may use it while direct
+# egress remains as fallback; in enforce mode only opted-in pods may reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-proxy
+  namespace: {{ $n.ns }}
+spec:
+  podSelector:
+{{- if $enforceProxy }}
+    matchLabels:
+      egress-proxy: "true"
+{{- else if $exclusions }}
+    matchExpressions:
+{{- range $exclusions }}
+      - key: app
+        operator: NotIn
+        values:
+          - {{ . }}
+{{- end }}
+{{- else }} {}
+{{- end }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app: egress-proxy
+      ports:
+        - protocol: TCP
+          port: 3128
+        - protocol: TCP
+          port: 3129
+{{- end }}

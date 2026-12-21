@@ -23,53 +23,14 @@ spec:
 ---
 # Dedicated export for the pipelines container, which runs as root inside the
 # Kata microVM; the parent /exports/apps export stays root_squash.
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: open-webui-pipelines-pv
-  labels:
-    app.kubernetes.io/managed-by: Helm
-  annotations:
-    meta.helm.sh/release-name: {{ .Release.Name }}
-    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
-spec:
-  capacity:
-    storage: 5Gi
-  accessModes:
-    - ReadWriteMany
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: nfs-apps
-  mountOptions:
-    - nfsvers=4.2
-    - hard
-    - noatime
-    - nconnect=4
-  csi:
-    driver: nfs.csi.k8s.io
-    volumeHandle: nfs-server.base.svc.cluster.local#open-webui-pipelines#open-webui-pipelines-pv#retain
-    volumeAttributes:
-      server: nfs-server.base.svc.cluster.local
-      share: /open-webui-pipelines
-      onDelete: retain
-  claimRef:
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    name: open-webui-pipelines-pvc
-    namespace: apps
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: open-webui-pipelines-pvc
-  namespace: apps
-spec:
-  accessModes:
-    - ReadWriteMany
-  resources:
-    requests:
-      storage: 5Gi
-  storageClassName: nfs-apps
-  volumeName: open-webui-pipelines-pv
+{{ include "infra.staticNfsPvPvc" (dict
+  "root" .
+  "ns" "apps"
+  "pv" "open-webui-pipelines-pv"
+  "pvc" "open-webui-pipelines-pvc"
+  "share" "/open-webui-pipelines"
+  "size" "5Gi"
+) }}
 ---
 # Open WebUI + Pipelines + Redis run in one Kata microVM. The app talks to
 # pipelines and redis over localhost; each container keeps its own probes and
@@ -203,25 +164,3 @@ spec:
     app: open-webui
   ports:
     - {name: http, port: 80, targetPort: 8080}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: open-webui-pipelines
-  namespace: apps
-spec:
-  selector:
-    app: open-webui
-  ports:
-    - {name: http, port: 9099, targetPort: 9099}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: open-webui-redis
-  namespace: apps
-spec:
-  selector:
-    app: open-webui
-  ports:
-    - {name: http, port: 6379, targetPort: 6379}

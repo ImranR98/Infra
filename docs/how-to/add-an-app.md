@@ -31,15 +31,17 @@ service to its `compose.yaml`/include instead.
    path rules). Do not create per-app route files or add hostnames elsewhere.
    See [Publish an app or route](publish-an-app.md).
 6. **Add NetworkPolicies.** Baseline ingress/egress policies live in
-   `chart/templates/base/network/`; app-specific destination ingress policies
+   `chart/templates/base/network/` (the shared app egress baseline is in
+   `egress-apps-baseline.yaml`); app-specific destination ingress policies
    stay with the app template. Decide egress: start direct if unsure, then use
    `bash scripts/egress-report.sh 24h` and move it to strict/broad proxy when
    ready. Label the pod `egress-proxy: "true"` only when it is ready to lose
    direct egress. Add strict-app domains to the matching ACL in
    `chart/templates/base/network/egress-proxy.yaml`.
-7. **Back up persistent state.** Label PVCs that hold app state
-   `auto-backup: "true"`; exclude rebuildable caches with
-   `backup.infra/exclude`. Leave replaceable bulk data unlabelled. See
+7. **Back up persistent state.** Write ordinary PVCs inline; use
+   `infra.staticNfsPvPvc` (`_storage.tpl`) for static NFS PV/PVC pairs. Label
+   PVCs that hold app state `auto-backup: "true"`; exclude rebuildable caches
+   with `backup.infra/exclude`. Leave replaceable bulk data unlabelled. See
    [Storage reference](../reference/storage.md) and
    [decision 0013](../decisions/0013-d4ta-state-backups.md).
 8. **Pin images and let Renovate update them.** Use immutable tags/digests

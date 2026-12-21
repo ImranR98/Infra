@@ -3,14 +3,14 @@
 # are apps or apps-privileged). All are RWX so multiple pods can share the same
 # host directory if needed.
 {{- $volumes := list
-    (dict "name" "main" "path" (include "path.main" .) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
-    (dict "name" "devicesync" "path" (include "path.devicesync" .) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
-    (dict "name" "syslog" "path" (include "path.journal" .) "size" "5Gi" "affinity" "external-exposed" "ns" "apps")
-    (dict "name" "d4ta-watxt" "path" (include "path.d4taWatxtData" .) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
-    (dict "name" "file-pipelines" "path" (include "path.filePipelines" .) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
-    (dict "name" "backups" "path" (include "path.backups" .) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
-    (dict "name" "media" "path" (include "path.media" .) "size" "4096Gi" "affinity" "hostpath-main" "ns" "apps")
-    (dict "name" "documents" "path" (include "path.documents" .) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
+    (dict "name" "main" "path" (printf "%s/Main" .Values.platform.paths.mainParent) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
+    (dict "name" "devicesync" "path" (printf "%s/deviceSync" .Values.platform.paths.mainParent) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
+    (dict "name" "syslog" "path" (.Values.platform.paths.journal | default "/var/log/journal") "size" "5Gi" "affinity" "external-exposed" "ns" "apps")
+    (dict "name" "d4ta-watxt" "path" (.Values.platform.paths.d4ta.watxt | default (printf "%s/Main/Backups/WhatsApp TXT" .Values.platform.paths.mainParent)) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
+    (dict "name" "file-pipelines" "path" (printf "%s/.file-pipelines" .Values.platform.paths.mainParent) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
+    (dict "name" "backups" "path" (printf "%s/Main/Backups" .Values.platform.paths.mainParent) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
+    (dict "name" "media" "path" (.Values.platform.paths.media | default (printf "%s/Main/Media" .Values.platform.paths.mainParent)) "size" "4096Gi" "affinity" "hostpath-main" "ns" "apps")
+    (dict "name" "documents" "path" (printf "%s/Main/Documents" .Values.platform.paths.mainParent) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
 -}}
 {{- $prefixes := dict "hostpath-main" "hostpath-main-node" "external-exposed" "external-exposed-node" }}
 {{- range $volumes }}
@@ -74,7 +74,7 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: hostpath
   local:
-    path: {{ include "path.media" . }}
+    path: {{ .Values.platform.paths.media | default (printf "%s/Main/Media" .Values.platform.paths.mainParent) }}
   nodeAffinity:
     required:
       nodeSelectorTerms:

@@ -119,7 +119,7 @@ spec:
         - name: metrics
           emptyDir: {}
 ---
-# Allow the Alloy metrics collector (base namespace) to scrape :9101.
+# Allow the Alloy metrics collector (platform namespace) to scrape :9101.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

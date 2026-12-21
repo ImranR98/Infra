@@ -13,55 +13,15 @@ stringData:
   TMDB_API_KEY: {{ .Values.tvtrack.tmdbApiKey | quote }}
   SESSION_SECRET: {{ .Values.tvtrack.sessionSecret | quote }}
 ---
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: tvtrack-data-pv
-  labels:
-    app.kubernetes.io/managed-by: Helm
-  annotations:
-    meta.helm.sh/release-name: {{ .Release.Name }}
-    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
-spec:
-  capacity:
-    storage: 5Gi
-  accessModes:
-    - ReadWriteMany
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: nfs-apps
-  mountOptions:
-    - nfsvers=4.2
-    - hard
-    - noatime
-    - nconnect=4
-  csi:
-    driver: nfs.csi.k8s.io
-    volumeHandle: nfs-server.base.svc.cluster.local#tvtrack-data#tvtrack-data-pv#retain
-    volumeAttributes:
-      server: nfs-server.base.svc.cluster.local
-      share: /tvtrack-data
-      onDelete: retain
-  claimRef:
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    name: tvtrack-data-pvc
-    namespace: apps
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: tvtrack-data-pvc
-  namespace: apps
-  labels:
-    auto-backup: "true"
-spec:
-  accessModes:
-    - ReadWriteMany
-  resources:
-    requests:
-      storage: 5Gi
-  storageClassName: nfs-apps
-  volumeName: tvtrack-data-pv
+{{ include "infra.staticNfsPvPvc" (dict
+  "root" .
+  "ns" "apps"
+  "pv" "tvtrack-data-pv"
+  "pvc" "tvtrack-data-pvc"
+  "share" "/tvtrack-data"
+  "size" "5Gi"
+  "backup" true
+) }}
 ---
 apiVersion: apps/v1
 kind: Deployment

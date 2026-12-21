@@ -23,29 +23,52 @@ check_compose_mounts() {
 check_compose_config() {
     local target_dir="$1"
     local -a args=()
-    local f
+    local f config_env_file env_file tmp_env="" out
     command -v docker >/dev/null 2>&1 || return 0
     docker compose version >/dev/null 2>&1 || return 0
-    # A target's real compose env only exists on that machine (config/ is
-    # gitignored). Do not try to render with placeholders or missing vars.
-    if [ -d "$target_dir/config_template" ] &&
-        [ ! -f "$INFRA_ROOT/config/$TARGET/compose.env" ]; then
-        return 0
+    [ -d "$target_dir/compose" ] || return 0
+
+    # Use the real gitignored env on the target; elsewhere (CI) fall back to
+    # the template so interpolation/config syntax is still checked.
+    if [ -f "$INFRA_ROOT/config/$TARGET/compose.env" ]; then
+        config_env_file="$INFRA_ROOT/config/$TARGET/compose.env"
+    elif [ -f "$target_dir/config_template/compose.env" ]; then
+        config_env_file="$target_dir/config_template/compose.env"
+    fi
+    if [ -n "${config_env_file:-}" ]; then
+        args+=(--env-file "$config_env_file")
     fi
 
-    [ -f "$INFRA_ROOT/config/$TARGET/compose.env" ] &&
-        args+=(--env-file "$INFRA_ROOT/config/$TARGET/compose.env")
     for f in "$target_dir"/compose/compose.yaml "$target_dir"/compose/compose.private.yaml; do
-        [ -f "$f" ] && args+=(-f "$f")
+        if [ -f "$f" ]; then args+=(-f "$f"); fi
     done
-    # The machine-fact .env is generated on the target by prereqs.sh.
-    if [ ! -f "$target_dir/compose/.env" ]; then
-        return 0
-    fi
-    args+=(--env-file "$target_dir/compose/.env")
 
-    if ! docker compose "${args[@]}" config --quiet; then
-        _err "ERROR: docker compose config failed for $TARGET"
+    # Machine facts are generated on the target by prereqs.sh. Synthesize them
+    # when absent so rendering is exercised in CI too.
+    if [ -f "$target_dir/compose/.env" ]; then
+        env_file="$target_dir/compose/.env"
+    else
+        tmp_env="$(mktemp)"
+        cat >"$tmp_env" <<EOF
+MY_UID=$(id -u)
+DOCKER_GID=$(getent group docker 2>/dev/null | cut -d: -f3 || echo 999)
+MY_USERNAME=compose-validate
+INFRA_STATE_DIR=/tmp/infra-compose-validate/state
+STATE_ROOT=/tmp/infra-compose-validate/state
+COMPOSE_STATE_DIR=/tmp/infra-compose-validate/state/compose_live_state
+K3S_STATE_DIR=/tmp/infra-compose-validate/state/k3s_live_state
+TARGET=$TARGET
+EOF
+        env_file="$tmp_env"
+    fi
+    args+=(--env-file "$env_file")
+
+    if ! out=$(docker compose "${args[@]}" config --quiet 2>&1); then
+        _err "ERROR: docker compose config failed for $TARGET:"
+        printf '%s\n' "$out" >&2
+        if [ -n "$tmp_env" ]; then rm -f "$tmp_env"; fi
         return 1
     fi
+    if [ -n "$tmp_env" ]; then rm -f "$tmp_env"; fi
+    return 0
 }

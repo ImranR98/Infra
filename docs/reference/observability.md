@@ -77,7 +77,7 @@ tokens/auth headers.
 
 ## Other alert paths
 
-- **Renovate:** daily CronJob posts opened/updated PR summary to ntfy topic
+- **Renovate:** six-hourly CronJob posts opened/updated PR summary to ntfy topic
   `srv0_services_renovate`; failure/freshness covered by Grafana job rules.
 - **VPN `conn-notify`:** posts connection events to `srv0_services_vpn`; primes
   state on start and uses a per-peer cooldown.

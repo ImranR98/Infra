@@ -2,5 +2,32 @@
 # Edge and kube-system have custom policies in ingress-edge.yaml and
 # ingress-kube-system.yaml.
 {{- range $ns := list "base" "apps" .Values.platform.network.namespaces.platform .Values.platform.network.namespaces.appsPrivileged }}
-{{ include "infra.networkPolicy.ingressBaseline" (dict "ns" $ns) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all-ingress
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-ingress
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: edge
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+  policyTypes:
+    - Ingress
 {{- end }}

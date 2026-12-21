@@ -14,156 +14,36 @@ stringData:
 # Dedicated NFS exports for the Kata microVM. Linkwarden runs as root on
 # /linkwarden-data; PostgreSQL runs as UID 999 on /linkwarden-db (root_squash
 # maps client root to 999); Meilisearch uses the existing /meili export.
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: linkwarden-data-pv
-  labels:
-    app.kubernetes.io/managed-by: Helm
-  annotations:
-    meta.helm.sh/release-name: {{ .Release.Name }}
-    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
-spec:
-  capacity:
-    storage: 5Gi
-  accessModes:
-    - ReadWriteMany
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: nfs-apps
-  mountOptions:
-    - nfsvers=4.2
-    - hard
-    - noatime
-    - nconnect=4
-  csi:
-    driver: nfs.csi.k8s.io
-    volumeHandle: nfs-server.base.svc.cluster.local#linkwarden-data#linkwarden-data-pv#retain
-    volumeAttributes:
-      server: nfs-server.base.svc.cluster.local
-      share: /linkwarden-data
-      onDelete: retain
-  claimRef:
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    name: linkwarden-data-pvc
-    namespace: apps
+{{ include "infra.staticNfsPvPvc" (dict
+  "root" .
+  "ns" "apps"
+  "pv" "linkwarden-data-pv"
+  "pvc" "linkwarden-data-pvc"
+  "share" "/linkwarden-data"
+  "size" "5Gi"
+  "backup" true
+) }}
 ---
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: linkwarden-data-pvc
-  namespace: apps
-  labels:
-    auto-backup: "true"
-spec:
-  accessModes:
-    - ReadWriteMany
-  resources:
-    requests:
-      storage: 5Gi
-  storageClassName: nfs-apps
-  volumeName: linkwarden-data-pv
----
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: linkwarden-db-pv
-  labels:
-    app.kubernetes.io/managed-by: Helm
-  annotations:
-    meta.helm.sh/release-name: {{ .Release.Name }}
-    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
-spec:
-  capacity:
-    storage: 5Gi
-  accessModes:
-    - ReadWriteMany
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: nfs-apps
-  mountOptions:
-    - nfsvers=4.2
-    - hard
-    - noatime
-    - nconnect=4
-  csi:
-    driver: nfs.csi.k8s.io
-    volumeHandle: nfs-server.base.svc.cluster.local#linkwarden-db#linkwarden-db-pv#retain
-    volumeAttributes:
-      server: nfs-server.base.svc.cluster.local
-      share: /linkwarden-db
-      onDelete: retain
-  claimRef:
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    name: linkwarden-db-pvc
-    namespace: apps
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: linkwarden-db-pvc
-  namespace: apps
-  labels:
-    auto-backup: "true"
-spec:
-  accessModes:
-    - ReadWriteMany
-  resources:
-    requests:
-      storage: 5Gi
-  storageClassName: nfs-apps
-  volumeName: linkwarden-db-pv
+{{ include "infra.staticNfsPvPvc" (dict
+  "root" .
+  "ns" "apps"
+  "pv" "linkwarden-db-pv"
+  "pvc" "linkwarden-db-pvc"
+  "share" "/linkwarden-db"
+  "size" "5Gi"
+  "backup" true
+) }}
 ---
 # Dedicated no_root_squash export for Meilisearch's root-owned data tree.
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: linkwarden-meili-pv
-  labels:
-    app.kubernetes.io/managed-by: Helm
-  annotations:
-    meta.helm.sh/release-name: {{ .Release.Name }}
-    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
-spec:
-  capacity:
-    storage: 5Gi
-  accessModes:
-    - ReadWriteMany
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: nfs-apps
-  mountOptions:
-    - nfsvers=4.2
-    - hard
-    - noatime
-    - nconnect=4
-  csi:
-    driver: nfs.csi.k8s.io
-    volumeHandle: nfs-server.base.svc.cluster.local#meili#linkwarden-meili-pv#retain
-    volumeAttributes:
-      server: nfs-server.base.svc.cluster.local
-      share: /meili
-      onDelete: retain
-  claimRef:
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    name: linkwarden-meili-pvc
-    namespace: apps
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: linkwarden-meili-pvc
-  namespace: apps
-  annotations:
-    helm.sh/resource-policy: keep
-spec:
-  accessModes:
-    - ReadWriteMany
-  resources:
-    requests:
-      storage: 5Gi
-  storageClassName: nfs-apps
-  volumeName: linkwarden-meili-pv
+{{ include "infra.staticNfsPvPvc" (dict
+  "root" .
+  "ns" "apps"
+  "pv" "linkwarden-meili-pv"
+  "pvc" "linkwarden-meili-pvc"
+  "share" "/meili"
+  "size" "5Gi"
+  "keep" true
+) }}
 ---
 # Linkwarden app + PostgreSQL + Meilisearch share one Kata microVM. The app
 # talks to its private dependencies over localhost; no database Services or
@@ -347,29 +227,3 @@ spec:
   ports:
     - port: 3000
       targetPort: 3000
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: linkwarden-postgresql
-  namespace: apps
-spec:
-  selector:
-    app: linkwarden
-  ports:
-    - protocol: TCP
-      port: 5432
-      targetPort: 5432
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: linkwarden-meilisearch
-  namespace: apps
-spec:
-  selector:
-    app: linkwarden
-  ports:
-    - protocol: TCP
-      port: 7700
-      targetPort: 7700

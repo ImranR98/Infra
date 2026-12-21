@@ -31,6 +31,9 @@ namespace/concern); app-specific destination policies live in app templates.
 Baseline files: `ingress-workloads.yaml`, `ingress-edge.yaml`,
 `ingress-kube-system.yaml`, `egress-{base,apps,apps-privileged,platform}.yaml`,
 `monitoring-network-policies.yaml`, and service/app templates.
+`egress-apps-baseline.yaml` holds the shared egress baseline for both app
+namespaces; `egress-apps.yaml` and `egress-apps-privileged.yaml` add only
+namespace-specific exceptions.
 
 Notable destination ingress allows (examples; source is authoritative):
 

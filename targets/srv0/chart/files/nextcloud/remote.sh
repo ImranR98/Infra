@@ -24,7 +24,7 @@ echo "Setting the Nextcloud proxy for app-store and OIDC egress..."
 php occ config:system:set proxy --value="http://egress-proxy.base.svc.cluster.local:3128" >/dev/null
 php occ config:system:delete proxyexclude >/dev/null 2>&1 || true
 i=0
-for host in localhost 127.0.0.1 ::1 nextcloud nextcloud-postgresql 10.42.0.0/16 10.43.0.0/16 192.168.0.0/16 .svc .cluster.local; do
+for host in localhost 127.0.0.1 ::1 nextcloud 10.42.0.0/16 10.43.0.0/16 192.168.0.0/16 .svc .cluster.local; do
     php occ config:system:set proxyexclude "$i" --value="$host" >/dev/null
     i=$((i + 1))
 done

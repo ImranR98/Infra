@@ -1,7 +1,5 @@
-# Native Grafana resources (replaced the retired grafana Helm release).
+# Native Grafana resources and provisioning.
 ---
-# Grafana native resources. These replace the retired grafana HelmChart
-# release; the PostgreSQL state and dashboards remain on the same PVC.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -198,7 +196,6 @@ stringData:
   admin-user: admin
   admin-password: "{{ .Values.grafana.adminPassword }}"
 ---
-# Native Grafana Deployment; replaces the retired grafana Helm release.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

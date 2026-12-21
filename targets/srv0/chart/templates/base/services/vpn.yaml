@@ -27,53 +27,14 @@ ns  IN  A   10.100.0.1
 # are fetched with scripts/remote-access-client.sh. conn-notify alerts ntfy when
 # a peer comes online.
 # Dedicated no_root_squash export for the VPN key material written by root.
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: remote-access-amneziawg-pv
-  labels:
-    app.kubernetes.io/managed-by: Helm
-  annotations:
-    meta.helm.sh/release-name: {{ .Release.Name }}
-    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
-spec:
-  capacity:
-    storage: 16Mi
-  accessModes:
-    - ReadWriteMany
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: nfs-apps
-  mountOptions:
-    - nfsvers=4.2
-    - hard
-    - noatime
-    - nconnect=4
-  csi:
-    driver: nfs.csi.k8s.io
-    volumeHandle: nfs-server.base.svc.cluster.local#remote-access#remote-access-amneziawg-pv#retain
-    volumeAttributes:
-      server: nfs-server.base.svc.cluster.local
-      share: /remote-access
-      onDelete: retain
-  claimRef:
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    name: remote-access-amneziawg-pvc
-    namespace: {{ .Values.platform.network.namespaces.platform }}
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: remote-access-amneziawg-pvc
-  namespace: {{ .Values.platform.network.namespaces.platform }}
-spec:
-  accessModes:
-    - ReadWriteMany
-  resources:
-    requests:
-      storage: 16Mi
-  storageClassName: nfs-apps
-  volumeName: remote-access-amneziawg-pv
+{{ include "infra.staticNfsPvPvc" (dict
+  "root" .
+  "ns" .Values.platform.network.namespaces.platform
+  "pv" "remote-access-amneziawg-pv"
+  "pvc" "remote-access-amneziawg-pvc"
+  "share" "/remote-access"
+  "size" "16Mi"
+) }}
 ---
 apiVersion: v1
 kind: ConfigMap

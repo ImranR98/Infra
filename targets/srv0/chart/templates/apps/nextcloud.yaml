@@ -30,109 +30,29 @@ stringData:
   password: "{{ .Values.nextcloud.dbPassword }}"
 ---
 # Dedicated no_root_squash export for the upstream Nextcloud entrypoint.
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: nextcloud-data-pv
-  labels:
-    app.kubernetes.io/managed-by: Helm
-  annotations:
-    meta.helm.sh/release-name: {{ .Release.Name }}
-    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
-spec:
-  capacity:
-    storage: 5Gi
-  accessModes:
-    - ReadWriteMany
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: nfs-apps
-  mountOptions:
-    - nfsvers=4.2
-    - hard
-    - noatime
-    - nconnect=4
-  csi:
-    driver: nfs.csi.k8s.io
-    volumeHandle: nfs-server.base.svc.cluster.local#nextcloud#nextcloud-data#retain
-    volumeAttributes:
-      server: nfs-server.base.svc.cluster.local
-      share: /nextcloud
-      onDelete: retain
-  claimRef:
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    name: nextcloud-data-pvc
-    namespace: apps
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: nextcloud-data-pvc
-  namespace: apps
-  labels:
-    auto-backup: "true"
-  annotations:
-    backup.infra/exclude: "apps core dist 3rdparty lib custom_apps"
-spec:
-  accessModes:
-    - ReadWriteMany
-  resources:
-    requests:
-      storage: 5Gi
-  storageClassName: nfs-apps
-  volumeName: nextcloud-data-pv
+{{ include "infra.staticNfsPvPvc" (dict
+  "root" .
+  "ns" "apps"
+  "pv" "nextcloud-data-pv"
+  "pvc" "nextcloud-data-pvc"
+  "share" "/nextcloud"
+  "size" "5Gi"
+  "volumeHandle" "nfs-server.base.svc.cluster.local#nextcloud#nextcloud-data#retain"
+  "backup" true
+  "exclude" "apps core dist 3rdparty lib custom_apps"
+) }}
 ---
 # Dedicated NFS export for the microVM PostgreSQL (UID 999). root_squash maps
 # virtiofsd's host-root I/O to UID 999 without giving it NFS root.
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: nextcloud-db-pv
-  labels:
-    app.kubernetes.io/managed-by: Helm
-  annotations:
-    meta.helm.sh/release-name: {{ .Release.Name }}
-    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
-spec:
-  capacity:
-    storage: 5Gi
-  accessModes:
-    - ReadWriteMany
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: nfs-apps
-  mountOptions:
-    - nfsvers=4.2
-    - hard
-    - noatime
-    - nconnect=4
-  csi:
-    driver: nfs.csi.k8s.io
-    volumeHandle: nfs-server.base.svc.cluster.local#nextcloud-db#nextcloud-db-pv#retain
-    volumeAttributes:
-      server: nfs-server.base.svc.cluster.local
-      share: /nextcloud-db
-      onDelete: retain
-  claimRef:
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    name: nextcloud-db-pvc
-    namespace: apps
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: nextcloud-db-pvc
-  namespace: apps
-  labels:
-    auto-backup: "true"
-spec:
-  accessModes:
-    - ReadWriteMany
-  resources:
-    requests:
-      storage: 5Gi
-  storageClassName: nfs-apps
-  volumeName: nextcloud-db-pv
+{{ include "infra.staticNfsPvPvc" (dict
+  "root" .
+  "ns" "apps"
+  "pv" "nextcloud-db-pv"
+  "pvc" "nextcloud-db-pvc"
+  "share" "/nextcloud-db"
+  "size" "5Gi"
+  "backup" true
+) }}
 ---
 # Nextcloud app + PostgreSQL share one Kata microVM. The app connects to the
 # private database over localhost.
@@ -269,16 +189,3 @@ spec:
   ports:
     - port: 80
       targetPort: 80
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: nextcloud-postgresql
-  namespace: apps
-spec:
-  selector:
-    app: nextcloud
-  ports:
-    - protocol: TCP
-      port: 5432
-      targetPort: 5432
