@@ -6,7 +6,7 @@
 # via their own default (host services, initramfs) come back through the
 # tunnel. Also clamps TCP MSS to the tunnel MTU. The tunnel MTU is static at
 # 1280 to leave headroom for upstream encapsulation on srv0's path plus the
-# public-exposure outer header; see docs/deep-dives/public-exposure-tunnel.md.
+# public-exposure outer header; see docs/guide/05-tunnels-and-remote-access.md.
 #
 # The only host services allowed to initiate traffic through the tunnel are the
 # mapped targets above and the Traefik container's home-proxy path to

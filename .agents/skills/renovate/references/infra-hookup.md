@@ -1,7 +1,7 @@
 # Deployment hookup (this Infra)
 
 Only environment-specific onboarding reference. Read `docs/README.md`,
-`docs/reference/operations.md`, and `AGENTS.md` first; they are authoritative
+`docs/how-to/deploy.md`, and `AGENTS.md` first; they are authoritative
 for layout/deploy/safety rules. Never read or print secrets from `config/`.
 
 ## Runner
@@ -41,7 +41,7 @@ Root `renovate.json` (Infra) uses custom regex managers, not built-in
   card/integration pins, dotdc/Grafana.com dashboards in the Grafana download
   script, `HELM_VERSION` in `scripts/prereqs.sh`, `KATA_VERSION` in
   `scripts/kata-runtime.sh`, D4TA images in `targets/srv0/chart/values.yaml`,
-  `SUC_VERSION` in `docs/reference/operations.md`.
+  `SUC_VERSION` in `docs/how-to/deploy.md`.
 
 Package rules group Docker digest/pinDigest updates into `docker digests` (no
 separate app-image group), isolate nfs source deps, pin floating tags, disable
@@ -95,7 +95,7 @@ Unlock kubeconfig if needed. Verify logs show `Repository started`,
 Expect Dependency Dashboard + initial pin PRs; let `test` pass. After a publish,
 the deployment-side manager opens/refreshes the Infra digest PR updating all
 refs. Do not deploy from onboarding; use normal Infra review/deploy (`renovate`
-skill, `docs/reference/operations.md`, `validate.sh`).
+skill, `docs/how-to/deploy.md`, `validate.sh`).
 
 Skip/ask: no app repo/image built here; archived/frozen; deployed elsewhere
 (skip hookup, document pattern); stale Docker Hub image after migration; private

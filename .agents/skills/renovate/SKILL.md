@@ -210,7 +210,7 @@ ask with the `question` tool (targets in risk order, exact commands, verificatio
 plan, held items). Follow [references/pr-ops.md](references/pr-ops.md#deploy--verify).
 
 1. **srv0**: `bash scripts/validate.sh srv0`, then raw commands in
-   [docs/reference/operations.md](../../../docs/reference/operations.md#deploy):
+   [docs/how-to/deploy.md](../../../docs/how-to/deploy.md):
    SUC controller when pin changes, `apply-traefik-crds.sh` before a Traefik
    bump, then one `helm upgrade --install srv0 targets/srv0/chart -n base ...`;
    cleanup helm-controller installer identities; verify HelmCharts, rollouts,
@@ -238,7 +238,7 @@ Derived images: `targets/srv0/nfs-server/**` → `.github/workflows/nfs-server-i
 (PR builds/tests; master builds/verifies/promotes). Merge source bump, wait for
 publish, next Renovate run opens nfs digest PR, merge, deploy.
 
-SUC bump: update `SUC_VERSION` in `docs/reference/operations.md`, apply raw SUC
+SUC bump: update `SUC_VERSION` in `docs/how-to/deploy.md`, apply raw SUC
 block, wait controller rollout, verify both Plans `Complete=True`.
 K3s bump: update both Plans in
 `targets/srv0/chart/templates/base/cluster/system-upgrade.yaml`, deploy `srv0`,
@@ -249,7 +249,7 @@ loop after any HelmChart change.
 ### Phase 7 — Verify and report
 
 Run the verification checklist and dead-pod cleanup from
-[references/pr-ops.md](references/pr-ops.md#verification-checklist). Never claim
+[references/pr-ops.md](references/pr-ops.md). Never claim
 success from `helm upgrade` output alone.
 
 Report: daily-run verdict/errors; app PRs merged/held + whether Renovate or the

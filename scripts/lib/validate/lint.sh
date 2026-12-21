@@ -28,39 +28,99 @@ check_shell_yaml() {
     [ "$ok" = 1 ]
 }
 
-# check_doc_links — relative Markdown links in docs and root docs must resolve.
+# check_doc_links — Markdown links/anchors, explicit repo paths, and ADR shape.
 check_doc_links() {
     command -v python3 >/dev/null 2>&1 || return 0
     python3 - "$INFRA_ROOT" <<'PY'
 import os, re, sys
-root = sys.argv[1]
+from pathlib import Path
+
+root = Path(sys.argv[1]).resolve()
 files = []
-for dirpath, _, names in os.walk(os.path.join(root, 'docs')):
-    for n in names:
-        if n.endswith('.md'):
-            files.append(os.path.join(dirpath, n))
-for n in ('README.md', 'AGENTS.md'):
-    p = os.path.join(root, n)
-    if os.path.exists(p):
+docs_dir = root / 'docs'
+if docs_dir.exists():
+    files.extend(p for p in docs_dir.rglob('*.md') if p.is_file())
+for rel in ('README.md', 'AGENTS.md'):
+    p = root / rel
+    if p.exists():
         files.append(p)
+for p in sorted(root.glob('targets/*/README.md')) + sorted(root.glob('targets/*/compose/README.md')):
+    files.append(p)
+for p in sorted((root / '.agents').rglob('*.md')) if (root / '.agents').exists() else []:
+    files.append(p)
+files = sorted(set(files))
+
+def slug(text):
+    text = re.sub(r'`([^`]*)`', r'\1', text.strip().lower())
+    text = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', text)
+    text = re.sub(r'[^\w\s-]', '', text)
+    return re.sub(r'\s', '-', text)
+
+anchors = {}
+for f in files:
+    seen = {}
+    hs = set()
+    for line in f.read_text(encoding='utf-8').splitlines():
+        m = re.match(r'^#{1,6}\s+(.*)', line)
+        if m:
+            s = slug(m.group(1))
+            if s in seen:
+                seen[s] += 1
+                s = f'{s}-{seen[s]}'
+            else:
+                seen[s] = 0
+            hs.add(s)
+    anchors[f] = hs
+
 bad = 0
+def err(msg):
+    global bad
+    print(f'validate: ERROR: {msg}', file=sys.stderr)
+    bad = 1
+
 link_re = re.compile(r'\[[^\]]*\]\(([^)]+)\)')
-for f in sorted(files):
-    try:
-        text = open(f, encoding='utf-8').read()
-    except OSError:
-        continue
+code_re = re.compile(r'`([^`]+)`')
+for f in files:
+    relf = f.relative_to(root)
+    text = f.read_text(encoding='utf-8')
     for m in link_re.finditer(text):
         raw = m.group(1).strip()
-        if not raw or raw.startswith(('http://', 'https://', 'mailto:', '#')):
+        if not raw or raw.startswith(('http://', 'https://', 'mailto:')):
             continue
-        target = raw.split('#', 1)[0]
+        target, _, frag = raw.partition('#')
         if not target:
+            if frag not in anchors.get(f, set()):
+                err(f'missing anchor in {relf}: {raw}')
             continue
-        path = os.path.normpath(os.path.join(os.path.dirname(f), target))
-        if not os.path.exists(path):
-            print(f'validate: ERROR: broken doc link in {os.path.relpath(f, root)}: {raw}', file=sys.stderr)
-            bad = 1
+        path = (f.parent / target).resolve()
+        if not path.exists():
+            err(f'broken doc link in {relf}: {raw}')
+        elif frag and path.suffix == '.md' and frag not in anchors.get(path, set()):
+            err(f'missing anchor in {relf}: {raw}')
+    if '.agents' in relf.parts:
+        continue
+    for m in code_re.finditer(text):
+        span = m.group(1).strip().rstrip('.,;:')
+        if not span.startswith(('targets/', 'scripts/', 'docs/', '.github/')):
+            continue
+        if any(c in span for c in '*{}$<>') or ' ' in span:
+            continue
+        path = root / span.split('#', 1)[0]
+        if not path.exists():
+            err(f'missing repo path in {relf}: {span}')
+
+# ADR shape and index coverage.
+adr_dir = docs_dir / 'decisions'
+if adr_dir.exists():
+    index = (adr_dir / 'README.md').read_text(encoding='utf-8') if (adr_dir / 'README.md').exists() else ''
+    for adr in sorted(adr_dir.glob('[0-9][0-9][0-9][0-9]-*.md')):
+        t = adr.read_text(encoding='utf-8')
+        for marker in ('**Status:**', '## Context', '## Decision', '## Revisit trigger', '## References'):
+            if marker not in t:
+                err(f'ADR missing {marker}: {adr.relative_to(root)}')
+        if adr.name not in index:
+            err(f'ADR not linked from decisions index: {adr.relative_to(root)}')
+
 sys.exit(bad)
 PY
 }

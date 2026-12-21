@@ -1,132 +1,123 @@
-# Apps
+# Apps reference
 
-Back to [docs index](../README.md).
-
-Apps are the changing layer above the infrastructure. This page covers
-deployment patterns and special platform contracts; the charts and Compose files
-in `targets/` are authoritative for the current set. For background, see the
-deep dives on [edge/auth](../deep-dives/edge-and-auth.md),
-[network policies and egress](../deep-dives/network-policies-and-egress.md),
-[storage and backups](../deep-dives/storage-and-backups.md), and
-[deploy/config flow](../deep-dives/deploy-and-config-flow.md).
+App patterns and special platform contracts. The chart and Compose files are
+authoritative for the current app set. For adding a workload, use [Add an
+app](../how-to/add-an-app.md); for the walkthrough, read [Platform, workloads,
+and apps](../guide/02-platform-workloads-and-apps.md).
 
 ## Where apps run
 
-- **`srv0` (K3s)** — most long-lived apps: media, photos, files, home automation,
-  and other services. Examples include Immich, Jellyfin, Frigate, Home Assistant
-  and Nextcloud; the chart values are the real list.
-- **`vps0` (Compose)** — the public edge and apps that terminate there. Examples
-  include Plausible, Uptime Kuma and the public-exposure hub.
-- **`bigpc` (Compose)** — local model inference via llama.cpp (ROCm) and the
-  D4TA archive agent.
-- **`pc` (Compose)** — local llama.cpp (Intel SYCL).
-- **`rpi` (Compose)** — a camera stream feeding the NVR.
+- **`srv0` (K3s):** most long-lived apps — media, photos, files, home
+  automation, dashboards, observability, and infrastructure.
+- **`vps0` (Compose):** public edge and apps that terminate there (Plausible,
+  Send, Shlink, Uptime Kuma, Dozzle, logtfy, public-exposure hub, etc.).
+- **`bigpc` (Compose):** local llama.cpp (ROCm) and the D4TA archive agent.
+- **`pc` (Compose):** local llama.cpp (Intel SYCL).
+- **`rpi` (Compose):** go2rtc camera stream feeding the NVR.
 
-Apps change. Do not use this page as the inventory, and do not encode the current
-set into infrastructure decisions unless the app has a special platform contract.
+Apps change; do not encode the current app inventory into platform rules unless
+the app has a special contract.
 
 ## Adding an app
 
-1. Prefer an official upstream chart; use a native Deployment/StatefulSet when
-   the chart cannot express the workload. Keep
-   credentials in a Secret in the outer chart and reference them with
-   `valueFrom.secretKeyRef`; never put secret values in HelmChart `valuesContent`.
-   Add the app under `targets/srv0/chart/templates/apps/<app>.yaml` (or an
-   `<app>/` folder for a multi-component app) in the standard resource order:
-   ConfigMap/Secret → PV/PVC → workload/HelmChart → Service/EndpointSlice →
-   NetworkPolicy → hook Job. Put deployment keys only in
-   `targets/srv0/config_template/values.yaml`; chart-owned defaults stay in
-   `targets/srv0/chart/values.yaml`. Or add a Compose service in the target's
-   `compose.yaml` (vps0: the relevant `compose.<domain>.yaml` include; add new
-   interpolated config to `compose.configs.yaml`).
-2. Pick resources from the `infra.resources` tiers and request a device through
-   `infra.local/*` if the workload needs one.
-3. Add ingress and edge exposure per
-   [Platform: adding a public route](platform.md#adding-a-public-route) and
-   [Edge routing and authentication](../deep-dives/edge-and-auth.md).
-4. Add NetworkPolicies for pod-to-pod access (see
-   [Network policies and egress](../deep-dives/network-policies-and-egress.md)).
-5. Keep the pod security baseline: no service-account token unless the app calls
-   the API, `allowPrivilegeEscalation: false`, drop `ALL` capabilities with
-   explicit adds, and `RuntimeDefault` seccomp. `validate.sh` checks native
-   workloads.
-6. Decide egress: direct internet, strict proxy, or broad proxy (see
-   [Network policies and egress](../deep-dives/network-policies-and-egress.md)). Label the pod
-   `egress-proxy: "true"` only when it is ready to lose direct egress.
-   `bash scripts/egress-report.sh 24h` shows what it uses.
-7. Label persistent app state `auto-backup: "true"` and exclude rebuildable
-   caches (see [Storage and backups](../deep-dives/storage-and-backups.md)).
-8. Pin images by immutable tag/digest; let Renovate manage upgrades (see
-   [Deploy and config flow](../deep-dives/deploy-and-config-flow.md)).
-9. Deploy through [Operations: deploy](operations.md#deploy).
+See [Add an app](../how-to/add-an-app.md). Summary: prefer an upstream chart or
+native manifest, keep secrets in outer-chart Secrets, split config-template
+keys from committed chart values, use `infra.resources` tiers, preserve the pod
+security baseline, choose an egress mode, add NetworkPolicies, label app state
+for backups, add an `edge.routes` entry, pin images, validate, deploy, verify.
 
-## Backup labels
-
-The label/exclusion mechanics live in
-[Storage and backups](../deep-dives/storage-and-backups.md). Labelled PVCs are copied by the
-backup task; rebuildable caches and replaceable bulk data stay out.
-
-## Special cases
-
-These are the app-level contracts that reach into the platform.
+## Special contracts
 
 ### Nextcloud OIDC
 
-Nextcloud uses Authelia as its OIDC provider through `user_oidc`; it is not a
-forward-auth route. The chart's seed hook installs or updates `user_oidc` from
-the Nextcloud app store, sets Nextcloud's PHP proxy settings, upserts the
+Nextcloud uses Authelia as its OIDC provider through `user_oidc`; it is **not**
+a forward-auth route. The chart's `nextcloud-oidc-seed` hook installs/updates
+the app from the Nextcloud app store, sets PHP proxy settings, upserts the
 provider, defaults the login page to Authelia, and syncs users/groups.
-`nextcloud.adminUser` must match an Authelia username because the provider maps
-`preferred_username` to the Nextcloud UID. The hook maps Authelia
-`admins` to the Nextcloud `admin` group and other groups by name (additive), and
-resets the local admin password to `nextcloud.adminPassword` if it has drifted, so
-`/login?direct=1` remains a valid break-glass path.
+`nextcloud.adminUser` must match an Authelia username (the provider maps
+`preferred_username` to the Nextcloud UID). The hook maps Authelia `admins` to
+the Nextcloud `admin` group, adds other groups by name, and resets the local
+admin password to `nextcloud.adminPassword` if it drifts, so `/login?direct=1`
+remains a break-glass path. Do not configure the provider in the UI.
 
 ### D4TA (multi-module suite)
 
-D4TA is one suite with one chart, one host and one private config checkout. The
-internal modules talk over the Service; the public hostname carries the dashboard
-and module routes. Do not split it into per-module hosts or deployment names.
+D4TA is one suite with one chart, one hostname (`data.<SERVICES_DOMAIN>`), and
+one private config checkout. Modules talk over Services; do not split into
+per-module hosts or deployment names. The route is `edge.routes.data`; keep
+`d4ta.ingress.enabled: false` (`d4ta.ingress.host` is still used for
+`PUBLIC_URL`, and validation checks it matches `data.<SERVICES_DOMAIN>`).
+D4TA runs in `apps-privileged`; keep `d4ta.namespace` in sync with
+`platform.network.namespaces.appsPrivileged`.
 
-The edge route is `edge.routes.data` in `targets/srv0/chart/values.yaml`.
-Keep `d4ta.ingress.enabled: false`; `d4ta.ingress.host` is still consumed for the
-suite's `PUBLIC_URL`, and validation checks it matches `data.<SERVICES_DOMAIN>`.
+Proxy modes: `home`, `dscpln`, and `watxt` are **strict** (`:3128`); `flow` is
+**broad** (`:3129`, arbitrary user URLs); `tags` is **direct** because TAG5's
+web-push client uses `https.request` and ignores `NODE_USE_ENV_PROXY`. The srv0
+chart creates `egress-proxy-env` and `egress-proxy-broad-env`; module choices
+live in `targets/srv0/chart/values.yaml` under `d4ta.proxy.modules`, and Squid
+ACLs live in `templates/base/network/egress-proxy.yaml`.
 
-#### D4TA proxy support
+### Immich contract
 
-D4TA's chart takes opt-in proxy values. Modules that only fetch known metadata use
-the strict `:3128` listener; modules and browsers that can fetch arbitrary user
-URLs use the broad `:3129` listener; a module whose client ignores proxy
-environment variables stays direct. The module list and listener ACLs live in the
-values and `targets/srv0/chart/templates/base/network/egress-proxy-env.yaml`; the chart does not create the proxy ConfigMaps.
+Immich's pods are partly HelmChart inline values: the API `immich-server` runs
+as a Kata microVM, while GPU `immich-worker` and `immich-machine-learning` stay
+on runc. The `immich-seed` hook seeds OIDC/admin state using the scoped
+`helm-hooks` ServiceAccount and `immich-seed-admin` Secret; do not expect the
+generic rendered-manifest microVM security check to inspect the HelmChart pod
+values. It uses strict proxy mode and seeded OIDC client config. Storage:
+`immich-library-nfs` and read-only `immich-external-media` dedicated exports
+(UID 1000), DB on `nfs-apps`/`local-apps` as chart defines. External library
+scan runs every 10 minutes with inotify watching disabled (NFS).
 
-### Frigate model
+### Open WebUI contract
 
-`yolov9-t-320.onnx` is the YOLOv9-t model exported at 320x320 for the Frigate
+Open WebUI runs with Pipelines and Redis in a microVM. Authelia OIDC is
+configured declaratively; Authelia groups map into app roles via
+`openWebUi.allowedRoles` and `openWebUi.adminRoles` (default `admins`). The
+client secret lives at `authelia.oidcClients.openWebUi.clientSecret`; Pipelines
+uses the dedicated `open-webui-pipelines` export (`no_root_squash`) and is not
+labelled for backup (rebuildable). Do not configure users/roles manually in the
+UI if they should be reproducible from config.
+
+### Frigate model and devices
+
+`yolov9-t-320.onnx` is the YOLOv9-t model exported at 320×320 for the Frigate
 ROCm/ONNX detector. Source weights:
 <https://github.com/WongKinYiu/yolov9/releases/download/v0.1/yolov9-t-converted.pt>.
-Build it with the Frigate object-detector Dockerfile using `MODEL_SIZE=t` and
+Build with the Frigate object-detector Dockerfile using `MODEL_SIZE=t` and
 `IMG_SIZE=320`; expected graph: input `float32` NCHW `[1, 3, 320, 320]`
 (`images`), output `float32` `[1, 84, 2100]` (`output0`), IR 10 / opset 18.
 SHA-256:
 `1faaa8baafd9b9075f700e589701ca004f2d9fb98b2138fb2d778607a7783fbb`.
 
 The file is not committed. It is published as the `frigate-model-v1` GitHub
-Release asset and fetched into the frigate-config PVC by the `ensure-model`
-initContainer in `targets/srv0/chart/templates/apps/frigate.yaml`, which verifies
-the SHA-256 before Frigate starts. A local copy under `targets/srv0/assets/*.onnx`
-is gitignored.
+Release asset and fetched into the config PVC by the `ensure-model`
+initContainer in `targets/srv0/chart/templates/apps/frigate.yaml`, which
+verifies the SHA-256 before Frigate starts. A local copy under
+`targets/srv0/assets/*.onnx` is gitignored.
+
+Frigate requests `infra.local/amd-igpu`; the generic device plugin grants the
+AMD GPU nodes `/dev/kfd`, `/dev/dri/card1` mapped to `card0`, and
+`/dev/dri/renderD128` (VAAPI uses the render node). Frigate is unprivileged and
+does not receive arbitrary host devices; for a USB camera add `/dev/video*` to
+the plugin config and request it as a resource first.
 
 ### Frigate cameras
 
-`frigate.additionalConfig` in
-`targets/srv0/config_template/values.yaml` holds the machine-specific go2rtc
-streams and camera definitions. Camera source examples:
+`frigate.additionalConfig` in `targets/srv0/config_template/values.yaml` holds
+machine-specific go2rtc streams and camera definitions. Examples:
 
-- **LAN IP camera over RTSP** (most common): add `inputs` entries for `rtsp://user:password@<LAN_IP>:554/stream1` with `detect` and `record` roles, then set `detect` width/height/fps and optional per-camera `record.detections.retain`.
-- **USB camera on the Frigate node**: Frigate is unprivileged and only receives the `/dev/dri` render node from the generic-device-plugin, so add the `/dev/video*` node to the plugin config and request it as a resource first. Use `/dev/video0` as the input (detect role).
-- **HTTP/MJPEG source** (old webcams, some NVRs): use `http://<LAN_IP>/cgi-bin/video.cgi?type=mjpeg` with the `detect` role.
-- **Camera behind an exotic source via go2rtc restream**: add the source under `go2rtc.streams` (e.g. `backyard: rtsp://...`) and consume `rtsp://127.0.0.1:8554/backyard` in the camera with `detect` and `record` roles.
+- **LAN IP camera over RTSP:** add `inputs` entries like
+  `rtsp://user:password@<LAN_IP>:554/stream1` with `detect` and `record` roles,
+  then set `detect` width/height/fps and optional per-camera record retention.
+- **USB camera on the Frigate node:** Frigate is unprivileged and only receives
+  plugin-granted devices; add `/dev/video*` to the plugin config and request it
+  as a resource first, then use `/dev/video0` with the `detect` role.
+- **HTTP/MJPEG source:** `http://<LAN_IP>/cgi-bin/video.cgi?type=mjpeg` with the
+  `detect` role.
+- **go2rtc restream:** add the source under `go2rtc.streams` (e.g.
+  `backyard: rtsp://...`) and consume `rtsp://127.0.0.1:8554/backyard` with
+  `detect` and `record` roles.
 
 Use `{FRIGATE_*}` tokens in this config; Frigate substitutes them at runtime.
 GUI config-editor changes do not survive restarts — copy them back into

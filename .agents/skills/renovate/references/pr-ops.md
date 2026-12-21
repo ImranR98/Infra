@@ -138,11 +138,11 @@ digests). Run when `sudo -n true`, else print; include in pending commands for
 pc/bigpc/rpi. Kubernetes uses kubelet GC.
 
 **srv0 (K3s)** — use canonical block in
-[Operations: deploy](../../../../docs/reference/operations.md#deploy). One
+[Deploy and verify](../../../../docs/how-to/deploy.md). One
 `helm upgrade --install srv0 targets/srv0/chart -n base --create-namespace -f
 targets/srv0/chart/values.yaml -f config/srv0/values.yaml --dependency-update
 --timeout 15m`; cleanup helm-controller installer identities; verify with
-[Operations: verify](../../../../docs/reference/operations.md#verify). Apply
+[Deploy and verify](../../../../docs/how-to/deploy.md). Apply
 Traefik CRD helper before a Traefik bump. If existing resource ownership moved
 into `srv0`, update Helm annotations and use `--take-ownership
 --force-conflicts`; immutable selector changes need workload recreation.

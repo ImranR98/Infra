@@ -2,7 +2,7 @@
 # Deployment configuration for the srv0 chart release, copied to gitignored
 # config/srv0/values.yaml. Copy targets/srv0/config_template/ to config/srv0/,
 # replace placeholders, done — no encryption, config/ is gitignored (see
-# docs/deep-dives/deploy-and-config-flow.md).
+# docs/guide/01-repo-config-and-deploy.md).
 #
 # ORGANIZATION: lowerCamelCase sections mirror the owning component/app.
 # Deployment-configurable keys live only here; chart values.yaml files hold

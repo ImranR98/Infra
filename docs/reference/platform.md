@@ -1,248 +1,134 @@
-# Platform
+# Platform reference
 
-Back to [docs index](../README.md).
-
-`srv0` runs K3s; the non-K3s targets (`vps0`, `bigpc`, `pc`, `rpi`) run
-Docker Compose. The cluster is multi-node-capable even though the documented
-target table shows one node.
+Contracts and lookup tables for hosts, K3s, namespaces, resources, hardware,
+Helm, and Compose. For the walkthrough, read [Platform, workloads, and
+apps](../guide/02-platform-workloads-and-apps.md).
 
 ## K3s on srv0
 
-- One control plane with embedded etcd (`cluster-init: true`),
-  `flannel-backend: wireguard-native`.
-- `scripts/k3s-server.sh` installs K3s, writes the common server config, applies
-  the audit policy, starts the server, and labels the node
-  `infra.local/hostpath-main=true` and `infra.local/external-exposed=true`.
-- `scripts/k3s-node-prep.sh` applies sysctls and firewall ports/trusted CIDRs
-  (API, etcd, flannel, Traefik, kubelet, VPN subnets).
-- `scripts/k3s-join.sh` adds a server or agent. `--hostpath-main` labels the
-  joining node; it does not remove the label from an old node, so remove that
-  manually when replacing the Main-data node. The label is a singleton.
-- `descheduler` stays deployed for multi-node taint cleanup; with one node it is
-  a no-op. `system-upgrade-controller` owns K3s upgrades through the
-  `server-plan`/`agent-plan` in `targets/srv0/chart/templates/base/cluster/system-upgrade.yaml`; install the
-  controller with the official release manifests in
-  [Operations: deploy](operations.md#deploy).
-- The admin kubeconfig is root-only; use `scripts/kubeconfig-unlock.sh`.
-- API audit logging is enabled by `targets/srv0/k3s/audit-policy.yaml`: exec/attach/
-  portforward are `RequestResponse`, Secrets/ConfigMaps are `Metadata` only, and
-  the rest is metadata. The log is host-local at
-  `/var/lib/rancher/k3s/server/logs/audit.log`, rotated by kube-apiserver
-  (7 days, 7 backups, 100 MiB each); it is not shipped to Loki.
-- etcd secrets encryption is enabled (`secrets-encryption: true`). The generated
-  key lives in `/var/lib/rancher/k3s/server/cred/encryption-config.json`; it is
-  covered by etcd snapshots and must travel with the server data dir when a
-  second control-plane node is added.
+- `srv0` runs K3s with embedded etcd (`cluster-init: true`) and
+  `flannel-backend: wireguard-native`. Shared server settings live in
+  `targets/srv0/k3s/server-config-common.yaml`.
+- Node labels: `infra.local/hostpath-main=true` (singleton Main-data node) and
+  `infra.local/external-exposed=true` (edge-facing workloads).
+- `scripts/k3s-server.sh` installs K3s, writes the common config, applies the
+  audit policy, starts the server, adds labels, and installs Kata by default.
+  `scripts/k3s-node-prep.sh` applies sysctls and firewall rules.
+  `scripts/k3s-join.sh` joins a server/agent and labels it; `--hostpath-main`
+  does not remove the label from an old node. `--skip-kata` opts out of Kata.
+- Admin kubeconfig is root-only (`0600`); use `scripts/kubeconfig-unlock.sh`
+  for a temporary user session. Never restore group/world access or a permanent
+  `KUBECONFIG`.
+- Audit policy: `targets/srv0/k3s/audit-policy.yaml` logs exec/attach/portforward
+  at `RequestResponse`, Secrets/ConfigMaps and serviceaccounts/token at
+  `Metadata`, and RBAC writes plus tokenreviews at `Request`; other requests are
+  metadata. Logs are host-local under `/var/lib/rancher/k3s/server/logs/`
+  (rotation configured in the server flags), not shipped to Loki.
+- Secrets encryption is enabled; the key lives in
+  `/var/lib/rancher/k3s/server/cred/encryption-config.json` and must be kept
+  with server data/backups.
+- `descheduler` stays deployed for future multi-node cleanup (no-op on one node).
+  K3s upgrades are owned by system-upgrade-controller Plans in
+  `chart/templates/base/cluster/system-upgrade.yaml`; install the controller
+  from the official Rancher release (see [Deploy and verify](../how-to/deploy.md)).
 
 ### Multi-node
 
-The etcd backend, `wireguard-native` flannel, join script, and descheduler are
-kept so additional nodes can be added. Before adding one:
-
-- verify etcd ports `2379/2380` and flannel ports;
-- keep exactly one node with `infra.local/hostpath-main=true`;
-- keep `nfs-server` and the static `hostpath` PVs on that Main-data node;
-- use `k3s-join.sh --hostpath-main` only when replacing the Main-data owner,
-  then remove the old node's label.
+Before adding a node, verify etcd (`2379/2380`) and flannel ports, keep exactly
+one `infra.local/hostpath-main=true` node, and keep `nfs-server` and static
+hostpath PVs on that node. Use `k3s-join.sh --hostpath-main` only when replacing
+the Main-data owner; remove the old label manually. Other Kubernetes nodes may
+exist but are not in the target table.
 
 ### MicroVM runtime
 
-`targets/srv0/chart/templates/base/cluster/kata-runtime.yaml` defines the
-`kata-qemu-runtime-rs` RuntimeClass (Kata Containers, QEMU runtime-rs shim).
-The runtime version is pinned by `KATA_VERSION` in `scripts/kata-runtime.sh`
-and tracked by Renovate. Nodes must carry `katacontainers.io/kata-runtime=true`;
-`scripts/k3s-server.sh` and `scripts/k3s-join.sh` install Kata and add the label
-by default (`--skip-kata` opts out). MicroVM workloads opt in by hardcoding
-`runtimeClassName: kata-qemu-runtime-rs` in their pod YAML; there are no
-per-app runtime-class variables.
-
-Current microVM workloads:
-
-- bundled app pods: `linkwarden` (app + PostgreSQL + Meilisearch), `nextcloud`
-  (app + PostgreSQL), `open-webui` (app + Pipelines + Redis), `arr-stack`
-  (Radarr + Sonarr + Prowlarr + Seerr + FlareSolverr);
-- single-app pods: `fmd`, `freshrss`, `navidrome`, `opodsync`, `tvtrack`,
-  `immich-server` (API-only worker; `immich-worker` and
-  `immich-machine-learning` remain runc with the GPU), `ntfy`.
-
-The low-priority admin dashboards (`fmd-stats`, `crowdsec-web-ui`, `headlamp`,
-`grafana`) moved back to runc to reclaim VM overhead for the Immich API split.
-Immich's external library uses a scheduled scan every 10 minutes with inotify
-watching disabled, because NFS does not deliver inotify events reliably.
-
-The RuntimeClass adds one VMM overhead (320Mi memory / 250m CPU) per pod.
-`scripts/validate.sh` rejects privileged workloads, host devices, hostPorts,
-hostNetwork/hostPID, hostPath, and `spc_t` on microVM pods.
-
-Node setup installs the runtime automatically. To update or reinstall on a
-node (needs kubectl and helm access; run with kubectl unlocked):
-
-```bash
-bash scripts/kata-runtime.sh install srv0
-bash scripts/kata-runtime.sh uninstall srv0
-```
-
-A merged `KATA_VERSION` Renovate PR is inert until `install` runs on every
-Kata-labelled node and the microVM workloads are restarted to pick up the new
-runtime; `renovate` documents that deploy step. The script renders the
-pinned upstream `kata-deploy` chart's per-node Job templates and runs its staged
-install/cleanup actions as privileged one-shot Jobs in `kube-system` (override
-with `KATA_NAMESPACE`) with `seLinuxOptions.type: spc_t`. It deliberately does not
-set kata-deploy's `selinux.enabled` option, because that loads a host SELinux
-policy module: no host SELinux policy, boolean, or file label is changed, and
-`/opt/kata` keeps its default label. Host SELinux confines the VMM and
-virtiofsd through the stock `container-selinux` policy (`container_kvm_t`);
-guest SELinux is left at Kata's default (disabled), so the VM boundary is the
-isolation control.
-
-NFS caveat: virtiofsd `open()` performs host I/O with host-root credentials
-even when the guest process has another UID, so a plain NFS `root_squash`
-export maps those opens to `nobody` and existing non-world-writable files fail.
-Writable microVM NFS therefore uses dedicated per-PVC exports over the same
-host directories: `no_root_squash` for root-running apps (Linkwarden data,
-Open WebUI Pipelines, Nextcloud data, Meilisearch, FreshRSS extensions) and
-`root_squash,anonuid=<UID>,anongid=<GID>` for fixed-UID data (PostgreSQL 999
-for Linkwarden/Nextcloud; arr media, Immich library, read-only external
-media, and tvtrack data UID 1000). The parent `/exports/apps` stays `root_squash`. Workloads that
-still need hostPath, hostNetwork, host devices, or host services stay on runc:
-qBittorrent (wireguard kernel module unavailable in the guest; config still on
-`/exports/apps`), FileBrowser/D4TA (hostPath), Syncthing (`hostNetwork`/hostPath),
-Jellyfin, the Immich GPU worker/ML, and hardware workloads. Authelia also stays
-on runc because the upstream chart cannot set `runtimeClassName`; its
-PostgreSQL and Redis run as extra containers in the same Authelia pod. Host
-eBPF Falco sees the VMM process, not syscalls inside the guest.
+- RuntimeClass `kata-qemu-runtime-rs` is defined in
+  `chart/templates/base/cluster/kata-runtime.yaml`; nodes carry
+  `katacontainers.io/kata-runtime=true`.
+- `scripts/kata-runtime.sh install|uninstall <node>` renders/uses the pinned
+  upstream `kata-deploy` stages as privileged one-shot Jobs in `kube-system`
+  (`KATA_NAMESPACE` overrides) with SELinux `spc_t`. It does not load a host
+  SELinux policy module or relabel host paths. A merged `KATA_VERSION` Renovate
+  PR requires running `install` on each Kata-labelled node and restarting
+  microVM workloads.
+- MicroVM pods: bundled `linkwarden`, `nextcloud`, `open-webui`, `arr-stack`;
+  single `fmd`, `freshrss`, `navidrome`, `opodsync`, `tvtrack`, `immich-server`,
+  `ntfy`. Immich's GPU worker/ML and Jellyfin, FileBrowser/D4TA, qBittorrent,
+  Syncthing, Authelia, and hardware workloads stay on runc.
+- Validation rejects privileged settings on rendered native microVM workloads;
+  pods defined inside HelmChart `valuesContent` (Immich) are verified after
+  rollout instead.
+- Host eBPF Falco cannot see guest syscalls; guest SELinux is disabled by Kata's
+  default, so the VM boundary is the isolation control. Writable microVM NFS
+  uses dedicated mappings because `virtiofsd` performs host opens as root; see
+  [Storage reference](storage.md#nfs-exports-and-ownership).
 
 ## Releases and namespaces
 
-| Release | Namespaces | Contents |
-|---|---|---|
-| `srv0` | `base`, `platform`, `apps`, `apps-privileged`, `edge`, `kube-system`, `system-upgrade` | namespaces, storage, security, self-managed Traefik HelmChart, cert-manager, monitoring, NFS, Renovate, VPN, app workloads, D4TA and Alloy dependencies, `edge-tls`, edge Middlewares/rate limits, IngressRoutes, ExternalName aliases |
-
-### Namespace and PSA model
+There is one Helm release, `srv0`, in namespace `base`; its chart is
+`targets/srv0/chart/`. Upstream charts are installed as `helm.cattle.io/HelmChart`
+CRs, so an outer Helm release completing is not the end of the rollout.
 
 | Namespace | PSA enforce | Contents |
 |---|---|---|
 | `base` | `baseline` | cert-manager, Authelia, Grafana, Prometheus, Loki, ntfy, egress-proxy, Renovate |
-| `apps` | `baseline` | baseline-compliant app workloads (Jellyfin, Immich, Nextcloud, Linkwarden, arr stack, ...) |
-| `platform` | `privileged` | nfs-server, Falco, generic device plugin, remote-access, infra-health-exporter, CrowdSec, k8s-monitoring collectors, local-path provisioner |
+| `apps` | `baseline` | baseline-compliant app workloads |
+| `platform` | `privileged` | nfs-server, Falco, generic device plugin, remote-access VPN, infra-health-exporter, CrowdSec, k8s-monitoring/KSM/node-exporter, local-path provisioner |
 | `apps-privileged` | `privileged` | D4TA, Home Assistant, FileBrowser, Frigate, Mosquitto, OpenCanary, qBittorrent, Syncthing |
-| `edge` | `privileged` | Traefik DaemonSet (hostPorts) |
-| `kube-system`, `system-upgrade` | `privileged` | K3s system workloads |
+| `edge` | `privileged` | Traefik (hostPorts), edge TLS certificate, routes, middlewares, rate limits |
+| `kube-system`, `system-upgrade` | `privileged` | system workloads and upgrade Jobs |
 
-`platform` and `apps-privileged` are deliberate, finite workload exception
-namespaces; `edge` is privileged only because Traefik needs hostPorts, and
-`system-upgrade`/`kube-system` are system exceptions. New workloads that need
-host namespaces, hostPath, hostPorts, added capabilities, `spc_t`, or a root init
-path go in the workload exceptions; `base` and `apps` must stay baseline.
-`validate.sh` checks the namespace labels.
-
-Syncthing is the intentional `hostNetwork` app: LAN local discovery uses
-broadcast/multicast, which does not cross a pod netns, and the app egress
-baseline excludes the LAN. Without the node netns, peers fall back to a public
-relay. It keeps the rest of the pod baseline; the accepted CNI-policy bypass is
-AR-18 in [Security review](security.md#accepted-risks).
-
-There is one Helm release, `srv0` in namespace `base`. Its chart is
-`targets/srv0/chart/`, with committed defaults in `chart/values.yaml` and
-machine-specific values overlaid from `config/srv0/values.yaml`. The chart
-depends on Alloy (`alloy-metrics`/`alloy-logs`) and D4TA, both built into the
-gitignored `chart/charts/`. Upstream charts are installed as
-`helm.cattle.io/HelmChart` CRs, so the outer Helm release completing is not the
-end of the rollout.
+New workloads needing host namespaces/hostPath/hostPorts/added capabilities/
+`spc_t`/root init paths belong in `platform` or `apps-privileged`, never
+`base`/`apps`. Keep the stable `nfs-server.base.svc.cluster.local` alias for
+existing PVs. Validation checks labels and the native pod-security baseline.
 
 ## NetworkPolicy model
 
 Ingress is default-deny per workload namespace with explicit Traefik and
-per-app allows; `system-upgrade` has no policies. `apps`/`apps-privileged`/
-`base` default-deny egress and add baseline allows: DNS, same-namespace, the
-documented cluster services/internet ranges, and app exceptions. `base` egress
-is only DNS, `base` namespace, apiserver, and internet (no base→LAN or general
-base→app traffic). App-to-app acceptance is decided by the destination ingress
-policy.
-
-`base/egress-proxy` is an explicit HTTP(S) forward proxy with a strict allowlist
-listener (`:3128`), an arbitrary-destination listener (`:3129`, telemetry
-blocked), and `platform.network.egressProxyMode` (`log-only` / `enforce`). See
-[Network policies and egress](../deep-dives/network-policies-and-egress.md) for the complete
-policy model, Squid ACLs, exceptions, `NO_PROXY` quirks, and
-`scripts/egress-report.sh` usage.
+per-app allows; `system-upgrade` has no policies. `base`, `apps`,
+`apps-privileged`, and `platform` default-deny egress and add only documented
+allows. `base` allows only DNS, same-namespace, apiserver, and internet (no
+base→LAN or general base→app). App-to-app acceptance is decided by destination
+ingress policies. See [Network reference](network.md) and the
+[network guide](../guide/04-network-and-egress.md).
 
 ## Pod security baseline
 
-Native app workloads set `automountServiceAccountToken: false` (except Logtfy
-for pod logs through the API, D4TA FL0W for pod exec/backups, and Headlamp for
-the Kubernetes API), `allowPrivilegeEscalation: false`, drop `ALL` capabilities
-with explicit adds, and use `RuntimeDefault` seccomp. `base`
-and `apps` enforce PSA `baseline` with `audit`/`warn: restricted`; privileged
-holdouts live in the exception namespaces. `validate.sh` checks the baseline on
-rendered native workloads in `apps`; upstream Helm chart apps carry the same
-fields through their chart values and are verified after rollout.
+Native app workloads disable service-account token automount unless they call
+the API (Logtfy, D4TA FL0W, Headlamp), set `allowPrivilegeEscalation: false`,
+drop `ALL` capabilities with explicit adds, and use `RuntimeDefault` seccomp.
+`base`/`apps` enforce PSA `baseline` with audit/warn `restricted`; exceptions
+live in the named privileged namespaces. Validation checks rendered native
+workloads; upstream chart pods are verified after rollout.
 
 ## Edge and routing
 
-`srv0` runs a self-managed Traefik in the `edge` namespace (the K3s addon is
-disabled; the `srv0` chart installs the pinned `traefik` HelmChart CR and its
-edge templates own the routing layer; run `scripts/apply-traefik-crds.sh`
-before a Traefik bump). Traefik has one namespaced `Role`/`RoleBinding`, no
-`ClusterRole`, and providers watch only `edge`. Listeners:
-
-| Listener | Port | Use |
-|---|---|---|
-| `web` | 80 | HTTP redirect / ACME |
-| `websecure` | 443 | LAN and VPN clients |
-| `websecure-proxy` | 8443 | public-exposure tunnel traffic |
-
-`targets/srv0/chart/values.yaml` (`edge.routes`) is the only srv0 hostname
-inventory. It generates the exact-SAN `edge-tls` certificate (cert-manager
-HTTP-01), one `IngressRoute` per host in `edge`, and `ExternalName` Services
-(`<NAMESPACE>-<NAME>`). Public routes attach both secure listeners; private
-routes (`exposure: private`) attach only to `websecure` and get `private-access`
-(`platform.network.lanCidr` + VPN subnet). `private: true` on a public host's path rule only
-prepends `private-access`. D4TA uses `edge.routes.data`; keep
-`d4ta.ingress.enabled: false` (the chart host is only for `PUBLIC_URL`). See
-[Edge routing and authentication](../deep-dives/edge-and-auth.md) for the full routing,
-TLS/ACME, auth, and middleware walkthrough.
-
-### Adding a public route
-
-1. Deploy the workload with a Service in `apps` (or `base`).
-2. Add one entry to `edge.routes`: `exposure: public`, the `service`
-   name/namespace/port, and the middlewares. Add path-specific `rules` only when
-   needed.
-3. If the app lives on `vps0`, add its Traefik labels under the right domain.
-4. Choose auth: Authelia forward-auth, app-native auth, or private-only.
-5. Deploy `srv0`; the next `edge-tls` issuance covers the new SAN.
-
-For private-only names set `exposure: private`; for a private path on a public
-host set `private: true` on that rule.
+`srv0` uses a self-managed Traefik in namespace `edge` (K3s addon disabled).
+Traefik has one namespaced Role/RoleBinding, no ClusterRole, and providers watch
+only `edge`. `edge.routes` in `targets/srv0/chart/values.yaml` is the only
+hostname inventory; it generates exact-SAN `edge-tls`, IngressRoutes, and
+`ExternalName` aliases. See [Edge reference](edge.md) and
+[Publish an app or route](../how-to/publish-an-app.md).
 
 ## Hardware
 
-Home Assistant's Bluetooth D-Bus access goes through the `ha-dbus-proxy`
-DaemonSet in `platform`: it reads the host system bus read-only and exposes only
-`org.bluez` at `/run/ha-dbus-proxy/bus`. HA mounts that filtered directory, not
-the host `/run/dbus` socket.
+The generic device plugin exposes fixed resources: `infra.local/amd-igpu`
+(GPU compute), `infra.local/vaapi` (video encode/decode), and
+`infra.local/conbee` (Zigbee radio). The device list lives in
+`chart/templates/base/cluster/generic-device-plugin.yaml`; workloads request
+these names. Hardware changes update that file.
 
-The generic device plugin uses a static config rendered by the srv0 chart:
-
-| Resource | Grants |
-|---|---|
-| `infra.local/amd-igpu` | GPU compute for media/ML workloads |
-| `infra.local/vaapi` | hardware video encode/decode |
-| `infra.local/conbee` | Zigbee USB radio |
-
-The resource names and device list are fixed in the chart; apps request them in
-their values. A hardware change updates the device list in
-`targets/srv0/chart/templates/base/cluster/generic-device-plugin.yaml`.
+Home Assistant Bluetooth goes through the `platform` `ha-dbus-proxy` DaemonSet,
+which exposes only `org.bluez` at `/run/ha-dbus-proxy/bus`; do not mount the
+host `/run/dbus/system_bus_socket` in HA.
 
 ## Resource sizing
 
-Every container picks a tier from `infra.resources` (shared helpers in
-`chart/templates/_resources.tpl`). Raw `memory:`/`cpu:` keys are rejected by
-`validate.sh` in templates and chart values; the only
-exception is the two upstream Alloy subchart resource blocks
-(`alloy-metrics`/`alloy-logs`) in `chart/values.yaml`, because upstream
-subchart values cannot call the Helm helper.
+Every container picks a tier from `infra.resources` in
+`chart/templates/_resources.tpl`; raw `memory:`/`cpu:` keys are rejected by
+validation. The only exception is the two upstream Alloy subchart blocks in
+`chart/values.yaml` (upstream values cannot call the helper).
 
 | Tier | CPU request | Memory request | Memory limit |
 |---|---|---|---|
@@ -254,73 +140,45 @@ subchart values cannot call the Helm helper.
 | `2xlarge` | 100m | 1Gi | 4Gi |
 | `3xlarge` | 250m | 2Gi | 8Gi |
 
-Tiers come from cadvisor history: memory request = smallest tier at or above the
-7-day p50; memory limit = 4x the request (bumped a tier if below the observed
-peak); CPU request = the tier value. Requests across both charts must fit the
-node allocatable.
-
-Narrow deviations stay inline beside the values: `memLimit` raises the ceiling
-for a rare burst; `cpu` overrides the CPU request; `custom` is for model/cache
-memory and requires explicit `memRequest` and `memLimit`. CPU limits stay off
-unless the chart sets one or the workload takes untrusted input (`crowdsec`
-500m, `falco` 1, `prometheus` 1, `logtfy` 1).
+Tiers derive from 25 days of cAdvisor history: memory request is the smallest
+tier at or above p50; limit is 4× request (raised a tier if below observed
+peak). Requests must fit node allocatable. Deviations stay inline beside values:
+`memLimit` for rare bursts, `cpu` override, `custom` (with mandatory
+`memRequest`/`memLimit`) for model/cache memory. CPU limits stay off unless the
+chart sets one or the workload takes untrusted input (examples: CrowdSec
+containers, Falco, Prometheus, Logtfy, descheduler).
 
 ## Storage
 
-| Class | Backing | Use |
-|---|---|---|
-| `nfs-apps` | NFS CSI, `nfs-server.base.svc.cluster.local`, share `/apps` | Default RWX app data; Postgres and observability stores |
-| `local-apps` | Upstream `local-path-provisioner` chart, `~/infra_state/k3s_live_state/app-data` | SQLite and single-node workloads that need a real filesystem; RWO (tvtrack is the documented microVM NFS exception using rollback-journal mode) |
-| `hostpath` | Static PV/PVC with `nodeAffinity` on `infra.local/hostpath-main` | The Main tree and other host-owned data |
-
-Do not add other dynamic PVs or raw hostPath app data. The full storage,
-ownership, snapshot, and restore walkthrough is
-[Storage and backups](../deep-dives/storage-and-backups.md).
-
-### NFS exports and ownership
-
-The NFS server exports `/exports` (pseudo-root), `/exports/media` (read-only
-media), `/exports/apps` (dynamic `nfs-apps`, `root_squash`), and dedicated
-per-app exports over the same host directories: the six `no_root_squash`
-exports (`nextcloud`, `meili`, `freshrss`, `remote-access`,
-`linkwarden-data`, `open-webui-pipelines`) and the six mapped `root_squash`
-exports (`linkwarden-db` and `nextcloud-db` with `anonuid/anongid=999`;
-`arrstack-media`, `immich-library`, read-only `immich-media`, and
-`tvtrack-data` with `anonuid/anongid=1000`). Exports are narrowed to
-`platform.network.lanCidr` plus `10.42.0.0/16`; no wildcard client. New `nfs-apps` PVs carry
-`mountPermissions: "0777"`; do not add another `no_root_squash` export without
-reviewing the entrypoint and documenting it in
-[Security review](security.md#accepted-risks). PVCs labelled
-`auto-backup: "true"` are copied by the backup task; use
-`backup.infra/exclude` for rebuildable caches and leave replaceable bulk data
-unlabelled.
+Storage classes: `nfs-apps` (default RWX, in-cluster NFS), `local-apps` (RWO
+local disk for SQLite/POSIX), static `hostpath` PV/PVCs (Main tree and selected
+host paths; one syslog PV is pinned to `external-exposed`), and static `nfs`
+PV/PVC pairs for selected media. Do not add other dynamic PVs or raw hostPath
+app data. See [Storage reference](storage.md).
 
 ## Helm
 
-Official upstream project charts are allowed; unmaintained or abandoned charts
-are not. The removed `app-template` pattern is not reintroduced.
-`validate.sh` enforces the allowlist on HelmChart CRs, OCI chart URLs and
-`Chart.yaml` dependencies. Pin `image.repository`/`image.tag` on
-app-version-sensitive charts so Renovate tracks the app, not just the chart.
+Official upstream project charts are allowed; unmaintained/abandoned charts are
+not, and the removed `app-template` pattern is not reintroduced. Validation
+enforces the chart allowlist on HelmChart CRs, OCI URLs, and Chart.yaml
+dependencies. Pin app-version-sensitive chart images so Renovate tracks the app.
+See [decision 0004](../decisions/0004-upstream-charts-first.md).
 
 ## Compose targets
 
-`vps0`, `bigpc`, `pc`, and `rpi` use Docker Compose from their own checkout.
-Each host runs its remaining Infra stack through the `infra-compose.service`
-unit installed by `scripts/prereqs.sh`; the unit includes the machine-fact
-`targets/<TARGET>/compose/.env`, plus `config/<TARGET>/compose.env` where a
-`config_template` exists (`vps0`, `bigpc`; `srv0`'s sidecar uses
-`config/srv0/compose.env`). `pc` and `rpi` have no config env. Compose-host
-Syncthing spokes are device-level services outside this repo; `srv0` is the
-Syncthing hub.
+`vps0`, `bigpc`, `pc`, and `rpi` run Docker Compose from their own checkout.
+`infra-compose.service` includes machine facts (`compose/.env`) plus
+`config/<TARGET>/compose.env` where a template exists (`vps0`, `bigpc`, and
+srv0's sidecar uses `config/srv0/compose.env`). `pc` and `rpi` have no config
+env. Compose-host Syncthing spokes are device-level services outside this repo;
+`srv0` is the hub. Local file maps: [srv0 target README](../../targets/srv0/README.md)
+and [vps0 Compose README](../../targets/vps0/compose/README.md).
 
 ## Observability stack
 
-`k8s-monitoring` (`platform`) renders Alloy ConfigMaps plus kube-state-metrics
-and node-exporter; the `srv0` chart depends on the upstream `alloy` chart twice
-(`alloy-metrics`/`alloy-logs`, shared `srv0-alloy` ServiceAccount,
-discovery-only ClusterRole). Prometheus and Loki store 180 days on `nfs-apps`;
-Grafana (Authelia OIDC, `local-apps` PVC) evaluates Grafana-managed alerts;
-`infra-health-exporter` exports app health signals. See
-[Observability and alerting](../deep-dives/observability-and-alerting.md) for the full
-pipeline, alert rules, ntfy, logtfy, and Falco.
+`k8s-monitoring` renders Alloy ConfigMaps plus kube-state-metrics and
+node-exporter; the `srv0` chart depends on upstream `alloy` twice
+(`alloy-metrics`/`alloy-logs`) with a shared ServiceAccount and discovery-only
+ClusterRole. Prometheus/Loki keep 180 days on `nfs-apps`; Grafana evaluates
+alert rules; Falco/OpenCanary are separate detection systems. See
+[Observability reference](observability.md).
