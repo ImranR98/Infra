@@ -319,6 +319,9 @@ spec:
         - podSelector:
             matchLabels:
               app: sonarr
+        - podSelector:
+            matchLabels:
+              app: tvtrack
         # Health exporter (platform/infra-health-exporter) probes /health to
         # make stalled request pipelines observable.
         - namespaceSelector:

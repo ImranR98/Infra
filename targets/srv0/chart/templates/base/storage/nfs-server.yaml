@@ -30,6 +30,8 @@
 # not world-readable under root_squash.
 /exports/immich-library {{ $lanCidr }}(rw,fsid=39,no_subtree_check,insecure,root_squash,anonuid=1000,anongid=1000) 10.42.0.0/16(rw,fsid=39,no_subtree_check,insecure,root_squash,anonuid=1000,anongid=1000)
 /exports/immich-media {{ $lanCidr }}(ro,fsid=40,no_subtree_check,insecure,root_squash,anonuid=1000,anongid=1000) 10.42.0.0/16(ro,fsid=40,no_subtree_check,insecure,root_squash,anonuid=1000,anongid=1000)
+# TVTrack runs non-root (UID 1000) in a Kata microVM; map root I/O to 1000.
+/exports/tvtrack-data {{ $lanCidr }}(rw,fsid=41,no_subtree_check,insecure,root_squash,anonuid=1000,anongid=1000) 10.42.0.0/16(rw,fsid=41,no_subtree_check,insecure,root_squash,anonuid=1000,anongid=1000)
 {{- end -}}
 ---
 apiVersion: apps/v1
@@ -66,6 +68,23 @@ spec:
             - mountPath: /lib/modules
               name: modules
               readOnly: true
+        - name: prepare-tvtrack-export
+          image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c5182f97d0ed2fe776958a3b
+          command:
+            - sh
+            - -c
+            - chown 1000:1000 /exports/tvtrack-data && chmod 0775 /exports/tvtrack-data
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE, FOWNER]
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+          volumeMounts:
+            - mountPath: /exports/tvtrack-data
+              name: tvtrack-storage
       containers:
         - name: nfs-server
           image: ghcr.io/imranr98/nfs-server:latest@sha256:cf935fdc4c9782ca2a015090f8685ef1a0c46e4d6261376f47ce350e09977b8b
@@ -138,6 +157,8 @@ spec:
               name: immich-library-storage
             - mountPath: /exports/immich-media
               name: immich-media-storage
+            - mountPath: /exports/tvtrack-data
+              name: tvtrack-storage
 
             - mountPath: /var/lib/nfs/etab
               name: nfs-exports
@@ -205,6 +226,10 @@ spec:
         - name: immich-media-storage
           hostPath:
             path: {{ include "path.media" . }}
+            type: DirectoryOrCreate
+        - name: tvtrack-storage
+          hostPath:
+            path: {{ include "path.infraState" . }}/k3s_live_state/app-data/apps/tvtrack-data-pvc
             type: DirectoryOrCreate
 
 ---

@@ -61,7 +61,7 @@ Current microVM workloads:
 - bundled app pods: `linkwarden` (app + PostgreSQL + Meilisearch), `nextcloud`
   (app + PostgreSQL), `open-webui` (app + Pipelines + Redis), `arr-stack`
   (Radarr + Sonarr + Prowlarr + Seerr + FlareSolverr);
-- single-app pods: `fmd`, `freshrss`, `navidrome`, `opodsync`,
+- single-app pods: `fmd`, `freshrss`, `navidrome`, `opodsync`, `tvtrack`,
   `immich-server` (API-only worker; `immich-worker` and
   `immich-machine-learning` remain runc with the GPU), `ntfy`.
 
@@ -102,8 +102,8 @@ Writable microVM NFS therefore uses dedicated per-PVC exports over the same
 host directories: `no_root_squash` for root-running apps (Linkwarden data,
 Open WebUI Pipelines, Nextcloud data, Meilisearch, FreshRSS extensions) and
 `root_squash,anonuid=<UID>,anongid=<GID>` for fixed-UID data (PostgreSQL 999
-for Linkwarden/Nextcloud; arr media, Immich library, and read-only external
-media UID 1000). The parent `/exports/apps` stays `root_squash`. Workloads that
+for Linkwarden/Nextcloud; arr media, Immich library, read-only external
+media, and tvtrack data UID 1000). The parent `/exports/apps` stays `root_squash`. Workloads that
 still need hostPath, hostNetwork, host devices, or host services stay on runc:
 qBittorrent (wireguard kernel module unavailable in the guest; config still on
 `/exports/apps`), FileBrowser/D4TA (hostPath), Syncthing (`hostNetwork`/hostPath),
@@ -270,7 +270,7 @@ unless the chart sets one or the workload takes untrusted input (`crowdsec`
 | Class | Backing | Use |
 |---|---|---|
 | `nfs-apps` | NFS CSI, `nfs-server.base.svc.cluster.local`, share `/apps` | Default RWX app data; Postgres and observability stores |
-| `local-apps` | Upstream `local-path-provisioner` chart, `~/infra_state/k3s_live_state/app-data` | SQLite and single-node workloads that need a real filesystem; RWO |
+| `local-apps` | Upstream `local-path-provisioner` chart, `~/infra_state/k3s_live_state/app-data` | SQLite and single-node workloads that need a real filesystem; RWO (tvtrack is the documented microVM NFS exception using rollback-journal mode) |
 | `hostpath` | Static PV/PVC with `nodeAffinity` on `infra.local/hostpath-main` | The Main tree and other host-owned data |
 
 Do not add other dynamic PVs or raw hostPath app data. The full storage,
@@ -283,10 +283,10 @@ The NFS server exports `/exports` (pseudo-root), `/exports/media` (read-only
 media), `/exports/apps` (dynamic `nfs-apps`, `root_squash`), and dedicated
 per-app exports over the same host directories: the six `no_root_squash`
 exports (`nextcloud`, `meili`, `freshrss`, `remote-access`,
-`linkwarden-data`, `open-webui-pipelines`) and the five mapped `root_squash`
+`linkwarden-data`, `open-webui-pipelines`) and the six mapped `root_squash`
 exports (`linkwarden-db` and `nextcloud-db` with `anonuid/anongid=999`;
-`arrstack-media`, `immich-library`, and read-only `immich-media` with
-`anonuid/anongid=1000`). Exports are narrowed to
+`arrstack-media`, `immich-library`, read-only `immich-media`, and
+`tvtrack-data` with `anonuid/anongid=1000`). Exports are narrowed to
 `platform.network.lanCidr` plus `10.42.0.0/16`; no wildcard client. New `nfs-apps` PVs carry
 `mountPermissions: "0777"`; do not add another `no_root_squash` export without
 reviewing the entrypoint and documenting it in

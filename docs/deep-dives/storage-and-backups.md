@@ -82,7 +82,7 @@ changing pod SELinux contexts can look like permission failures.
 | `nfs-apps` (default) | In-cluster NFS server, share `/apps`, CSI `nfs.csi.k8s.io` | `<INFRA_STATE_DIR>/k3s_live_state/app-data/<NS>/<PVC>` |
 | `local-apps` | Pinned `local-path-provisioner` on srv0 local disk | Same `app-data/<NS>/<PVC>/` tree |
 | `hostpath` static PVs | `local.path` PV + `nodeAffinity` (not a dynamic class) | Main tree and selected host paths |
-| Dedicated NFS exports | Static NFS PVs over `/nextcloud`, `/meili`, `/freshrss`, `/remote-access`, `/linkwarden-data`, `/linkwarden-db`, `/nextcloud-db`, `/open-webui-pipelines`, `/arrstack-media`, `/immich-library`, `/immich-media` | Specific `app-data/...` directories and read-only Media |
+| Dedicated NFS exports | Static NFS PVs over `/nextcloud`, `/meili`, `/freshrss`, `/remote-access`, `/linkwarden-data`, `/linkwarden-db`, `/nextcloud-db`, `/open-webui-pipelines`, `/arrstack-media`, `/immich-library`, `/immich-media`, `/tvtrack-data` | Specific `app-data/...` directories and read-only Media |
 | Compose bind mounts | Per-target `docker compose` binds | `<INFRA_STATE_DIR>/compose_live_state/...` (plus some home paths) |
 
 Paths come from `targets/srv0/chart/templates/_paths.tpl`:
@@ -163,6 +163,7 @@ writers on the same files even though both are RWX.
 | `arrstack-media-privileged-pv` | `/arrstack-media` | Same host dir; `apps-privileged/arrstack-media-pvc` |
 | `immich-library-nfs-pv` | `/immich-library` | `app-data/apps/immich-library-pvc`; `apps/immich-library-nfs-pvc` |
 | `immich-external-media-pv` | `/immich-media` | `<MEDIA_DIR_PATH>` or `<MAIN_PARENT_DIR>/Main/Media` (read-only); `apps/immich-external-media-pvc` |
+| `tvtrack-data-pv` | `/tvtrack-data` | `app-data/apps/tvtrack-data-pvc`; `apps/tvtrack-data-pvc` (`auto-backup: "true"`) |
 | `freshrss-extensions-pv` | `/freshrss` | `app-data/apps/freshrss-extensions-pvc`; `apps/freshrss-extensions-pvc` |
 | `remote-access-amneziawg-pv` | `/remote-access` | `app-data/base/remote-access-amneziawg-pvc` (legacy `base`); `platform/remote-access-amneziawg-pvc` |
 | `jellyfin-tv/youtube-pv`, `navidrome-music-pv` | `/media/TV`, `/media/YouTube`, `/media/Music` | Read-only `/exports/media`; `apps` |
@@ -233,6 +234,7 @@ Exports (ConfigMap `nfs-etab`, rendered into `/var/lib/nfs/etab`):
 | `/exports/arrstack-media` | rw | `fsid=38`, `root_squash,anonuid=1000,anongid=1000` | `.../app-data/apps/arrstack-media-pvc` |
 | `/exports/immich-library` | rw | `fsid=39`, `root_squash,anonuid=1000,anongid=1000` | `.../app-data/apps/immich-library-pvc` |
 | `/exports/immich-media` | ro | `fsid=40`, `root_squash,anonuid=1000,anongid=1000` | `<MEDIA_DIR_PATH>` or `<MAIN_PARENT_DIR>/Main/Media` |
+| `/exports/tvtrack-data` | rw | `fsid=41`, `root_squash,anonuid=1000,anongid=1000` | `.../app-data/apps/tvtrack-data-pvc` |
 
 All export client lists are `<LAN_CIDR>` plus `10.42.0.0/16`. These are the
 same host directories as the app claims, not copies. The six `no_root_squash`
@@ -241,13 +243,14 @@ edits/chowns data), `/exports/meili` (Meilisearch root-owned tree),
 `/exports/freshrss` (root chown/chmod entrypoint), `/exports/remote-access`
 (root keygen writes VPN keys with `umask 077`, `chmod 700 /wg`, `chmod 600`
 files), `/exports/linkwarden-data` (Linkwarden runs as root), and
-`/exports/open-webui-pipelines` (Pipelines runs as root). The five mapped
+`/exports/open-webui-pipelines` (Pipelines runs as root). The six mapped
 exports keep `root_squash` while mapping client root to the app's non-root UID:
 `/exports/linkwarden-db` and `/exports/nextcloud-db` map to PostgreSQL's 999;
 `/exports/arrstack-media` maps to UID/GID 1000 for the arr stack (and Jellyfin
 still reads the same tree); `/exports/immich-library` and read-only
 `/exports/immich-media` map to UID/GID 1000 for the Immich API in Kata and its
-runc GPU worker. `/exports/immich-media` exists because many files in Media are
+runc GPU worker; `/exports/tvtrack-data` maps to UID/GID 1000 for the tvtrack
+microVM. `/exports/immich-media` exists because many files in Media are
 not world-readable, so `/exports/media`'s plain `root_squash` would fail through
 virtiofsd's host-root open. Do not add another `no_root_squash` export without
 reviewing the entrypoint and documenting it; these are resolved control AR-8 in
@@ -277,6 +280,15 @@ Jellyfin, and qBittorrent use them. The export uses
 `root_squash,anonuid=1000,anongid=1000` so root-entrypoint LinuxServer
 containers and virtiofsd's host-root opens act as UID/GID 1000. The media tree
 is deliberately not labelled `auto-backup`.
+
+`tvtrack-data-pv`/`tvtrack-data-pvc` (`apps`) is a static PV over
+`/tvtrack-data` and host path `.../app-data/apps/tvtrack-data-pvc`, mapped to
+UID/GID 1000 for the non-root tvtrack app. It is the documented SQLite-on-NFS
+exception: tvtrack runs in a Kata microVM with `SQLITE_JOURNAL_MODE=DELETE`,
+one replica, and `Recreate`, avoiding WAL `-shm`/mmap locking on NFS. The
+nfs-server init container prepares the export directory ownership on first
+deploy, and the claim carries `auto-backup: "true"` so the database is copied
+as a SQLite file.
 
 `immich-library-nfs-pv`/`immich-library-nfs-pvc` (`apps`) replace the old dynamic
 library claim with the same host directory `.../app-data/apps/immich-library-pvc`
@@ -539,7 +551,9 @@ From `scripts/common.sh` and `scripts/state-restore.sh`: `INFRA_ROOT`,
   stalls from the default 8.
 - **`local-apps` vs `nfs-apps`**: SQLite/POSIX workloads belong on `local-apps`
   (WAL locking on NFS serializes transactions; `-shm`/mmap issues), shared
-  multi-pod data on `nfs-apps` (RWX). `local-apps` is RWO and node-pinned; both
+  multi-pod data on `nfs-apps` (RWX). tvtrack is the single documented
+  exception on a mapped dedicated export using rollback-journal mode
+  (`SQLITE_JOURNAL_MODE=DELETE`); do not run WAL SQLite there or add replicas. `local-apps` is RWO and node-pinned; both
   live under the same host `app-data` tree. Jellyfin/Navidrome static media PVs
   omit `mountOptions` and use static class `nfs` (no StorageClass object).
 - **Disk/retention/alerts**: `<INFRA_STATE_DIR>` and `state_backups/` share the

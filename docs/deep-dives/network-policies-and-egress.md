@@ -373,7 +373,7 @@ immich-machine-learning,immich-postgresql,immich-valkey,authelia,ntfy,grafana,
 prometheus,loki,headlamp,filebrowser,navidrome,opodsync,freshrss,syncthing,
 d4ta-home,d4ta-flow,d4ta-tags,d4ta-watxt,d4ta-dscpln,d4ta-blocker,logtfy,renovate,
 crowdsec-service,crowdsec-agent-service,crowdsec-appsec-service,
-cert-manager-webhook,egress-proxy
+cert-manager-webhook,egress-proxy,tvtrack
 ```
 
 Loopback and pod/cluster/LAN/CGNAT ranges keep app-to-app, Service, and LAN

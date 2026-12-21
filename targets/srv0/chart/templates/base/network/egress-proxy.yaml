@@ -38,6 +38,7 @@ acl nextcloud_dst dstdomain .nextcloud.com api.pwnedpasswords.com
 acl radarr_dst dstdomain .servarr.com .themoviedb.org .tmdb.org .trakt.tv
 acl sonarr_dst dstdomain .sonarr.tv .thetvdb.com .themoviedb.org .tmdb.org .trakt.tv .thexem.info
 acl seerr_dst dstdomain .themoviedb.org .tmdb.org .npmjs.org
+acl tvtrack_dst dstdomain .themoviedb.org .tmdb.org
 acl immich_dst dstdomain .huggingface.co .hf.co .openstreetmap.org .immich.app .immich.cloud
 acl fmd_dst dstdomain .fmd-foss.org .gitlab.com .googleapis.com .push.apple.com .push.services.mozilla.com .notify.windows.com
 acl fmdstats_dst dstdomain .fmd-foss.org .gitlab.com .googleapis.com .push.apple.com .push.services.mozilla.com .notify.windows.com
@@ -63,6 +64,7 @@ http_access allow strict_port nextcloud_dst
 http_access allow strict_port radarr_dst
 http_access allow strict_port sonarr_dst
 http_access allow strict_port seerr_dst
+http_access allow strict_port tvtrack_dst
 http_access allow strict_port immich_dst
 http_access allow strict_port fmd_dst
 http_access allow strict_port fmdstats_dst

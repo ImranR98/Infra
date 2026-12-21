@@ -19,7 +19,7 @@ http://egress-proxy.base.svc.cluster.local:3129
 {{- end -}}
 
 {{- define "infra.noProxy" -}}
-localhost,127.0.0.1,::1,10.0.0.0/8,10.99.0.1,{{ .Values.platform.hosts.bigpc }},172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10,.svc,.cluster.local,nextcloud,nextcloud-postgresql,mosquitto,frigate,jellyfin,radarr,sonarr,prowlarr,qbittorrent,seerr,open-webui,open-webui-redis,open-webui-pipelines,llama-cpp,linkwarden,linkwarden-postgresql,linkwarden-meilisearch,immich-server,immich-machine-learning,immich-postgresql,immich-valkey,authelia,ntfy,grafana,prometheus,loki,headlamp,filebrowser,navidrome,opodsync,freshrss,fmd,fmd-stats,flaresolverr,syncthing,d4ta-home,d4ta-flow,d4ta-tags,d4ta-watxt,d4ta-dscpln,d4ta-blocker,logtfy,renovate,crowdsec-service,crowdsec-agent-service,crowdsec-appsec-service,cert-manager-webhook,egress-proxy
+localhost,127.0.0.1,::1,10.0.0.0/8,10.99.0.1,{{ .Values.platform.hosts.bigpc }},172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10,.svc,.cluster.local,nextcloud,nextcloud-postgresql,mosquitto,frigate,jellyfin,radarr,sonarr,prowlarr,qbittorrent,seerr,open-webui,open-webui-redis,open-webui-pipelines,llama-cpp,linkwarden,linkwarden-postgresql,linkwarden-meilisearch,immich-server,immich-machine-learning,immich-postgresql,immich-valkey,authelia,ntfy,grafana,prometheus,loki,headlamp,filebrowser,navidrome,opodsync,freshrss,fmd,fmd-stats,flaresolverr,syncthing,d4ta-home,d4ta-flow,d4ta-tags,d4ta-watxt,d4ta-dscpln,d4ta-blocker,logtfy,renovate,crowdsec-service,crowdsec-agent-service,crowdsec-appsec-service,cert-manager-webhook,egress-proxy,tvtrack
 {{- end -}}
 
 {{- define "infra.proxyEnv" -}}

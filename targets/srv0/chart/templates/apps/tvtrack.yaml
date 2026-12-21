@@ -1,0 +1,173 @@
+# TVTrack: native Deployment/Service + static NFS PV/PVC (Kata microVM, strict egress proxy).
+# SQLite runs in rollback-journal mode (SQLITE_JOURNAL_MODE=DELETE) because WAL
+# is unsafe on NFS. The dedicated mapped export keeps virtiofsd's host-root I/O
+# working for the non-root app (UID 1000).
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: tvtrack-secrets
+  namespace: apps
+type: Opaque
+stringData:
+  TMDB_API_KEY: {{ .Values.tvtrack.tmdbApiKey | quote }}
+  SESSION_SECRET: {{ .Values.tvtrack.sessionSecret | quote }}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: tvtrack-data-pv
+  labels:
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    meta.helm.sh/release-name: {{ .Release.Name }}
+    meta.helm.sh/release-namespace: {{ .Release.Namespace }}
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#tvtrack-data#tvtrack-data-pv#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /tvtrack-data
+      onDelete: retain
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: tvtrack-data-pvc
+    namespace: apps
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tvtrack-data-pvc
+  namespace: apps
+  labels:
+    auto-backup: "true"
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: nfs-apps
+  volumeName: tvtrack-data-pv
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tvtrack
+  namespace: apps
+  labels:
+    app: tvtrack
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: tvtrack
+  template:
+    metadata:
+      labels:
+        app: tvtrack
+        egress-proxy: "true"
+      annotations:
+        checksum/tvtrack-secrets: {{ printf "%s|%s" .Values.tvtrack.tmdbApiKey .Values.tvtrack.sessionSecret | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      runtimeClassName: kata-qemu-runtime-rs
+      securityContext:
+        runAsUser: {{ .Values.platform.uid }}
+        runAsGroup: {{ .Values.platform.uid }}
+        runAsNonRoot: true
+        seLinuxOptions:
+          level: s0
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: main
+          image: ghcr.io/imranr98/tvtrack:latest@sha256:473442e133656ce93a65251da75d673b94e52c2c55c473c448790f76f299c5cc
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: NODE_USE_ENV_PROXY
+              value: "1"
+            - name: PORT
+              value: "3000"
+            - name: DATABASE_PATH
+              value: /data/tvtrack.db
+            - name: SQLITE_JOURNAL_MODE
+              value: DELETE
+            - name: JELLYFIN_URL
+              value: http://jellyfin.apps.svc.cluster.local:8096
+            - name: TZ
+              value: {{ .Values.platform.timezone | quote }}
+            - name: TMDB_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: tvtrack-secrets
+                  key: TMDB_API_KEY
+            - name: SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: tvtrack-secrets
+                  key: SESSION_SECRET
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-env
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 60
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          {{- include "infra.resources" (dict "tier" "medium") | nindent 10 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: tvtrack-data-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tvtrack
+  namespace: apps
+  labels:
+    app: tvtrack
+spec:
+  selector:
+    app: tvtrack
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http

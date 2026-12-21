@@ -447,3 +447,9 @@ tag5:
     publicKey: "change_me"
     privateKey: "change_me"
     subject: "mailto:you@example.com"
+
+tvtrack:
+  # TMDB v3 API key from https://www.themoviedb.org/settings/api
+  tmdbApiKey: "change_me"
+  # Signs the app's session cookies.
+  sessionSecret: "change_me" # openssl rand -hex 32

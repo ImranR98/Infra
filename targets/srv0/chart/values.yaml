@@ -331,6 +331,10 @@ edge:
       exposure: public
       internal: api@internal
       middlewares: [crowdsec-bouncer, geoblock, forwardauth-authelia, admin-ratelimit]
+    tvtrack:
+      exposure: public
+      service: {name: tvtrack, namespace: apps, port: 3000}
+      middlewares: [crowdsec-bouncer, geoblock]
     tv:
       exposure: public
       service: {name: jellyfin, namespace: apps, port: 8096}
