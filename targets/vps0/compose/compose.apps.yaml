@@ -114,6 +114,8 @@ services:
       - BASE_URL=https://plausible.$BASE_SERVICES_DOMAIN
       - SECRET_KEY_BASE=$PLAUSIBLE_SECRET_KEY
       - TOTP_VAULT_KEY=$PLAUSIBLE_TOTP_VAULT_KEY
+      - DATABASE_URL=postgres://postgres:${PLAUSIBLE_DB_PASSWORD}@plausible-db:5432/plausible_db
+      - CLICKHOUSE_DATABASE_URL=http://plausible-events-db:8123/plausible_events_db
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.plausible.rule=Host(`plausible.$BASE_SERVICES_DOMAIN`) && !PathRegexp(`^/[^/]+/export`)"
