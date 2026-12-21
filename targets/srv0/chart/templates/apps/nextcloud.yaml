@@ -191,3 +191,17 @@ spec:
   ports:
     - port: 80
       targetPort: 80
+---
+# Kept for existing Nextcloud installs whose config.php still names this host.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nextcloud-postgresql
+  namespace: apps
+spec:
+  selector:
+    app: nextcloud
+  ports:
+    - protocol: TCP
+      port: 5432
+      targetPort: 5432
