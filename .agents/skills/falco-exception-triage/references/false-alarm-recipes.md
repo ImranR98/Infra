@@ -83,7 +83,7 @@ image does not trip it.
     exceptions: append
 ```
 
-Use `renovate-` (not just `renovate-daily-`) so the daily job is
+Use the `renovate-` prefix so the scheduled job is
 covered. The `proc.exe` prefix keeps the Critical rule active for any other
 binary dropped into a Renovate pod.
 

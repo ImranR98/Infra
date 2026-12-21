@@ -12,7 +12,7 @@ container digest.
 
 ## Decision
 
-- Renovate runs as the scheduled `renovate-daily` CronJob in `base`; app repos
+- Renovate runs as the scheduled `renovate` CronJob in `base`; app repos
   extend `renovate-preset.json` and auto-merge non-major updates after their
   required `test` check. Majors wait on the Dependency Dashboard.
 - **Infra PRs are never auto-merged:** review, validate, merge, then deploy.

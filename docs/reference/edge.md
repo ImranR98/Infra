@@ -70,9 +70,8 @@ edge-tls`.
 Middleware CRs live in `edge`:
 `geoblock`, `crowdsec-bouncer`, `crowdsec-bouncer-no-appsec`,
 `forwardauth-authelia`, `local-no-store`, `private-access`, `hsts`, plus
-rate-limit middlewares in `rate-limits.yaml` and any values-defined helpers
-(such as `nextcloud-hsts`). Route-level composition uses these names in
-`edge.routes`.
+rate-limit middlewares in `rate-limits.yaml`. Route-level composition uses
+these names in `edge.routes`.
 
 - **Authelia:** structural access rules in charts; personal users/groups in
   `config/srv0/values.yaml` (srv0) and `config/vps0/authelia/` (vps0, rendered

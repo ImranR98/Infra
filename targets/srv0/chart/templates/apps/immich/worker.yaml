@@ -49,8 +49,10 @@ spec:
               drop: [ALL]
             seccompProfile:
               type: RuntimeDefault
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-env
           env:
-{{ include "infra.proxyEnv" . | indent 12 }}
             - name: NODE_USE_ENV_PROXY
               value: "1"
             - name: DB_HOSTNAME

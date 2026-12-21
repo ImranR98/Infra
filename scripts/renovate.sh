@@ -1,12 +1,14 @@
 #!/bin/bash
 # DESC: Run Renovate manually for apps, Infra, or both — opens update PRs on
-# GitHub. The scheduled runner is the pure renovate-daily CronJob.
+# GitHub. The scheduled runner is the pure renovate CronJob.
 set -euo pipefail
 
 # shellcheck source=scripts/common.sh
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"
 # shellcheck disable=SC1091
 . "$INFRA_ROOT/scripts/repos.sh"
+# shellcheck disable=SC1091
+. "$INFRA_ROOT/targets/srv0/chart/files/renovate-env.sh"
 
 selection=all
 if [ $# -gt 0 ]; then
@@ -37,17 +39,6 @@ if [ -n "${DOCKERHUB_USER:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
     export RENOVATE_HOST_RULES
 fi
 export RENOVATE_REPOSITORIES="$repos"
-export RENOVATE_ONBOARDING=false
-export RENOVATE_REQUIRE_CONFIG=required
-
-if [ -z "${RENOVATE_CACHE_TTL_OVERRIDE:-}" ]; then
-    # shellcheck disable=SC2089 # JSON literal, not shell quoting
-    printf -v RENOVATE_CACHE_TTL_OVERRIDE '%s' '{"datasource-docker-hub-cache":10080}'
-fi
-# shellcheck disable=SC2090 # JSON literal, not shell quoting
-export RENOVATE_CACHE_TTL_OVERRIDE
-export RENOVATE_DOCKER_MAX_PAGES="${RENOVATE_DOCKER_MAX_PAGES:-10}"
-export LOG_LEVEL="${LOG_LEVEL:-info}"
 
 GIT_NAME="$(git -C "$INFRA_ROOT" config user.name 2>/dev/null || true)"
 GIT_EMAIL="$(git -C "$INFRA_ROOT" config user.email 2>/dev/null || true)"

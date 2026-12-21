@@ -2,7 +2,7 @@
 # DESC: Shared repository lists and local Renovate credentials. Sourced by
 # renovate.sh and the renovate helpers so the app set and token are
 # defined exactly once. The values live in config/srv0/values.yaml — the same
-# values the scheduled renovate-daily CronJob renders into its secret
+# values the scheduled renovate CronJob renders into its secret
 # (gitignored; template: targets/srv0/config_template/values.yaml).
 # shellcheck source=scripts/common.sh
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/common.sh"

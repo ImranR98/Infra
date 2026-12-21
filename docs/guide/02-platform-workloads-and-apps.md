@@ -38,12 +38,10 @@ default by the K3s scripts (`--skip-kata` opts out), pinned by `KATA_VERSION` in
 inert until `kata-runtime.sh install` runs on every Kata-labelled node and the
 microVM workloads restart.
 
-MicroVM pods are the bundled suites (`linkwarden`, `nextcloud`, `open-webui`,
-`arr-stack`) and selected single apps (`fmd`, `freshrss`, `navidrome`,
-`opodsync`, `tvtrack`, the Immich API server, `ntfy`). HostPath, hostNetwork,
-host-device/GPU, and host-service workloads stay on runc: Jellyfin, the Immich
-GPU worker/ML, qBittorrent, FileBrowser/D4TA, Syncthing, Authelia, and hardware
-workloads.
+Each app template declares its own `runtimeClassName`; the current microVM
+app set is recorded in
+[decision 0012](../decisions/0012-kata-microvm-boundary.md). HostPath,
+hostNetwork, host-device/GPU, and host-service workloads stay on runc.
 
 Tradeoffs you should know:
 
@@ -62,17 +60,14 @@ or relabel host paths.
 
 ## Namespaces and Pod Security Admission
 
-| Namespace | PSA enforce | What lives there |
-|---|---|---|
-| `base` | `baseline` | cert-manager, Authelia, Grafana, Prometheus, Loki, ntfy, egress-proxy, Renovate |
-| `apps` | `baseline` | baseline-compliant app workloads |
-| `platform` | `privileged` | NFS server, Falco, device plugin, remote-access VPN, health exporter, CrowdSec, Alloy/observability collectors, local-path provisioner |
-| `apps-privileged` | `privileged` | D4TA, Home Assistant, FileBrowser, Frigate, Mosquitto, OpenCanary, qBittorrent, Syncthing |
-| `edge` | `privileged` | Traefik (hostPorts) and edge routing/certificate resources |
-| `kube-system`, `system-upgrade` | `privileged` | system workloads and upgrade jobs |
+`base` and `apps` enforce PSA `baseline`; `platform` and `apps-privileged` are
+the privileged workload-exception namespaces; `edge` is privileged for Traefik
+hostPorts; `kube-system` and `system-upgrade` are system exceptions. See the
+[Platform reference](../reference/platform.md#releases-and-namespaces) for the
+namespace table.
 
-`platform` and `apps-privileged` are the finite workload-exception namespaces;
-`edge` is privileged only because Traefik needs hostPorts. New workloads that
+Keep the workload-exception namespaces finite; `edge` is privileged only
+because Traefik needs hostPorts. New workloads that
 need host namespaces, hostPath, hostPorts, added capabilities, `spc_t`, or a
 root init path go in an exception namespace, never back into `base`/`apps`.
 Syncthing is the intentional `hostNetwork` app (LAN discovery); see the

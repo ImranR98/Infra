@@ -52,8 +52,6 @@ metadata:
 type: Opaque
 stringData:
   oidc-client-secret: "{{ .Values.authelia.oidcClients.filebrowser.clientSecret }}"
-  # Retained for recovery only; the app reads the key persisted in its SQLite DB.
-  jwt-token-secret: "{{ .Values.filebrowser.jwtTokenSecret }}"
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -86,7 +84,7 @@ spec:
         app: filebrowser
         egress-proxy: "true"
       annotations:
-        checksum/config: {{ printf "%s%s%s" (include "filebrowser.config" .) .Values.authelia.oidcClients.filebrowser.clientSecret .Values.filebrowser.jwtTokenSecret | sha256sum }}
+        checksum/config: {{ printf "%s%s" (include "filebrowser.config" .) .Values.authelia.oidcClients.filebrowser.clientSecret | sha256sum }}
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -128,7 +126,9 @@ spec:
               add:
                 # The image runs as UID 1000 but binds :80.
                 - NET_BIND_SERVICE
-          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-env
           env:
             # The image bakes FILEBROWSER_CONFIG; point it at our ConfigMap.
             - name: FILEBROWSER_CONFIG

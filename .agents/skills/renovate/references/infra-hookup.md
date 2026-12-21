@@ -9,7 +9,7 @@ for layout/deploy/safety rules. Never read or print secrets from `config/`.
 One repository-list source:
 
 - `targets/srv0/chart/templates/base/services/renovate.yaml` — 6-hourly
-  `renovate-daily` CronJob; renders `RENOVATE_REPOSITORIES` from
+  `renovate` CronJob; renders `RENOVATE_REPOSITORIES` from
   `INFRA_REPO`/`APP_REPOS`; notifier reads the same env.
 - `scripts/renovate.sh` — local/on-demand runner sourcing `scripts/repos.sh`
   (same values file).
@@ -85,7 +85,7 @@ Use GitHub UI/API with existing token (never echo it). Shapes:
 After app CI + `renovate.json` merge:
 
 ```bash
-kubectl -n base create job --from=cronjob/renovate-daily "renovate-manual-$(date +%s)"
+kubectl -n base create job --from=cronjob/renovate "renovate-manual-$(date +%s)"
 # or locally:
 bash scripts/renovate.sh
 ```

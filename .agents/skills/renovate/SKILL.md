@@ -104,7 +104,7 @@ app PRs are work items too. Infra PRs are the human gate.
 
 ### Automation model
 
-- `renovate-daily` CronJob is a pure 6-hourly Renovate run; best-effort ntfy
+- `renovate` CronJob is a pure 6-hourly Renovate run; best-effort ntfy
   summary only.
 - App repos extend the shared preset: non-major updates (patch/minor/digest/
   pin/lockfile) auto-merge after required `test`; majors wait on the dashboard.
@@ -142,11 +142,11 @@ Tier assignment and research recipes: [references/pr-ops.md](references/pr-ops.m
 ### Phase 2 — Inventory and runner health
 
 ```bash
-bash .agents/skills/renovate/scripts/daily-health.sh
+bash .agents/skills/renovate/scripts/health.sh
 bash .agents/skills/renovate/scripts/list-prs.sh --recent 24
 ```
 
-`daily-health.sh`: 0 healthy/in-progress/recovered, 1 failed/stale/suspended/
+`health.sh`: 0 healthy/in-progress/recovered, 1 failed/stale/suspended/
 missing, 2 cannot determine. Pure Renovate run has no `==> [n/9]`; read
 `ERROR:`/`WARN:` and Job status; retry after failure is `RECOVERED`.
 
@@ -252,7 +252,7 @@ Run the verification checklist and dead-pod cleanup from
 [references/pr-ops.md](references/pr-ops.md). Never claim
 success from `helm upgrade` output alone.
 
-Report: daily-run verdict/errors; app PRs merged/held + whether Renovate or the
+Report: scheduled-run verdict/errors; app PRs merged/held + whether Renovate or the
 skill merged; published app images + Infra pin status; Infra merged PRs with
 old→new digest/targets/approval; deployed targets + verification + prune result;
 held PRs/reasons; major updates current→available with safety verdict; pending
@@ -261,7 +261,7 @@ alerts ("none" if clean).
 
 ## Helpers
 
-- `scripts/daily-health.sh` — pure Renovate CronJob health.
+- `scripts/health.sh` — pure Renovate CronJob health.
 - `scripts/list-prs.sh [--recent HOURS]` — all-repo PR inventory, recent
   merges, failed default-branch CI; shows each check name, `status`,
   `stability`, `major`.

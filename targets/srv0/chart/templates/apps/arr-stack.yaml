@@ -223,8 +223,10 @@ spec:
               type: RuntimeDefault
           ports:
             - {name: http, containerPort: 5055}
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-env
           env:
-{{ include "infra.proxyEnv" . | indent 12 }}
             - {name: NODE_USE_ENV_PROXY, value: "1"}
             - {name: TZ, value: "{{ .Values.platform.timezone }}"}
           readinessProbe:

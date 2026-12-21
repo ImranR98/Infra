@@ -54,7 +54,8 @@ See the [glossary](../glossary.md#configuration-and-secrets) for the terms.
 
 ## Validation
 
-`bash scripts/validate.sh <TARGET>` runs the preflight checks. It verifies:
+`bash scripts/validate.sh <TARGET>` (implemented in `scripts/validate.py`) runs
+the preflight checks. It verifies:
 
 - config mirrors the template with no placeholders and complete keys;
 - chart values ownership and the D4TA ingress contract;
@@ -67,7 +68,7 @@ See the [glossary](../glossary.md#configuration-and-secrets) for the terms.
 
 CI (`.github/workflows/validate.yml`) runs validation for `srv0` and `vps0`,
 plus the Renovate config validator, actionlint, and `git diff --check`. Local
-validation is useful but optional; validation never reads real secrets.
+validation is useful but optional; validation never prints secret values.
 
 ## How `srv0` deploys
 
@@ -132,7 +133,7 @@ sidecar is managed directly with Docker Compose.
 
 ## Updates and Renovate
 
-Renovate runs as the scheduled `renovate-daily` CronJob in `base` and opens PRs
+Renovate runs as the scheduled `renovate` CronJob in `base` and opens PRs
 for image/chart/tool updates. **Infra PRs are never auto-merged:** review,
 merge, then deploy. App repositories auto-merge non-major updates after their
 required `test` check; majors wait on the Dependency Dashboard.

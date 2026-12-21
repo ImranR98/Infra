@@ -52,7 +52,6 @@ acl d4ta_dst dstdomain .ntfy.sh .googleapis.com .push.apple.com .push.services.m
 http_access deny !Safe_ports
 http_access deny CONNECT !SSL_ports
 http_access deny telemetry_dst
-{{- if eq .Values.platform.network.egressProxyMode "enforce" }}
 # Broad apps: arbitrary HTTP/HTTPS; still logged and telemetry-blocked.
 http_access allow broad_port
 # Strict apps: shared baseline plus their group.
@@ -72,11 +71,6 @@ http_access allow strict_port logtfy_dst
 http_access allow strict_port headlamp_dst
 http_access allow strict_port homeassistant_alerts_dst
 http_access allow strict_port d4ta_dst
-{{- else }}
-# Log-only observation: both listeners allow every destination except
-# telemetry. Apps keep direct egress as a fallback until enforcement.
-http_access allow all
-{{- end }}
 http_access deny all
 
 cache deny all

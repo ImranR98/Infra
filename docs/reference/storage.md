@@ -70,27 +70,16 @@ The six `no_root_squash` and six mapped `root_squash` exports are the only
 approved exceptions to `/exports/apps`'s `root_squash`. Do not add another
 without reviewing the app entrypoint and updating security notes.
 
-Dedicated PV/PVC pairs include: `nextcloud-data`/`-db`,
-`linkwarden-data`/`-db`/`-meili`, `freshrss-extensions`,
-`open-webui-pipelines-pv/pvc`, `immich-library-nfs-pv/pvc`,
-`immich-external-media-pv/pvc`, `remote-access-amneziawg-pv/pvc`, and
-`tvtrack-data-pv/pvc`. Their templates are in
-`chart/templates/apps/{nextcloud,linkwarden,freshrss,open-webui,tvtrack}.yaml`,
-`apps/immich/storage.yaml`, and `base/services/vpn.yaml`.
+Each dedicated export has a matching static PV/PVC pair in the owning app
+template or `base/services/vpn.yaml`; those templates are authoritative.
 
 ## Backup labels and excludes
 
 - `auto-backup: "true"` on a PVC opts its state into D4TA State Backups.
 - `backup.infra/exclude: "path1 path2"` skips rebuildable directories/files.
-- Current labelled state includes apps such as ntfy, arr-stack PVCs, fmd/fmd-stats,
-  FreshRSS data, Frigate config (not recordings), Home Assistant config,
-  Immich DB, Jellyfin config (not media), Linkwarden data + DB (the Meilisearch
-  PVC is not labelled `auto-backup` in the chart; check whether that is
-  intentional before relying on it), Nextcloud data + DB, opodsync,
-  qBittorrent config, Syncthing config, D4TA data, tvtrack data (see each
-  template for the exact label/exclude set).
-- Do not rely on this list as an inventory; the chart PVC templates are
-  authoritative and validation/backup discovery follow labels.
+- The chart PVC templates are the authoritative backup inventory; validation
+  and backup discovery follow these labels. Leave replaceable bulk data
+  unlabelled and exclude rebuildable caches.
 
 Snapshots: newest two under `state_backups/snapshots/<UTC_TIMESTAMP>/` with
 `app-data/`, `db-dumps/<NS>/<PVC>/`, `compose/<SRV0|VPS0>/`, and `manifest`;

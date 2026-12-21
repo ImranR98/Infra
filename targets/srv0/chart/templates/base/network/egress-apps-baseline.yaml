@@ -1,5 +1,4 @@
 {{- $lanCidr := required "platform.network.lanCidr must be set in config/srv0/values.yaml" .Values.platform.network.lanCidr -}}
-{{- $enforceProxy := eq .Values.platform.network.egressProxyMode "enforce" -}}
 {{- $namespaces := list
     (dict "ns" "apps" "peerNs" .Values.platform.network.namespaces.appsPrivileged "exclusions" (list))
     (dict "ns" .Values.platform.network.namespaces.appsPrivileged "peerNs" "apps" "exclusions" (list "opencanary"))
@@ -160,9 +159,9 @@ spec:
         - protocol: TCP
           port: 3000
 ---
-# Public internet access. In enforce mode, proxy-opted-in pods and Home
-# Assistant (which uses its chart's stable labels) are excluded from direct
-# egress; the proxy policy below grants them the forward proxy path.
+# Public internet access. Proxy-opted-in pods and Home Assistant (which uses
+# its chart's stable labels) are excluded from direct egress; the proxy policy
+# below grants them the forward proxy path.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -170,7 +169,6 @@ metadata:
   namespace: {{ $n.ns }}
 spec:
   podSelector:
-{{- if or $exclusions $enforceProxy }}
     matchExpressions:
 {{- range $exclusions }}
       - key: app
@@ -178,7 +176,6 @@ spec:
         values:
           - {{ . }}
 {{- end }}
-{{- if $enforceProxy }}
       - key: egress-proxy
         operator: NotIn
         values:
@@ -187,9 +184,6 @@ spec:
         operator: NotIn
         values:
           - home-assistant
-{{- end }}
-{{- else }} {}
-{{- end }}
   policyTypes:
     - Egress
   egress:
@@ -214,8 +208,8 @@ spec:
         - protocol: TCP
           port: 5230
 ---
-# Forward proxy access. In log-only mode every app may use it while direct
-# egress remains as fallback; in enforce mode only opted-in pods may reach it.
+# Forward proxy access. Only pods that opt in with the label may reach it;
+# they have no direct internet egress above and use Squid's allowlists.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -223,19 +217,8 @@ metadata:
   namespace: {{ $n.ns }}
 spec:
   podSelector:
-{{- if $enforceProxy }}
     matchLabels:
       egress-proxy: "true"
-{{- else if $exclusions }}
-    matchExpressions:
-{{- range $exclusions }}
-      - key: app
-        operator: NotIn
-        values:
-          - {{ . }}
-{{- end }}
-{{- else }} {}
-{{- end }}
   policyTypes:
     - Egress
   egress:

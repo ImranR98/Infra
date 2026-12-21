@@ -132,7 +132,9 @@ spec:
             timeoutSeconds: 5
             failureThreshold: 3
             initialDelaySeconds: 15
-          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-env
           env:
             - name: NEXTCLOUD_ADMIN_USER
               valueFrom:

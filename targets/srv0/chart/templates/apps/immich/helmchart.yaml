@@ -86,8 +86,10 @@ spec:
               # API-only worker in the Kata microVM; the GPU worker below
               # keeps the VAAPI device.
               {{- include "infra.resources" (dict "tier" "xlarge" "cpu" "200m") | nindent 14 }}
+              envFrom:
+                - configMapRef:
+                    name: egress-proxy-env
               env:
-{{ include "infra.proxyEnvMap" . | indent 16 }}
                 NODE_USE_ENV_PROXY: "1"
                 IMMICH_WORKERS_INCLUDE: api
                 # Some external-library JPEGs are truncated at the tail but
@@ -119,8 +121,10 @@ spec:
                     - ALL
                 seccompProfile:
                   type: RuntimeDefault
+              envFrom:
+                - configMapRef:
+                    name: egress-proxy-env
               env:
-{{ include "infra.proxyEnvMap" . | indent 16 }}
                 # Phoenix-class iGPU: without the gfx1100 ISA target the CLIP
                 # text model segfaults the ML worker.
                 HSA_OVERRIDE_GFX_VERSION: "11.0.0"

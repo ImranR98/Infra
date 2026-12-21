@@ -2,9 +2,9 @@
 # Scheduled Renovate runner. One Renovate pass over the Infra and app repos;
 # it does not merge or wait. Renovate auto-merges non-major app updates after
 # their test check, and all Infra PRs are handled manually by the
-# renovate skill. The runner mounts only two small chart files (a run
-# wrapper and the PR notifier), not the Infra checkout; it needs the token,
-# repo list, Docker Hub host rules, git author, and the ntfy write token.
+# renovate skill. The runner mounts only small chart files (run wrapper,
+# shared defaults, and PR notifier), not the Infra checkout; it needs the
+# token, repo list, Docker Hub host rules, git author, and ntfy token.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -30,6 +30,8 @@ metadata:
 data:
   run.sh: |-
 {{ .Files.Get "files/renovate-run.sh" | indent 4 }}
+  renovate-env.sh: |-
+{{ .Files.Get "files/renovate-env.sh" | indent 4 }}
   renovate-notify.js: |-
 {{ .Files.Get "files/renovate-notify.js" | indent 4 }}
 ---
@@ -47,7 +49,7 @@ stringData:
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: renovate-daily
+  name: renovate
   namespace: base
 spec:
   schedule: "0 */6 * * *"
@@ -100,25 +102,6 @@ spec:
                     secretKeyRef:
                       name: renovate-secrets
                       key: gitAuthor
-                - name: RENOVATE_PLATFORM
-                  value: github
-                - name: RENOVATE_AUTODISCOVER
-                  value: "false"
-                - name: RENOVATE_ONBOARDING
-                  value: "false"
-                - name: RENOVATE_REQUIRE_CONFIG
-                  value: required
-                - name: RENOVATE_CACHE_TTL_OVERRIDE
-                  value: '{"datasource-docker-hub-cache":10080}'
-                # Docker Hub caps anonymous tag pagination at 1,000 tags; page
-                # 11 returns 403 and Renovate then falls back to the registry
-                # tag list. Stop at the last page that answers instead of
-                # triggering that fallback. dockerMaxPages is globalOnly, so it
-                # must be set here (and in scripts/renovate.sh for local runs).
-                - name: RENOVATE_DOCKER_MAX_PAGES
-                  value: "10"
-                - name: LOG_LEVEL
-                  value: info
                 - name: NTFY_URL
                   value: "http://ntfy.base.svc.cluster.local:3000"
                 - name: NTFY_TOPIC

@@ -1,8 +1,11 @@
 #!/bin/bash
 # DESC: Scheduled Renovate entrypoint — run the pass, then notify about the
-# deps PRs it opened or refreshed. Mounted into the renovate-daily CronJob
+# deps PRs it opened or refreshed. Mounted into the renovate CronJob
 # from the renovate-scripts ConfigMap.
 set -uo pipefail
+
+# shellcheck source=targets/srv0/chart/files/renovate-env.sh
+source /opt/renovate/renovate-env.sh
 
 start="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 

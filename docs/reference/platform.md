@@ -51,10 +51,9 @@ exist but are not in the target table.
   SELinux policy module or relabel host paths. A merged `KATA_VERSION` Renovate
   PR requires running `install` on each Kata-labelled node and restarting
   microVM workloads.
-- MicroVM pods: bundled `linkwarden`, `nextcloud`, `open-webui`, `arr-stack`;
-  single `fmd`, `freshrss`, `navidrome`, `opodsync`, `tvtrack`, `immich-server`,
-  `ntfy`. Immich's GPU worker/ML and Jellyfin, FileBrowser/D4TA, qBittorrent,
-  Syncthing, Authelia, and hardware workloads stay on runc.
+- The current microVM app set is recorded in
+  [decision 0012](../decisions/0012-kata-microvm-boundary.md); each app template
+  declares its `runtimeClassName`.
 - Validation rejects privileged settings on rendered native microVM workloads;
   pods defined inside HelmChart `valuesContent` (Immich) are verified after
   rollout instead.

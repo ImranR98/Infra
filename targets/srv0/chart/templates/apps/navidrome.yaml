@@ -90,7 +90,9 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
-          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-env
           env:
             - name: ND_SCANSCHEDULE
               value: "1h"

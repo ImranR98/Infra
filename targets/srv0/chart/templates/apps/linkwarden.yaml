@@ -150,14 +150,22 @@ spec:
             timeoutSeconds: 5
             failureThreshold: 3
             initialDelaySeconds: 15
-          {{- include "infra.proxyEnvFromBroad" . | nindent 10 }}
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-broad-env
           env:
             - name: NODE_USE_ENV_PROXY
               value: "1"
             - name: PROXY
-              value: {{ include "infra.proxyBroadUrl" . | quote }}
+              valueFrom:
+                configMapKeyRef:
+                  name: egress-proxy-broad-env
+                  key: HTTPS_PROXY
             - name: PROXY_BYPASS
-              value: {{ include "infra.noProxy" . | quote }}
+              valueFrom:
+                configMapKeyRef:
+                  name: egress-proxy-broad-env
+                  key: NO_PROXY
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:

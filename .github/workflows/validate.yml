@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends shellcheck jq
-          python3 -m pip install --user yamllint
+          python3 -m pip install --user yamllint pyyaml
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
           helm_version=$(sed -n 's/^HELM_VERSION="\([^"]*\)"/\1/p' scripts/prereqs.sh)

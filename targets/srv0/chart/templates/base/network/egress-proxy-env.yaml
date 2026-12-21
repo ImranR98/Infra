@@ -1,11 +1,18 @@
 # Shared proxy environment for app containers, copied to both app namespaces.
 #
-# Native Deployments consume these with envFrom (include "infra.proxyEnvFrom");
-# Helm chart apps inject the same values through env/extraEnv fields. Strict
-# apps use egress-proxy-env (:3128 allowlist); apps that fetch arbitrary
-# destinations use egress-proxy-broad-env (:3129).
-{{- $root := . -}}
-{{- range $ns := list "apps" $root.Values.platform.network.namespaces.appsPrivileged }}
+# Native Deployments consume these with envFrom; Helm chart apps inject the
+# same ConfigMap keys through env/envFrom. Strict apps use egress-proxy-env
+# (:3128 allowlist); apps that fetch arbitrary destinations use
+# egress-proxy-broad-env (:3129).
+#
+# NO_PROXY covers cluster and LAN names/ranges so app-to-app and ingress
+# traffic stays direct; public home-domain hosts are intentionally reached
+# through the proxy. It lists the public-exposure hub IP (10.99.0.1) and
+# platform.hosts.bigpc exactly: Node's EnvHttpProxyAgent does not treat CIDR
+# entries as host bypasses, and D4TA FL0W reaches the archive agents on
+# 10.99.0.1:8788 and platform.hosts.bigpc:8788.
+{{- $noProxy := printf "localhost,127.0.0.1,::1,10.0.0.0/8,10.99.0.1,%s,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10,.svc,.cluster.local,nextcloud,mosquitto,frigate,jellyfin,radarr,sonarr,prowlarr,qbittorrent,seerr,open-webui,llama-cpp,linkwarden,immich-server,immich-machine-learning,immich-postgresql,immich-valkey,authelia,ntfy,grafana,prometheus,loki,headlamp,filebrowser,navidrome,opodsync,freshrss,fmd,fmd-stats,flaresolverr,syncthing,d4ta-home,d4ta-flow,d4ta-tags,d4ta-watxt,d4ta-dscpln,d4ta-blocker,logtfy,renovate,crowdsec-service,crowdsec-agent-service,crowdsec-appsec-service,cert-manager-webhook,egress-proxy,tvtrack" .Values.platform.hosts.bigpc -}}
+{{- range $ns := list "apps" .Values.platform.network.namespaces.appsPrivileged }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -13,12 +20,12 @@ metadata:
   name: egress-proxy-env
   namespace: {{ $ns }}
 data:
-  HTTP_PROXY: {{ include "infra.proxyUrl" $root | quote }}
-  HTTPS_PROXY: {{ include "infra.proxyUrl" $root | quote }}
-  http_proxy: {{ include "infra.proxyUrl" $root | quote }}
-  https_proxy: {{ include "infra.proxyUrl" $root | quote }}
-  NO_PROXY: {{ include "infra.noProxy" $root | quote }}
-  no_proxy: {{ include "infra.noProxy" $root | quote }}
+  HTTP_PROXY: "http://egress-proxy.base.svc.cluster.local:3128"
+  HTTPS_PROXY: "http://egress-proxy.base.svc.cluster.local:3128"
+  http_proxy: "http://egress-proxy.base.svc.cluster.local:3128"
+  https_proxy: "http://egress-proxy.base.svc.cluster.local:3128"
+  NO_PROXY: {{ $noProxy | quote }}
+  no_proxy: {{ $noProxy | quote }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -26,10 +33,10 @@ metadata:
   name: egress-proxy-broad-env
   namespace: {{ $ns }}
 data:
-  HTTP_PROXY: {{ include "infra.proxyBroadUrl" $root | quote }}
-  HTTPS_PROXY: {{ include "infra.proxyBroadUrl" $root | quote }}
-  http_proxy: {{ include "infra.proxyBroadUrl" $root | quote }}
-  https_proxy: {{ include "infra.proxyBroadUrl" $root | quote }}
-  NO_PROXY: {{ include "infra.noProxy" $root | quote }}
-  no_proxy: {{ include "infra.noProxy" $root | quote }}
+  HTTP_PROXY: "http://egress-proxy.base.svc.cluster.local:3129"
+  HTTPS_PROXY: "http://egress-proxy.base.svc.cluster.local:3129"
+  http_proxy: "http://egress-proxy.base.svc.cluster.local:3129"
+  https_proxy: "http://egress-proxy.base.svc.cluster.local:3129"
+  NO_PROXY: {{ $noProxy | quote }}
+  no_proxy: {{ $noProxy | quote }}
 {{- end }}

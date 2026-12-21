@@ -30,16 +30,9 @@ Provisioning files mount at `/etc/grafana/provisioning/alerting/`:
   (webhook to `http://ntfy.base.svc.cluster.local:3000/srv0_services_grafana`
   with write-only Bearer token and Grafana ntfy template).
 
-Alert groups and coverage (source is `grafana-rules.yaml`):
-
-| Group | Rules cover |
-|---|---|
-| `node` | I/O pressure, low root filesystem, node readiness/pressure |
-| `storage` | PVC Lost/Pending |
-| `certs` | cert-manager ready false / expiration window |
-| `jobs` | Renovate job freshness/failures; D4TA scheduled task failure/staleness |
-| `security` | Falco critical events, Falco warning events, Falco detection degraded/scrape/drop |
-| `workloads` | Deployment/StatefulSet/DaemonSet unavailable, container waiting/restarts/OOM, unschedulable pods, failed Jobs (excluding Renovate's job, covered by jobs group) |
+Alert rules and group coverage are defined in
+`chart/files/alerting/grafana-rules.yaml`; groups are `node`, `storage`,
+`certs`, `jobs`, `security`, and `workloads`.
 
 Operational notes:
 
@@ -113,5 +106,3 @@ variable; see [Inspect and troubleshoot](../how-to/inspect-and-troubleshoot.md).
   duplicate samples can be rejected.
 - Falco host eBPF does not see guest syscalls inside Kata microVMs. Triage
   exceptions with the `falco-exception-triage` skill and keep them scoped.
-- Loki's custom-rules comment may mention older retention; configured retention
-  is 180 days.

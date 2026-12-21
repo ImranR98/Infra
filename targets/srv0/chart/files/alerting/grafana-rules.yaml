@@ -15,7 +15,7 @@
 #   node: infra-node-io-pressure (NodeIoPressure), infra-filesystem-space-low (FilesystemSpaceLow), infra-node-unhealthy (NodeUnhealthy)
 #   storage: infra-pvc-problem (PVCProblem)
 #   certs: infra-certificate-unhealthy (CertificateUnhealthy)
-#   jobs: infra-renovate-daily-job-unhealthy (RenovateDailyJobUnhealthy), infra-d4ta-scheduled-task-failed (D4TAScheduledTaskFailed), infra-d4ta-task-stale (D4TATaskStale)
+#   jobs: infra-renovate-job-unhealthy (RenovateDailyJobUnhealthy), infra-d4ta-scheduled-task-failed (D4TAScheduledTaskFailed), infra-d4ta-task-stale (D4TATaskStale)
 #   security: infra-falco-critical-event (FalcoCriticalEvent), infra-falco-warning-event (FalcoWarningEvent), infra-falco-detection-degraded (FalcoDetectionDegraded)
 #   workloads: infra-kube-deployment-unavailable (KubeDeploymentUnavailable), infra-kube-statefulset-unavailable (KubeStatefulSetUnavailable), infra-kube-daemonset-unavailable (KubeDaemonSetUnavailable), infra-kube-container-problem (KubeContainerProblem), infra-kube-pod-unschedulable (KubePodUnschedulable), infra-kube-job-failed (KubeJobFailed)
 apiVersion: 1
@@ -254,7 +254,7 @@ groups:
     folder: Infra
     interval: 1m
     rules:
-      - uid: infra-renovate-daily-job-unhealthy
+      - uid: infra-renovate-job-unhealthy
         title: RenovateDailyJobUnhealthy
         condition: C
         data:
@@ -270,13 +270,13 @@ groups:
               editorMode: code
               expr: |
                 (
-                  (kube_job_status_failed{namespace="base",job_name=~"renovate-daily-.*"} > bool 0)
+                  (kube_job_status_failed{namespace="base",job_name=~"renovate-.*"} > bool 0)
                   and on(namespace, job_name)
-                    (kube_job_status_active{namespace="base",job_name=~"renovate-daily-.*"} == bool 0)
+                    (kube_job_status_active{namespace="base",job_name=~"renovate-.*"} == bool 0)
                   unless on(namespace, job_name)
-                    (kube_job_status_completion_time{namespace="base",job_name=~"renovate-daily-.*"} > bool 0)
+                    (kube_job_status_completion_time{namespace="base",job_name=~"renovate-.*"} > bool 0)
                 )
-                or (time() - kube_cronjob_status_last_successful_time{cronjob="renovate-daily"} > bool 93600)
+                or (time() - kube_cronjob_status_last_successful_time{cronjob="renovate"} > bool 93600)
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -292,7 +292,7 @@ groups:
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'Renovate daily job {{ $labels.namespace }}/{{ if $labels.job_name }}{{ $labels.job_name }}{{ else }}{{ $labels.cronjob }}{{ end }} failed or has not succeeded in 26 hours'
+          summary: 'Renovate job {{ $labels.namespace }}/{{ if $labels.job_name }}{{ $labels.job_name }}{{ else }}{{ $labels.cronjob }}{{ end }} failed or has not succeeded in 26 hours'
         labels:
           severity: warning
       - uid: infra-d4ta-scheduled-task-failed
@@ -713,7 +713,7 @@ groups:
                 uid: prometheus
               editorMode: code
               expr: |
-                kube_job_status_failed{namespace=~"apps|apps-privileged|base|kube-system|platform",job_name!~"renovate-daily-.*"} > bool 0
+                kube_job_status_failed{namespace=~"apps|apps-privileged|base|kube-system|platform",job_name!~"renovate-.*"} > bool 0
                 unless on(namespace, job_name)
                   kube_job_status_active{namespace=~"apps|apps-privileged|base|kube-system|platform"} > bool 0
                 unless on(namespace, job_name)

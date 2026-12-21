@@ -11,7 +11,8 @@ Each machine is bootstrapped at the OS/user level first. Install:
 - Docker Engine and the Compose v2 plugin (all Compose targets and the srv0
   public-exposure sidecar);
 - packages: `git`, `curl`, `jq`, `yq`, `python3`, PyYAML for `python3`
-  (`python3 -c 'import yaml'` must work for `scripts/kata-runtime.sh`),
+  (`python3 -c 'import yaml'` must work for `scripts/validate.py` and
+  `scripts/kata-runtime.sh`),
   `openssl`, `rsync`, `acl` (`setfacl`), the distro NFS client package
   (`nfs-utils`/`nfs-common`), and `wireguard-tools`;
 - optional local validation tools: `shellcheck`, `yamllint`;

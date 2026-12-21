@@ -102,8 +102,10 @@ spec:
       # Pinned to the chart's appVersion (chart tracks latest HA release) so
       # Renovate can manage bumps; a floating "stable" would only get digest-pinned.
       tag: 2026.12.3
+    envFrom:
+      - configMapRef:
+          name: egress-proxy-broad-env
     env:
-{{ include "infra.proxyEnvBroad" . | indent 6 }}
       # Talk to the filtered BlueZ-only proxy socket, not the host system bus.
       - name: DBUS_SYSTEM_BUS_ADDRESS
         value: unix:path=/run/ha-dbus-proxy/bus

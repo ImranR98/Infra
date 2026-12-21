@@ -30,14 +30,10 @@ owners causes permission errors; `fsGroup` cannot fix NFS root-squash opens.
 
 ## The storage layers
 
-| Layer | Backing | Use |
-|---|---|---|
-| `nfs-apps` | In-cluster NFS server, CSI `nfs.csi.k8s.io`, share `/apps` | Default RWX app data, Postgres, observability stores |
-| `local-apps` | `local-path-provisioner` on srv0 local disk | SQLite and POSIX workloads needing a real filesystem; RWO |
-| `hostpath` static PVs | Local PV with node affinity | Main tree, shared media, selected host paths |
-| `nfs` static PVs | Static NFS PV/PVC pairs (no StorageClass object) | Media/PV pairs such as Jellyfin and Navidrome |
-| Dedicated NFS exports | Per-app static PVs over `/exports/<app>` | Root-entrypoint and fixed-UID microVM state |
-| Compose binds | Per-target host binds | Compose state under `compose_live_state/` and selected home paths |
+Storage uses `nfs-apps` for shared RWX app data, `local-apps` for local
+SQLite/POSIX workloads, static `hostpath` PVs for host-owned data, and static
+`nfs`/dedicated exports for selected media and microVM state. See the
+[Storage reference](../reference/storage.md) for the class and export tables.
 
 Host paths are derived from `platform.paths` in the srv0 values (defaults are
 under `mainParent`). Real values live in gitignored config; scripts resolve the
@@ -48,21 +44,13 @@ deploy user's home even under sudo so restores do not land under root's home.
 `targets/srv0/chart/templates/base/storage/nfs-server.yaml` runs a single-replica
 NFS server built from `targets/srv0/nfs-server/`. It exports a pseudo-root
 `/exports`, read-only media, the dynamic RWX share `/exports/apps`
-(`root_squash`), and dedicated per-app exceptions. Client access is narrowed to
-the LAN CIDR plus the pod CIDR; never `*`.
+(`root_squash`). Client access is narrowed to the LAN CIDR plus the pod CIDR;
+never `*`.
 
-Reviewed dedicated exports:
-
-- `no_root_squash` for root-running entrypoints: `nextcloud`, `meili`,
-  `freshrss`, `remote-access`, `linkwarden-data`, `open-webui-pipelines`.
-- Mapped `root_squash` for fixed-UID data: `linkwarden-db` and `nextcloud-db`
-  (999), plus `arrstack-media`, `immich-library`, read-only `immich-media`, and
-  `tvtrack-data` (1000).
-- `/exports/apps` itself stays `root_squash`. New dynamically provisioned
-  `nfs-apps` claims get `mountPermissions: "0777"` from the StorageClass;
-  existing/static PVs may not carry that parameter.
-
-Full export and PV tables: [Storage reference](../reference/storage.md).
+Dedicated per-app exports are the reviewed exceptions for root-running
+entrypoints and fixed-UID microVM state. The export list in
+`targets/srv0/chart/files/nfs-exports.yaml` and the
+[Storage reference](../reference/storage.md) are authoritative.
 
 ## How a PVC becomes app state
 
@@ -98,9 +86,8 @@ a manifest. The newest two snapshots are kept; `latest` points at the newest.
 What gets backed up: opted-in app state, databases, Compose state, and the
 manifest. What does not: bulk/replaceable media, caches, rebuildable indexes,
 unlabelled volumes (such as recordings), and host-only data unless explicitly
-included. A label comment is not proof: check the actual claim template and
-verify the next run. The backup set currently includes state such as
-`tvtrack-data-pvc`; do not assume an older list from memory.
+included. A label comment is not proof: the chart PVC templates are
+authoritative; verify the next run.
 
 Syncthing replicates `state_backups/` (and the rest of the Infra tree) to
 trusted devices; see accepted risk AR-1 in the security reference. Snapshots are

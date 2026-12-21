@@ -93,12 +93,11 @@ only named allows.
 | `:3128` | Strict allowlist: only domains in the named ACL groups |
 | `:3129` | Broad listener for apps fetching arbitrary user URLs; telemetry blocked |
 
-`platform.network.egressProxyMode` is `log-only` or `enforce`. In `enforce`,
-pods labelled `egress-proxy: "true"` lose direct 80/443 egress and must use the
+Pods labelled `egress-proxy: "true"` lose direct 80/443 egress and must use the
 proxy environment variables; unlabelled pods stay direct. Proxy env ConfigMaps
 are rendered by the `srv0` chart (`egress-proxy-env` for strict,
-`egress-proxy-broad-env` for broad) into `apps` and `apps-privileged`. Apps use
-helpers in `_proxy.tpl` to inject them.
+`egress-proxy-broad-env` for broad) into `apps` and `apps-privileged`; pods
+consume them with `envFrom` or ConfigMap key references.
 
 Client modes:
 
@@ -111,9 +110,9 @@ Client modes:
   blocker, some hostNetwork/root services).
 
 `NO_PROXY` must include in-cluster Services, pod/service CIDRs, LAN/VPN and the
-public tunnel IP so internal traffic does not loop through Squid. Its exact
-list is generated from `_proxy.tpl`; the reference page summarizes how to add
-new entries. DNS filtering is **not** part of this proxy.
+public tunnel IP so internal traffic does not loop through Squid. Its list is
+defined in `egress-proxy-env.yaml`; `validate.sh` checks that every app Service
+is covered. DNS filtering is **not** part of this proxy.
 
 `bash scripts/egress-report.sh [since]` reads Squid logs and maps client pod
 IPs to app pods in both `apps` and `apps-privileged`, reporting
@@ -126,7 +125,7 @@ IPs to app pods in both `apps` and `apps-privileged`, reporting
 - **App-to-app call fails:** check both source egress (does the namespace allow
   that destination?) and destination ingress (is there an allow for that
   source?). Often the egress is open but the destination has no allow.
-- **Internet call fails after proxy mode change:** check proxy env injection,
+- **Internet call fails through the proxy:** check proxy env injection,
   `NO_PROXY`, the matching ACL group, and readiness (`:3128` only checks that
   listener, not `:3129`).
 - **HostNetwork app differs:** CNI policies do not apply; use host firewall and

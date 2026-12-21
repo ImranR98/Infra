@@ -1,5 +1,5 @@
 #!/bin/bash
-# DESC: Health-check the scheduled renovate-daily CronJob before PR triage.
+# DESC: Health-check the scheduled renovate CronJob before PR triage.
 # Prints the CronJob's last schedule/success, the newest Job's final status (including
 # manual reruns), each pod attempt's termination reason, and Renovate's
 # Error/Warning lines. The runner is a pure Renovate pass; there are no wrapper
@@ -7,14 +7,14 @@
 # Exit 0 = run healthy, in progress, or recovered by a retry/manual rerun;
 #      1 = failed, stale, suspended, or missing;
 #      2 = cannot determine (no kubectl/python3, or no cluster access).
-# Env: RENOVATE_NAMESPACE (base), RENOVATE_CRONJOB (renovate-daily),
+# Env: RENOVATE_NAMESPACE (base), RENOVATE_CRONJOB (renovate),
 #      RENOVATE_MAX_AGE_SECONDS (93600 = 26h, matches the Grafana stale alert).
 set -euo pipefail
 
 usage() {
     echo "Usage: $(basename "$0") [--help]"
     echo
-    echo "Reports the health of the scheduled renovate-daily CronJob on srv0."
+    echo "Reports the health of the scheduled renovate CronJob on srv0."
     echo "Run in the kubeconfig unlock session. Exit: 0 healthy/in progress/recovered,"
     echo "1 failed/stale/suspended/missing, 2 cannot determine."
 }
@@ -37,7 +37,7 @@ if ! command -v python3 >/dev/null 2>&1; then
     exit 2
 fi
 
-exec python3 - "${RENOVATE_NAMESPACE:-base}" "${RENOVATE_CRONJOB:-renovate-daily}" \
+exec python3 - "${RENOVATE_NAMESPACE:-base}" "${RENOVATE_CRONJOB:-renovate}" \
     "${RENOVATE_MAX_AGE_SECONDS:-93600}" <<'PY'
 import json
 import re

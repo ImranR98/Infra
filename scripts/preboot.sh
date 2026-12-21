@@ -22,9 +22,6 @@ git clone "${clone_args[@]}" "$repo_url" "$work_dir"
 setup_args=(bash "$work_dir/setup.sh" --user "$(id -un)")
 
 if [ "$module" = public-exposure ]; then
-    # Retire the superseded preboot module if it is still installed.
-    sudo rm -rf /usr/lib/dracut/modules.d/99frpc
-
     hub_host="$(config_env "$target" PUBLIC_EXPOSURE_HOST)"
     hub_port="$(config_env "$target" PUBLIC_EXPOSURE_PORT)"
     hub_port="${hub_port:-51822}"

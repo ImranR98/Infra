@@ -285,9 +285,8 @@ edge:
       service: {name: nextcloud, namespace: apps, port: 80}
       rules:
         - path: /heartbeat
-          middlewares: [nextcloud-hsts]
         - path: /
-          middlewares: [crowdsec-bouncer, geoblock, nextcloud-hsts]
+          middlewares: [crowdsec-bouncer, geoblock]
     ntfy:
       exposure: public
       service: {name: ntfy, namespace: base, port: 3000}

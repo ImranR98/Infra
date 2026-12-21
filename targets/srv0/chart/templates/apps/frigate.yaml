@@ -161,7 +161,9 @@ spec:
                 - CHOWN
                 - DAC_OVERRIDE
                 - FOWNER
-          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-env
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -263,7 +265,9 @@ spec:
             initialDelaySeconds: 30
             failureThreshold: 5
             timeoutSeconds: 10
-          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-env
           env:
             - name: FRIGATE_MQTT_PASSWORD
               valueFrom:

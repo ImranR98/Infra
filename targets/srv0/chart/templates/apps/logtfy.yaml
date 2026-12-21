@@ -137,7 +137,9 @@ spec:
             - name: config
               mountPath: /logtfy/config.json
               subPath: logtfy.json
-          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-env
           env:
             - name: KUBE_API_SERVER
               value: "https://kubernetes.default.svc"

@@ -97,7 +97,7 @@ Middleware order matters and is authoritative in `edge.routes`; do not copy a
 route list elsewhere. Available building blocks include `crowdsec-bouncer`,
 `crowdsec-bouncer-no-appsec` (used only for D4TA FL0W large uploads),
 `geoblock`, `forwardauth-authelia`, `admin-ratelimit`, `auth-ratelimit`,
-`ntfy-ratelimit`, `nextcloud-hsts`, `local-no-store`, and `jellyfin-ratelimit`.
+`ntfy-ratelimit`, `local-no-store`, and `jellyfin-ratelimit`.
 Add a new domain/hostname here, not in a per-app route file.
 
 TLS: `edge-certs.yaml` creates `edge-tls` via cert-manager HTTP-01. New SANs
@@ -147,7 +147,7 @@ Immich and Open WebUI also have declarative OIDC/group-mapping contracts; see
   exclusion.
 - **Rate limits:** per-IP Traefik limits protect Authelia API, ntfy, and admin
   dashboards; they complement CrowdSec/Authelia regulation, not replace it.
-- **Headers/HSTS:** `hsts`/`nextcloud-hsts` and `local-no-store` middlewares are
+- **Headers/HSTS:** `hsts` and `local-no-store` middlewares are
   defined in `edge`; follow the names used in `edge.routes`.
 
 ## End-to-end examples

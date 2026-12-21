@@ -218,7 +218,9 @@ spec:
                 - ALL
           image: jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
           imagePullPolicy: IfNotPresent
-          {{- include "infra.proxyEnvFrom" . | nindent 10 }}
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-env
           ports:
             - name: http
               containerPort: 8096

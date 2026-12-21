@@ -65,13 +65,13 @@ nodes Ready.
 
 Gather evidence:
 ```bash
-bash .agents/skills/renovate/scripts/daily-health.sh; echo "exit=$?"
+bash .agents/skills/renovate/scripts/health.sh; echo "exit=$?"
 bash .agents/skills/renovate/scripts/list-prs.sh --recent 24
 ```
-`daily-health.sh` reports CronJob last schedule/success, newest Job/pod
+`health.sh` reports CronJob last schedule/success, newest Job/pod
 attempts, Renovate `ERROR:`/`WARN:` lines (no `==> [n/9]` phases in pure run).
 Exit 2 → unlock kubeconfig (`scripts/kubeconfig-unlock.sh`). Manual:
-`kubectl -n base get cronjob renovate-daily`, `get jobs --sort-by=.metadata.creationTimestamp`,
+`kubectl -n base get cronjob renovate`, `get jobs --sort-by=.metadata.creationTimestamp`,
 `get pods -l app=renovate -o wide`, logs grep `^ ?(ERROR|WARN):`. Never paste
 whole logs/secrets.
 
@@ -115,7 +115,7 @@ red/stability-held/unapproved Infra PR, hand-edit digest, bypass check/protectio
 assume app checkout, print secrets/full logs.
 
 Rerun full Renovate (after cause fixed) via
-`kubectl -n base create job --from=cronjob/renovate-daily "renovate-daily-manual-$(date -u +%Y%m%d%H%M%S)"`
+`kubectl -n base create job --from=cronjob/renovate "renovate-manual-$(date -u +%Y%m%d%H%M%S)"`
 then logs; runner is CronJob image with env/Secret inputs only.
 
 ## Deploy & verify

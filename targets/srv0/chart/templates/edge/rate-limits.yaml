@@ -48,12 +48,3 @@ spec:
   rateLimit:
     average: 25
     burst: 50
----
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: nextcloud-hsts
-  namespace: edge
-spec:
-  headers:
-    stsSeconds: 15552000

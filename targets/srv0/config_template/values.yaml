@@ -72,13 +72,6 @@ platform:
     namespaces:
       platform: "platform"
       appsPrivileged: "apps-privileged"
-    # Egress-proxy phase:
-    #   log-only: allow every proxy destination and keep direct app egress as
-    #             a fallback while observing which apps honor the proxy.
-    #   enforce:  only pods labeled egress-proxy=true may use the proxy, and
-    #             direct 80/443 egress is removed from those pods; Squid
-    #             applies its allowlist.
-    egressProxyMode: "enforce"
 
 # ====== 2. Edge ======
 # The hostname inventory is chart-owned `edge.routes` in
@@ -255,9 +248,6 @@ d4ta:
 filebrowser:
   # FileBrowser's OIDC admin group.
   adminGroup: "admins"
-  # Session signing key (FILEBROWSER_JWT_TOKEN_SECRET). OIDC is the only login
-  # method; the client secret is authelia.oidcClients.filebrowser.clientSecret.
-  jwtTokenSecret: "change_me" # openssl rand -base64 32
   # Paths relative to FileBrowser's /main source to exclude from indexing while
   # keeping them viewable in the UI. Example:
   #   indexExcludes:

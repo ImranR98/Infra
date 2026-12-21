@@ -81,6 +81,9 @@ spec:
           image: ghcr.io/open-webui/open-webui:v0.14.3@sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076
           ports:
             - {name: http, containerPort: 8080, protocol: TCP}
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-broad-env
           env:
             - {name: ENABLE_OLLAMA_API, value: "False"}
             - {name: OPENAI_API_BASE_URLS, value: "http://127.0.0.1:9099;http://llama-cpp.apps.svc.cluster.local:8080/v1"}
@@ -93,7 +96,6 @@ spec:
             - {name: OAUTH_MERGE_ACCOUNTS_BY_EMAIL, value: "true"}
             - {name: OAUTH_PROVIDER_NAME, value: Authelia}
             - {name: OPENID_PROVIDER_URL, value: "https://auth.{{ .Values.platform.domain }}/.well-known/openid-configuration"}
-{{ include "infra.proxyEnvBroad" . | indent 12 }}
             - {name: OAUTH_CLIENT_ID, value: open-webui}
             - name: OAUTH_CLIENT_SECRET
               valueFrom:

@@ -26,5 +26,6 @@ noted; use `bash scripts/<name>.sh` (or `sudo` where the page says so).
 | `common.sh` | sourced | Shared environment helpers and config readers |
 | `targets/vps0/authelia/render.sh` | any machine | Render vps0 Authelia config from gitignored config templates |
 
-Validation helpers live in `scripts/lib/validate/{config,compose,helm,lint}.sh`.
-Operational workflows are in the [how-to index](../how-to/README.md).
+Validation is implemented in `scripts/validate.py`, invoked through
+`scripts/validate.sh`. Operational workflows are in the
+[how-to index](../how-to/README.md).

@@ -62,13 +62,6 @@ down() {
     while iptables -t nat -D POSTROUTING -s "$QBIT_ADDR" -o "$PUBLIC_IF" \
         -j MASQUERADE 2>/dev/null; do :; done
 
-    # Remove rules from older versions of this script, when present.
-    while iptables -t nat -D POSTROUTING -s 172.19.0.0/24 -o "$IF" \
-        -j SNAT --to-source "$HUB_ADDR" 2>/dev/null; do :; done
-    while iptables -t nat -D POSTROUTING -s "$QBIT_ADDR" ! -o "$IF" \
-        -j MASQUERADE 2>/dev/null; do :; done
-    while iptables -D FORWARD -i "$IF" -j ACCEPT 2>/dev/null; do :; done
-    while iptables -D FORWARD -o "$IF" -j ACCEPT 2>/dev/null; do :; done
 }
 
 up() {

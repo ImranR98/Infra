@@ -2,7 +2,7 @@
 
 ## Updates and Renovate
 
-Renovate runs as the six-hourly `renovate-daily` CronJob in `base`. App repos
+Renovate runs as the six-hourly `renovate` CronJob in `base`. App repos
 auto-merge non-major updates after their required `test` check; majors wait on
 the Dependency Dashboard. **Infra PRs are never auto-merged:** review, validate,
 merge, then deploy with [Deploy and verify](deploy.md).
