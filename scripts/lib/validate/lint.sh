@@ -32,7 +32,7 @@ check_shell_yaml() {
 check_doc_links() {
     command -v python3 >/dev/null 2>&1 || return 0
     python3 - "$INFRA_ROOT" <<'PY'
-import os, re, sys
+import os, re, subprocess, sys
 from pathlib import Path
 
 root = Path(sys.argv[1]).resolve()
@@ -107,6 +107,15 @@ for f in files:
             continue
         path = root / span.split('#', 1)[0]
         if not path.exists():
+            # Generated/local-only paths (for example compose/.env or built
+            # chart dependencies) are intentionally absent in a fresh clone.
+            relpath = path.relative_to(root).as_posix()
+            ignored = subprocess.run(
+                ['git', '-C', str(root), 'check-ignore', '-q', '--', relpath],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            if ignored.returncode == 0:
+                continue
             err(f'missing repo path in {relf}: {span}')
 
 # ADR shape and index coverage.
