@@ -264,7 +264,7 @@ A release renders ordinary resources *and* `HelmChart` CRs (`apiVersion: helm.ca
 All other apps are native manifests in `chart/templates/apps/` (arr-stack,
 filebrowser, fmd, fmd-stats, freshrss, frigate, headlamp, jellyfin, linkwarden,
 llama-cpp, logtfy, mosquitto, navidrome, nextcloud, nextcloud-oidc hook,
-open-webui, opencanary, opodsync, qbittorrent, syncthing, yamtrack, plus the
+open-webui, opencanary, opodsync, qbittorrent, syncthing, plus the
 Immich/seed hooks) or rendered by the `d4ta` chart dependency. Grafana is native in `chart/templates/base/observability/grafana.yaml`; the old `grafana` Helm release has been retired. A CR's `metadata.namespace` can differ from `spec.targetNamespace` (e.g. `traefik` CR in `base`, installs in `edge`).
 
 After a `HelmChart` upgrade, drop stale installer identities using the cleanup snippet in [Operations: deploy](../reference/operations.md#deploy). Keep completed `helm-install-*` Jobs; deleting one makes the controller recreate the Job/SA/CRB trio.

@@ -82,36 +82,6 @@ provider, defaults the login page to Authelia, and syncs users/groups.
 resets the local admin password to `nextcloud.adminPassword` if it has drifted, so
 `/login?direct=1` remains a valid break-glass path.
 
-### Yamtrack OIDC and Jellyfin webhook
-
-Yamtrack runs with PostgreSQL and Redis in one Kata microVM in `apps`. Its
-upstream entrypoint needs root inside the guest; the pod stays on the normal
-microVM security rules and has no host integration. PostgreSQL is the only
-durable store (`yamtrack-db-pvc` on `local-apps`); Redis is scratch state.
-
-The `tvtrack` edge route (`tvtrack.<SERVICES_DOMAIN>`) is native Authelia OIDC,
-not forward-auth. The redirect URI is
-`https://tvtrack.<SERVICES_DOMAIN>/accounts/oidc/authelia/login/callback/`,
-with PKCE and `client_secret_post`. `SOCIALACCOUNT_PROVIDERS` contains the
-client secret and lives in the `yamtrack-secrets` Secret. OIDC auto-provisions
-Yamtrack users on first login. `SOCIALACCOUNT_ONLY` hides the local forms, but
-the local signup/login URLs still exist; the edge rules put
-`/accounts/signup` and `/accounts/login` behind `forwardauth-authelia`, while
-the `/accounts/oidc/...` callback flow stays on the native route. Do not move
-forward-auth onto the whole app route.
-
-Jellyfin reports playback through its official Webhooks plugin. Point the
-per-user webhook at the internal Service, for example
-`http://yamtrack.apps.svc.cluster.local/integrations/webhook/jellyfin/<token>`.
-The token in the path identifies the Yamtrack user; the ingress policy allows
-only Jellyfin and the edge/probe path to reach the pod, and the public route
-does not bypass Yamtrack authentication for webhooks. Add
-`yamtrack.apps.svc.cluster.local` to `ALLOWED_HOSTS` for that internal URL.
-
-Notifications use Apprise. Configure each user with the same ntfy server,
-topic and write credential already used by Jellyfin; no new topic is created
-and no notification credentials live in git.
-
 ### D4TA (multi-module suite)
 
 D4TA is one suite with one chart, one host and one private config checkout. The

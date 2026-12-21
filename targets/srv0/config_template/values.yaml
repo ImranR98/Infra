@@ -161,9 +161,6 @@ authelia:
     nextcloud:
       clientSecret: "change_me" # docker run --rm authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
       clientSecretHash: "change_me"
-    yamtrack:
-      clientSecret: "change_me" # docker run --rm authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
-      clientSecretHash: "change_me"
     grafana:
       clientSecret: "change_me" # docker run authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
       clientSecretHash: "change_me"
@@ -450,10 +447,3 @@ tag5:
     publicKey: "change_me"
     privateKey: "change_me"
     subject: "mailto:you@example.com"
-
-yamtrack:
-  # authelia.oidcClients.yamtrack.clientSecret must match Yamtrack's OIDC
-  # client secret. OIDC auto-provisions users on first login; the edge gates the
-  # local signup/login endpoints behind Authelia forward-auth.
-  secret: "change_me" # openssl rand -base64 32
-  dbPassword: "change_me" # openssl rand -hex 16

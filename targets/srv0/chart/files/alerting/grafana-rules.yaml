@@ -16,7 +16,7 @@
 #   storage: infra-pvc-problem (PVCProblem)
 #   certs: infra-certificate-unhealthy (CertificateUnhealthy)
 #   jobs: infra-renovate-daily-job-unhealthy (RenovateDailyJobUnhealthy), infra-d4ta-scheduled-task-failed (D4TAScheduledTaskFailed), infra-d4ta-task-stale (D4TATaskStale)
-#   security: infra-falco-critical-event (FalcoCriticalEvent), infra-falco-detection-degraded (FalcoDetectionDegraded)
+#   security: infra-falco-critical-event (FalcoCriticalEvent), infra-falco-warning-event (FalcoWarningEvent), infra-falco-detection-degraded (FalcoDetectionDegraded)
 #   workloads: infra-kube-deployment-unavailable (KubeDeploymentUnavailable), infra-kube-statefulset-unavailable (KubeStatefulSetUnavailable), infra-kube-daemonset-unavailable (KubeDaemonSetUnavailable), infra-kube-container-problem (KubeContainerProblem), infra-kube-pod-unschedulable (KubePodUnschedulable), infra-kube-job-failed (KubeJobFailed)
 apiVersion: 1
 groups:
@@ -412,6 +412,47 @@ groups:
           summary: 'Falco {{ $labels.rule_name }} in {{ $labels.namespace }}/{{ $labels.pod }}{{ if $labels.proc_name }} ({{ $labels.proc_name }}){{ end }}'
         labels:
           severity: critical
+      - uid: infra-falco-warning-event
+        title: FalcoWarningEvent
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: P8E80F9AEF21F6940
+            model:
+              datasource:
+                type: loki
+                uid: P8E80F9AEF21F6940
+              editorMode: code
+              expr: |
+                sum by (namespace, pod, rule_name, proc_name) (
+                  count_over_time({namespace="platform", app="falco", container="falco"}
+                    | json
+                    | priority="Warning"
+                    | label_format namespace=output_fields_k8s_ns_name, pod=output_fields_k8s_pod_name, rule_name=rule, proc_name=output_fields_proc_name
+                    [5m])
+                )
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              queryType: instant
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model: *reduce_model
+          - refId: C
+            datasourceUid: __expr__
+            model: *threshold_model
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        annotations:
+          summary: 'Falco warning {{ $labels.rule_name }} in {{ $labels.namespace }}/{{ $labels.pod }}{{ if $labels.proc_name }} ({{ $labels.proc_name }}){{ end }}'
+        labels:
+          severity: warning
       - uid: infra-falco-detection-degraded
         title: FalcoDetectionDegraded
         condition: C

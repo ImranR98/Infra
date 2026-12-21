@@ -310,12 +310,7 @@ dedicated `no_root_squash` export/root-entrypoint pattern and is labelled
 root keygen entrypoint, but has no `auto-backup: "true"` label (see backup
 discovery pitfalls).
 
-### `local-apps`: D4TA FL0W home, TAG5 and Yamtrack
-
-`yamtrack-db-pvc` (`apps`, 5Gi RWO, `local-apps`) holds Yamtrack's PostgreSQL
-data. It is labelled `auto-backup: "true"` and is dumped through the sidecar's
-PostgreSQL pod; Redis runs as scratch state in the same microVM and has no
-PVC.
+### `local-apps`: D4TA FL0W home and TAG5
 
 `d4ta-flow-home-pvc` (`apps-privileged`, 2Gi RWO, `local-apps`) is FL0W's HOME.
 Its `prepare-runtime` init runs as root with `CHOWN`, `FOWNER`, and
@@ -365,7 +360,7 @@ listed in `backup.infra/exclude` (documented as tokens/globs of rebuildable cach
 wyoming-whisper-data`). Both `nfs-apps` and `local-apps` PVCs are labelled in
 the templates (nextcloud DB/data, Linkwarden data/DB/Meili, Immich DB,
 qBittorrent config, Syncthing config, Home Assistant config, Frigate config,
-Jellyfin config, Yamtrack PostgreSQL, Radarr/Sonarr/Prowlarr configs, FreshRSS
+Jellyfin config, Radarr/Sonarr/Prowlarr configs, FreshRSS
 data/extensions, ntfy, Seerr, OpenPodSync, FMD, FMD Stats, D4TA TAG5). Charts
 that cannot label an inline PVC get a separately created PVC (e.g.
 `seerr-config` in `apps/arr-stack.yaml`). Also captured:
@@ -636,7 +631,7 @@ Compose targets use `sudo systemctl status infra-compose.service` and
 | Path helpers | `targets/srv0/chart/templates/_paths.tpl` |
 | D4TA PVCs/labels/excludes, backup RBAC | `targets/srv0/chart/templates/apps/d4ta/storage.yaml`, `targets/srv0/chart/templates/apps/d4ta/backup-rbac.yaml` |
 | Dedicated NFS exception PV/PVCs | `targets/srv0/chart/templates/apps/{nextcloud,linkwarden,freshrss}.yaml` (plus `apps/immich/storage.yaml`), `targets/srv0/chart/templates/base/services/vpn.yaml` |
-| Arrstack/media/static media PVs | `targets/srv0/chart/templates/apps/{arr-stack,qbittorrent,jellyfin,navidrome,yamtrack}.yaml` |
+| Arrstack/media/static media PVs | `targets/srv0/chart/templates/apps/{arr-stack,qbittorrent,jellyfin,navidrome}.yaml` |
 | Other labels/excludes/mounts | `targets/srv0/chart/templates/base/services/ntfy.yaml`, `targets/srv0/chart/templates/base/security/authelia/`, `targets/srv0/chart/templates/apps/*.yaml` |
 | D4TA chart (FL0W/RBAC/schedules/mounts) | `targets/srv0/chart/charts/d4ta-0.1.9.tgz` |
 | Config template comments/paths | `targets/srv0/config_template/values.yaml` |

@@ -163,6 +163,7 @@ All rules are in folder `Infra`, groups `node`, `storage`, `certs`, `jobs`, `sec
 | jobs | `D4TAScheduledTaskFailed` (`infra-d4ta-scheduled-task-failed`) | `absent(d4ta_jobs_task_last_run_ok{task=~"State Backups\|YTMusic.*\|Wine Game Saves"})` OR value `< bool 1` | 10m / critical |
 | jobs | `D4TATaskStale` (`infra-d4ta-task-stale`) | State Backups/YTMusic Downloads older than 172800s (48h); Wine Game Saves older than 691200s (8d) | 15m / warning |
 | security | `FalcoCriticalEvent` (`infra-falco-critical-event`) | Loki `{namespace="platform", app="falco", container="falco"} \| json \| priority=~"Emergency\|Alert\|Critical\|Error" \| label_format ... [5m]`, summed by namespace/pod/rule_name/proc_name | 1m / critical |
+| security | `FalcoWarningEvent` (`infra-falco-warning-event`) | Loki `{namespace="platform", app="falco", container="falco"} \| json \| priority="Warning" \| label_format ... [5m]`, summed by namespace/pod/rule_name/proc_name | 2m / warning |
 | security | `FalcoDetectionDegraded` (`infra-falco-detection-degraded`) | `absent(up{job="falco-metrics"})` OR `(1-up) > bool 0` OR `sum by (namespace,pod) (rate(falcosecurity_scap_n_drops_total[10m])) > bool 0` | 15m / warning |
 | workloads | `KubeDeploymentUnavailable` | available/spec < 1, spec > 0, unless paused; namespaces apps, apps-privileged, base, kube-system, platform, system-upgrade | 10m / warning |
 | workloads | `KubeStatefulSetUnavailable` | ready/desired < 1, desired > 0; apps, apps-privileged, base, platform | 10m / warning |
@@ -171,7 +172,7 @@ All rules are in folder `Infra`, groups `node`, `storage`, `certs`, `jobs`, `sec
 | workloads | `KubePodUnschedulable` | `kube_pod_status_unschedulable == bool 1` | 5m / warning |
 | workloads | `KubeJobFailed` | failed > 0, not active/succeeded, created within 6h, excluding `renovate-daily-*` | 5m / warning |
 
-`CertificateUnhealthy` covers cert-manager certs on srv0 (e.g. `edge-tls`), not vps0 Traefik `acme.json` certs. `FalcoCriticalEvent` ignores Warning/Notice priorities. `KubeContainerProblem` excludes Job pods because `KubeJobFailed` covers Jobs.
+`CertificateUnhealthy` covers cert-manager certs on srv0 (e.g. `edge-tls`), not vps0 Traefik `acme.json` certs. `FalcoCriticalEvent` covers Error and above; `FalcoWarningEvent` covers Warning; Notice is log-only. `KubeContainerProblem` excludes Job pods because `KubeJobFailed` covers Jobs.
 
 ### 3.4 Provisioning caveats and testing
 

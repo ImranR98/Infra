@@ -95,6 +95,7 @@ These legitimately call the API server:
 |---|---|---|
 | `helm-install-` | `helm`, `mapkubeapis` | helm-controller |
 | `immich-seed-` | `kubectl` | Immich seeding hook |
+| `nextcloud-oidc-seed-` | `kubectl` | Nextcloud OIDC seeding hook |
 | `crowdsec-cert-roll-` | `kubectl` | hourly cert rotation |
 | `headlamp-` | `headlamp-server` | Headlamp UI |
 | `k8s-monitoring-alloy-operator-` | `helm-operator` | Alloy operator |

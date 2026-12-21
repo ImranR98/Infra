@@ -229,6 +229,19 @@
         - - host
           - dnf5daemon-serv
           - /etc/pam.d/
+    - name: host_dnf5daemon_sudoers
+      fields:
+        - container.name
+        - proc.name
+        - fd.name
+      comps:
+        - '='
+        - '='
+        - '='
+      values:
+        - - host
+          - dnf5daemon-serv
+          - /etc/sudoers
     - name: host_pkexec_pam
       fields:
         - container.name
@@ -268,8 +281,8 @@
 
 # kubectl exec -it lands as a shell with a controlling TTY. Non-interactive
 # exec still shows up in the default "Terminal shell in container" rule; this
-# rule adds a WARNING for the interactive case so it pages through the existing
-# Falco warning alert.
+# rule adds a WARNING for the interactive case so it pages through
+# FalcoWarningEvent.
 - rule: Interactive Shell in Container
   desc: An interactive shell was spawned in a workload container.
   condition: >
@@ -310,4 +323,5 @@
         - [apps, d4ta-flow-backup-]
         - [apps, logtfy-]
         - [apps, immich-seed-]
+        - [apps, nextcloud-oidc-seed-]
         - [apps, helm-install-]

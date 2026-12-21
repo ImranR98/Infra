@@ -59,8 +59,7 @@ per-app runtime-class variables.
 Current microVM workloads:
 
 - bundled app pods: `linkwarden` (app + PostgreSQL + Meilisearch), `nextcloud`
-  (app + PostgreSQL), `open-webui` (app + Pipelines + Redis), `yamtrack`
-  (app + PostgreSQL + Redis), `arr-stack`
+  (app + PostgreSQL), `open-webui` (app + Pipelines + Redis), `arr-stack`
   (Radarr + Sonarr + Prowlarr + Seerr + FlareSolverr);
 - single-app pods: `fmd`, `freshrss`, `navidrome`, `opodsync`,
   `immich-server` (API-only worker; `immich-worker` and
