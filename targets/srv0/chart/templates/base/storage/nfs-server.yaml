@@ -87,7 +87,7 @@ spec:
               name: tvtrack-storage
       containers:
         - name: nfs-server
-          image: ghcr.io/imranr98/nfs-server:latest@sha256:cf935fdc4c9782ca2a015090f8685ef1a0c46e4d6261376f47ce350e09977b8b
+          image: ghcr.io/imranr98/nfs-server:latest@sha256:485ac7081c86c892679ffa5e5c30cb00d7f987f903229a57480e0bf4937d2ab7
           ports:
             - name: nfsv4
               containerPort: 2049
