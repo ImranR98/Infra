@@ -57,7 +57,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: main
-          image: ghcr.io/imranr98/tvtrack:latest@sha256:e2876ea86ccc1b21ec739e587e5332e117836ff99187b0a3d61b270c4bbc639e
+          image: ghcr.io/imranr98/tvtrack:latest@sha256:851417071a63a266d7f332447245b1cca355b954314a1706f32f14eb2efaeb46
           env:
             - name: NODE_ENV
               value: production
