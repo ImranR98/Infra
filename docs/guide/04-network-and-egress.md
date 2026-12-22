@@ -113,7 +113,9 @@ Client modes:
 `NO_PROXY` must include in-cluster Services, pod/service CIDRs, LAN/VPN and the
 public tunnel IP so internal traffic does not loop through Squid. Its list is
 defined in `egress-proxy-env.yaml`; `validate.sh` checks that every app Service
-is covered. DNS filtering is **not** part of this proxy.
+is covered. Node's `EnvHttpProxyAgent` ignores CIDR entries, so Node clients
+that call a literal internal IP need that IP listed explicitly (for example
+`10.42.0.1` for the D4TA blocker). DNS filtering is **not** part of this proxy.
 
 `bash scripts/egress-report.sh [since]` reads Squid logs and maps client pod
 IPs to app pods in both `apps` and `apps-privileged`, reporting

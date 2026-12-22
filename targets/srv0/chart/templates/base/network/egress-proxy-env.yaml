@@ -7,11 +7,12 @@
 #
 # NO_PROXY covers cluster and LAN names/ranges so app-to-app and ingress
 # traffic stays direct; public home-domain hosts are intentionally reached
-# through the proxy. It lists the public-exposure hub IP (10.99.0.1) and
-# platform.hosts.bigpc exactly: Node's EnvHttpProxyAgent does not treat CIDR
-# entries as host bypasses, and D4TA FL0W reaches the archive agents on
-# 10.99.0.1:8788 and platform.hosts.bigpc:8788.
-{{- $noProxy := printf "localhost,127.0.0.1,::1,10.0.0.0/8,10.99.0.1,%s,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10,.svc,.cluster.local,nextcloud,nextcloud-postgresql,mosquitto,frigate,jellyfin,radarr,sonarr,prowlarr,qbittorrent,seerr,open-webui,llama-cpp,linkwarden,immich-server,immich-machine-learning,immich-postgresql,immich-valkey,authelia,ntfy,grafana,prometheus,loki,headlamp,filebrowser,navidrome,opodsync,freshrss,fmd,fmd-stats,flaresolverr,syncthing,d4ta-home,d4ta-flow,d4ta-tags,d4ta-watxt,d4ta-dscpln,d4ta-blocker,logtfy,renovate,crowdsec-service,crowdsec-agent-service,crowdsec-appsec-service,cert-manager-webhook,egress-proxy,tvtrack" .Values.platform.hosts.bigpc -}}
+# through the proxy. It lists the D4TA blocker CNI gateway (10.42.0.1), the
+# public-exposure hub IP (10.99.0.1), and platform.hosts.bigpc exactly:
+# Node's EnvHttpProxyAgent does not treat CIDR entries as host bypasses, and
+# D4TA home reaches the blocker on 10.42.0.1:8794 while FL0W reaches the
+# archive agents on 10.99.0.1:8788 and platform.hosts.bigpc:8788.
+{{- $noProxy := printf "localhost,127.0.0.1,::1,10.0.0.0/8,10.42.0.1,10.99.0.1,%s,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10,.svc,.cluster.local,nextcloud,nextcloud-postgresql,mosquitto,frigate,jellyfin,radarr,sonarr,prowlarr,qbittorrent,seerr,open-webui,llama-cpp,linkwarden,immich-server,immich-machine-learning,immich-postgresql,immich-valkey,authelia,ntfy,grafana,prometheus,loki,headlamp,filebrowser,navidrome,opodsync,freshrss,fmd,fmd-stats,flaresolverr,syncthing,d4ta-home,d4ta-flow,d4ta-tags,d4ta-watxt,d4ta-dscpln,d4ta-blocker,logtfy,renovate,crowdsec-service,crowdsec-agent-service,crowdsec-appsec-service,cert-manager-webhook,egress-proxy,tvtrack" .Values.platform.hosts.bigpc -}}
 {{- range $ns := list "apps" .Values.platform.network.namespaces.appsPrivileged }}
 ---
 apiVersion: v1
