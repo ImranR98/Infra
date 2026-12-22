@@ -132,10 +132,22 @@ Tooling pin `HELM_VERSION`: after merge run `bash scripts/prereqs.sh` on srv0 +
 vps0 (over SSH if needed) and print for pc/bigpc/rpi; upgrades mismatched helm
 including user-local binary; verify `helm version --short` on each host.
 
-Compose image cleanup: after `up -d` replaced image, run `sudo docker image
-prune -af --filter until=336h` (matches vps0 timer; keeps recent rollback
-digests). Run when `sudo -n true`, else print; include in pending commands for
-pc/bigpc/rpi. Kubernetes uses kubelet GC.
+**Compose apply + cleanup** — for routine image/config updates, apply with the
+target's direct `sudo docker compose ... up -d <changed-service>` command using
+the flags embedded in `infra-compose.service` (run from repo root), not
+`systemctl restart infra-compose.service`; use a systemd restart only when the
+unit, env files, overlay, machine facts/prereqs changed, or a full-stack restart
+is explicitly needed. Always pair the apply command—including printed pending
+commands for pc/bigpc/rpi—with cleanup:
+`sudo docker image prune -af --filter until=336h` (matches vps0 timer; keeps
+recent rollback digests). Run cleanup where access exists when `sudo -n true`,
+else print it; never omit it just because the apply command was printed. Use the
+unit's flags (`-p <target>`, config env only where present, `.env` last, vps0
+private overlay) and scope `up -d` to the changed service(s), e.g.:
+- pc: `sudo docker compose -p pc -f targets/pc/compose/compose.yaml --env-file targets/pc/compose/.env up -d <service>`
+- bigpc: `sudo docker compose -p bigpc --env-file config/bigpc/compose.env -f targets/bigpc/compose/compose.yaml --env-file targets/bigpc/compose/.env up -d <service>`
+
+Kubernetes uses kubelet GC.
 
 **srv0 (K3s)** — use canonical block in
 [Deploy and verify](../../../../docs/how-to/deploy.md). One
@@ -153,12 +165,20 @@ commands); prune after image replace.
 
 **vps0** — ask user for SSH target + repo path each run; verify checkout:
 `ssh -A <user@host> 'set -e; cd <repo> && git pull --ff-only && bash scripts/validate.sh vps0'`,
-then Compose block; run `targets/vps0/authelia/render.sh` first if Authelia rules
-changed (`validate.sh` fails if rendered config stale); confirm health via
-`ps <services>`; prune old images; `-A` only needed for git auth.
+then apply changed services with the direct `sudo docker compose -p vps0
+--env-file config/vps0/compose.env -f targets/vps0/compose/compose.yaml -f
+targets/vps0/compose/compose.private.yaml --env-file
+targets/vps0/compose/.env up -d <services>` command (include the private overlay
+if present; restart `infra-compose.service` only if the unit/env/overlay/prereqs
+changed); run `targets/vps0/authelia/render.sh` first if Authelia rules changed
+(`validate.sh` fails if rendered config stale); confirm health via `docker
+compose ... ps`; always prune old images with `sudo docker image prune -af
+--filter until=336h`; `-A` only needed for git auth.
 
-**pc/rpi/bigpc** — print `git pull`, `validate.sh`, Compose block, prune; do not
-run. pc/rpi have no `config_template`; bigpc keeps both env files.
+**pc/rpi/bigpc** — print `git pull`, `validate.sh`, the direct `sudo docker
+compose ... up -d <changed-service>` command (flags as in the unit; pc/rpi have
+no config env; bigpc keeps both env files), and the cleanup command `sudo docker
+image prune -af --filter until=336h`; do not run.
 
 Verification checklist:
 - `kubectl get pods -A --no-headers | grep -vE 'Running|Completed'` — only

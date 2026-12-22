@@ -30,8 +30,15 @@ dependency release → Renovate app PR → app test → auto-merge
   meaningful `test` gate.
 - Never commit the user's WIP Infra changes; stash and restore.
 - Deploy only where this checkout has access (srv0 locally, vps0 over SSH);
-  print commands for pc/bigpc/rpi. After Compose image replacement, prune old
-  images (`--filter until=336h`) or print the command.
+  print commands for pc/bigpc/rpi. For routine Compose updates, apply with the
+  target's direct `sudo docker compose ... up -d <changed-service>` command
+  (using the flags embedded in `infra-compose.service`), not `systemctl restart
+  infra-compose.service`; use systemd only when the unit, env/overlay,
+  machine-facts/prereqs changed, or a full-stack restart is explicitly needed.
+- Always mention the Compose cleanup step `sudo docker image prune -af --filter
+  until=336h` whenever an update replaces an image, including in printed
+  pending commands for pc/bigpc/rpi; run it where access exists when
+  `sudo -n true`, otherwise print it.
 
 ## Mode A — Onboarding an app
 
@@ -101,14 +108,18 @@ Tier assignments/research recipes: [pr-ops.md](references/pr-ops.md).
    apply Traefik CRDs only before a Traefik bump, Helm upgrade, cleanup
    helm-controller installer identities, verify HelmCharts/rollouts/pods/
    `/readyz`/warnings. vps0: pull/validate, render Authelia if rules changed,
-   restart/up `infra-compose.service`, verify, prune. pc/bigpc/rpi: print
-   commands. Kata/SUC/K3s/nfs-server special steps are in
+   apply changed services with the direct `docker compose ... up -d <services>`
+   command using unit flags (restart `infra-compose.service` only if the unit,
+   env/overlay, or prereqs changed), verify, prune. pc/bigpc/rpi: print the
+   direct Compose apply command for changed services plus the image-prune
+   cleanup command. Kata/SUC/K3s/nfs-server special steps are in
    [pr-ops.md](references/pr-ops.md) and
    [docs/how-to/update-and-maintain.md](../../../docs/how-to/update-and-maintain.md).
 7. **Verify/report** — verify from cluster state, never from `helm upgrade`
    output alone. Report runner verdict/errors, merges and approvals, Infra
    merges, deployed targets + verification + prune, held items/reasons, majors,
-   pending commands, and failed CI/alerts.
+   pending commands (always including the Compose image-prune cleanup), and
+   failed CI/alerts.
 
 ## Helpers and references
 
