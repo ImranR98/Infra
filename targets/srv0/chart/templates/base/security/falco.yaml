@@ -5,7 +5,7 @@
 # their kernel independently of k3s, and there is no per-kernel driver build.
 # The probe is loaded by the privileged-capability container; SELinux denies
 # container_t perf_event_open/BPF on these nodes, so the pod runs as spc_t
-# (the same reason node-exporter/alloy-logs need it). If the least-privileged
+# (the same reason node-exporter/fluent-bit need it). If the least-privileged
 # capability set ever fails to start, the one-line fallback is
 # driver.modernEbpf.leastPrivileged: false (fully privileged).
 #
@@ -31,8 +31,8 @@ spec:
       repository: falcosecurity/falco
       tag: 0.45.2
 
-    # Flush each event immediately; the Alloy log collector tails the pod log
-    # and ships it to Loki for browsing/forensics.
+    # Flush each event immediately; Fluent Bit tails the pod log and ships it
+    # to Loki for browsing/forensics.
     tty: true
 
     # Node sensor: run on every Linux node.
@@ -100,9 +100,10 @@ spec:
       rulesCountersEnabled: true
       kernelEventCountersEnabled: true
 
+    # Prometheus scrapes the falco-metrics Service via a static job; no
+    # ServiceMonitor/Prometheus Operator.
     serviceMonitor:
-      create: true
-      interval: 60s
+      create: false
 
     {{- include "infra.resources" (dict "tier" "large" "cpuLimit" "1") | nindent 4 }}
 ---
@@ -116,11 +117,14 @@ spec:
     matchLabels:
       app.kubernetes.io/name: falco
   ingress:
-    # Deny-all-ingress is the base baseline; Alloy scrapes /metrics on 8765.
+    # Deny-all-ingress is the base baseline; Prometheus scrapes /metrics on 8765.
     - from:
-        - podSelector:
+        - namespaceSelector:
             matchLabels:
-              app.kubernetes.io/name: alloy-metrics
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app: prometheus
       ports:
         - port: 8765
   policyTypes:

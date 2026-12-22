@@ -60,8 +60,8 @@ Key boundaries:
 - `base/ntfy` explicitly allows the internal publishers (Grafana, logtfy, D4TA
   home, Renovate, CrowdSec LAPI, VPN notifier); a selector without a namespace
   selector only matches the policy's own namespace.
-- Platform services (Prometheus/Loki, Alloy, Kube-state-metrics, Falco metrics,
-  VPN DNS) have narrow source selectors.
+- Platform services (Prometheus/Loki, KSM, node-exporter, Fluent Bit, Falco
+  metrics, VPN DNS) have narrow source selectors.
 - HostNetwork apps and OpenCanary are outside CNI policy and rely on host
   firewall/explicit rules.
 
@@ -72,14 +72,15 @@ Full namespace/policy tables: [Network reference](../reference/network.md).
 `base`, `apps`, `apps-privileged`, and `platform` default-deny egress and add
 only named allows.
 
-- **`base`:** DNS, same-namespace, internet 80/443, and apiserver; no base→LAN
-  or general base→app traffic. Kubelet metrics/Alloy app scrapes and health
-  probes belong to the `platform` policy.
+- **`base`:** DNS, same-namespace, internet 80/443, and apiserver; no general
+  base→LAN or base→app traffic. The narrow Prometheus scrape policy
+  (`egress-prometheus.yaml`) is the only exception for kubelet/exporter
+  metrics; health probes belong to the `platform` policy.
 - **`apps` / `apps-privileged`:** DNS, same-namespace, public internet (direct
   or proxy), apiserver, and `base/ntfy`; app-to-app acceptance is decided by
   the destination ingress policy. Do **not** restore broad `10.42/10.43` egress.
 - **`platform`:** the monitoring/infrastructure paths needed by NFS, DNS,
-  CrowdSec, Alloy, and node-exporter.
+  CrowdSec, Fluent Bit, and health probes.
 - Exceptions are explicit and narrow: hostNetwork Syncthing, OpenCanary,
   Linkwarden's monolith fallback, D4TA blocker/agents, and similar entries each
   have their own policy. See the table in the reference.

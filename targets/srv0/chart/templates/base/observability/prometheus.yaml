@@ -1,8 +1,9 @@
 # Prometheus chart CR and data PVC.
 ---
-# Prometheus is the metrics store: Alloy remote-writes the scraped samples and
-# Grafana queries it as the alerting datasource. The upstream chart keeps the
-# existing 200Gi NFS PVC; there is no custom Deployment/Service to maintain.
+# Prometheus is the metrics store and native scraper: it discovers Kubernetes
+# targets itself and Grafana queries it as the alerting datasource. The
+# upstream chart keeps the existing 200Gi NFS PVC; there is no custom
+# Deployment/Service to maintain.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -35,7 +36,7 @@ spec:
     serviceAccounts:
       server:
         create: false
-        name: default
+        name: prometheus
     alertmanager:
       enabled: false
     kube-state-metrics:
@@ -46,17 +47,52 @@ spec:
       enabled: false
     networkPolicy:
       enabled: false
-    # Alloy is the only scraper; disable the chart's built-in discovery jobs
-    # so Prometheus needs no Kubernetes API credentials.
+    # Prometheus scrapes the cluster itself using its Kubernetes discovery
+    # ClusterRole (prometheus-rbac.yaml). Only the built-in API/kubelet jobs
+    # are enabled; the static jobs below cover the remaining in-cluster
+    # exporters so no Prometheus Operator CRDs are needed.
+    # Keep the historical k8s-monitoring job names and cluster labels so the
+    # dotdc dashboards and existing series line up across the collector swap.
     scrapeConfigs:
       prometheus:
-        enabled: false
+        enabled: true
+        post_relabel_configs: |
+          - source_labels: [__address__]
+            target_label: cluster
+            replacement: k3s
+          - source_labels: [__address__]
+            target_label: k8s_cluster_name
+            replacement: k3s
       kubernetes-api-servers:
-        enabled: false
+        enabled: true
+        job_name: integrations/kubernetes/kube-apiserver
+        post_relabel_configs: |
+          - source_labels: [__address__]
+            target_label: cluster
+            replacement: k3s
+          - source_labels: [__address__]
+            target_label: k8s_cluster_name
+            replacement: k3s
       kubernetes-nodes:
-        enabled: false
+        enabled: true
+        job_name: integrations/kubernetes/kubelet
+        post_relabel_configs: |
+          - source_labels: [__address__]
+            target_label: cluster
+            replacement: k3s
+          - source_labels: [__address__]
+            target_label: k8s_cluster_name
+            replacement: k3s
       kubernetes-nodes-cadvisor:
-        enabled: false
+        enabled: true
+        job_name: integrations/kubernetes/cadvisor
+        post_relabel_configs: |
+          - source_labels: [__address__]
+            target_label: cluster
+            replacement: k3s
+          - source_labels: [__address__]
+            target_label: k8s_cluster_name
+            replacement: k3s
       kubernetes-service-endpoints:
         enabled: false
       kubernetes-service-endpoints-slow:
@@ -69,6 +105,82 @@ spec:
         enabled: false
       kubernetes-pods-slow:
         enabled: false
+    extraScrapeConfigs: |
+      - job_name: integrations/node_exporter
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            action: keep
+            regex: node-exporter
+          - source_labels: [__meta_kubernetes_pod_container_port_number]
+            action: keep
+            regex: "9100"
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: instance
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__address__]
+            target_label: cluster
+            replacement: k3s
+          - source_labels: [__address__]
+            target_label: k8s_cluster_name
+            replacement: k3s
+        # dotdc's Nodes dashboard matches node_uname_info.nodename against the
+        # kube_node_info node label; the exporter pod hostname would not match.
+        metric_relabel_configs:
+          - source_labels: [__name__, node]
+            separator: ";"
+            regex: "node_uname_info;(.+)"
+            target_label: nodename
+            replacement: "${1}"
+            action: replace
+      - job_name: integrations/kubernetes/kube-state-metrics
+        static_configs:
+          - targets: ["kube-state-metrics.platform.svc.cluster.local:8080"]
+            labels:
+              cluster: k3s
+              k8s_cluster_name: k3s
+      - job_name: integrations/kubernetes/kube-dns
+        static_configs:
+          - targets: ["kube-dns.kube-system.svc.cluster.local:9153"]
+            labels:
+              cluster: k3s
+              k8s_cluster_name: k3s
+      - job_name: falco-metrics
+        static_configs:
+          - targets: ["falco-metrics.platform.svc.cluster.local:8765"]
+            labels:
+              cluster: k3s
+              k8s_cluster_name: k3s
+      - job_name: apps-privileged/d4ta-flow
+        metrics_path: /flow/api/metrics
+        static_configs:
+          - targets: ["d4ta-flow.apps-privileged.svc.cluster.local:8085"]
+            labels:
+              cluster: k3s
+              k8s_cluster_name: k3s
+      - job_name: cert-manager
+        static_configs:
+          - targets:
+              - "cert-manager.base.svc.cluster.local:9402"
+              - "cert-manager-cainjector.base.svc.cluster.local:9402"
+              - "cert-manager-webhook.base.svc.cluster.local:9402"
+            labels:
+              cluster: k3s
+              k8s_cluster_name: k3s
+      - job_name: platform/infra-health-exporter
+        # busybox httpd omits Content-Type; Prometheus 3 needs a fallback.
+        fallback_scrape_protocol: PrometheusText0.0.4
+        static_configs:
+          - targets: ["infra-health-exporter.platform.svc.cluster.local:9101"]
+            labels:
+              cluster: k3s
+              k8s_cluster_name: k3s
     configmapReload:
       prometheus:
         image:
@@ -79,7 +191,7 @@ spec:
       fullnameOverride: prometheus
       podLabels:
         app: prometheus
-      automountServiceAccountToken: false
+      automountServiceAccountToken: true
       image:
         repository: docker.io/prom/prometheus
         tag: v3.17.0

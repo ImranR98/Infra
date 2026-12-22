@@ -1,0 +1,81 @@
+{{- /*
+llama.cpp and Open WebUI run in Compose on bigpc, not in this cluster. This
+file keeps their in-cluster addresses stable for srv0 Traefik:
+
+  - Selectorless Services plus hand-managed EndpointSlices point at the host's
+    LAN IP, so `models.<SERVICES_DOMAIN>` routes to llama-cpp :8080 and
+    `gpt.<SERVICES_DOMAIN>` routes to open-webui :8081 (websecure TLS/Authelia
+    middlewares stay in edge.routes).
+  - The EndpointSlices are the only cluster objects that name bigpc's address.
+    Keep platform.hosts.bigpc an IP: it is both an endpoint address and an
+    egress-policy ipBlock. Update it if the host's DHCP lease changes.
+*/ -}}
+{{- $bigpcHost := required "platform.hosts.bigpc must be set in config/srv0/values.yaml" .Values.platform.hosts.bigpc -}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llama-cpp
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: llama-cpp
+    app.kubernetes.io/instance: llama-cpp
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: llama-cpp-external
+  namespace: apps
+  labels:
+    kubernetes.io/service-name: llama-cpp
+addressType: IPv4
+endpoints:
+  - addresses:
+      - {{ $bigpcHost | quote }}
+    conditions:
+      ready: true
+ports:
+  - name: http
+    port: 8080
+    protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: open-webui
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: open-webui
+    app.kubernetes.io/instance: open-webui
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: open-webui-external
+  namespace: apps
+  labels:
+    kubernetes.io/service-name: open-webui
+addressType: IPv4
+endpoints:
+  - addresses:
+      - {{ $bigpcHost | quote }}
+    conditions:
+      ready: true
+ports:
+  - name: http
+    port: 8081
+    protocol: TCP

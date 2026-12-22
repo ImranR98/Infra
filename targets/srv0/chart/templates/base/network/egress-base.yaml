@@ -5,8 +5,8 @@
 # these allows keeps a compromised base pod out of the LAN and out of app /
 # kube-system Services. Base allows DNS, same-namespace traffic, the apiserver,
 # and public internet (cert-manager, CrowdSec, Grafana, Renovate and ntfy need
-# public endpoints). Kubelet/Alloy app scrapes and health probes live in
-# egress-platform.yaml, not here.
+# public endpoints). Prometheus's narrow scrape egress lives in
+# egress-prometheus.yaml; health probes live in egress-platform.yaml.
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -42,8 +42,8 @@ spec:
           port: 53
 ---
 # Base components talk to each other: Authelia -> Postgres/Redis, CrowdSec ->
-# LAPI/AppSec, Grafana -> Prometheus/Loki, Alloy -> Prometheus/Loki, Renovate ->
-# ntfy, and the webhook/controller paths. Destination ingress still gates each
+# LAPI/AppSec, Grafana -> Prometheus/Loki, Prometheus -> cert-manager/Prometheus,
+# Renovate -> ntfy, and the webhook/controller paths. Destination ingress still gates each
 # specific service.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -5,18 +5,20 @@
 ## Context
 
 Several platform components default to cluster-wide or namespace-wide Secret
-watching: the Traefik Gateway provider (decision 0006), the Alloy operator, and
-a namespace-wide Reloader for CrowdSec certificates. Each would give a
+watching: the Traefik Gateway provider (decision 0006), the Alloy operator
+(removed in decision 0018), and a namespace-wide Reloader for CrowdSec
+certificates. Each would give a
 non-app component read access to unrelated application Secrets.
 
 ## Decision
 
 - **Traefik:** dedicated `edge` namespace, namespaced RBAC, `edge`-only CRD and
   Ingress providers; no ClusterRole (decision 0006).
-- **Alloy:** disable the Alloy operator and run two static upstream `alloy`
-  DaemonSets consuming generated ConfigMaps, sharing `srv0-alloy` with a
-  discovery-only ClusterRole (no Secrets, no RBAC writes) and a config-reloader
-  sidecar.
+- **Metrics/logs:** Prometheus discovers Kubernetes targets with a
+  discovery-only ClusterRole (no Secrets, no RBAC writes); Fluent Bit ships logs
+  with a ClusterRole limited to pods/namespaces get/list/watch; KSM excludes
+  the `secrets` collector so its ClusterRole cannot list Secrets. The previous
+  Alloy collectors are replaced (decision 0018).
 - **CrowdSec:** certificate rotation uses a dedicated CronJob whose Role can
   read only the cert Secrets and patch only the CrowdSec workloads. A
   namespace-wide Reloader was rejected because its controller must list/watch
@@ -33,10 +35,9 @@ cover.
 
 ## Consequences
 
-Alloy config changes arrive through the k8s-monitoring chart ConfigMaps and
-config-reloader; a k8s-monitoring/Alloy upgrade must be checked for RBAC drift
-(AR-7). CrowdSec cert rotation has a small custom Role/CronJob to maintain;
-Traefik's residual edge-only Secret read is AR-16.
+Prometheus/Fluent Bit RBAC and KSM collector exclusions must be checked for
+drift on chart upgrades (AR-7). CrowdSec cert rotation has a small custom
+Role/CronJob to maintain; Traefik's residual edge-only Secret read is AR-16.
 
 ## Revisit trigger
 

@@ -379,12 +379,6 @@ ntfy:
 openCanary:
   ntfySecretTopic: "change_me" # openssl rand -base64 32
 
-openWebUi:
-  # Open WebUI maps these Authelia groups to its allowed/admin roles. The OIDC
-  # client secret lives at authelia.oidcClients.openWebUi.
-  allowedRoles: "admins"
-  adminRoles: "admins"
-
 prowlarr:
   apiKey: "change_me" # openssl rand -hex 16
 

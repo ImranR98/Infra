@@ -1,0 +1,83 @@
+{{- $lanCidr := required "platform.network.lanCidr must be set in config/srv0/values.yaml" .Values.platform.network.lanCidr -}}
+# Prometheus (base namespace) scrapes exporters in platform/apps-privileged,
+# CoreDNS in kube-system, and kubelet/cadvisor on the node LAN address.
+# Destination ingress policies still gate each endpoint.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-scrape-egress
+  namespace: base
+spec:
+  podSelector:
+    matchLabels:
+      app: prometheus
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: node-exporter
+      ports:
+        - protocol: TCP
+          port: 9100
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kube-state-metrics
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: falco
+      ports:
+        - protocol: TCP
+          port: 8765
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
+          podSelector:
+            matchLabels:
+              app: infra-health-exporter
+      ports:
+        - protocol: TCP
+          port: 9101
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: TCP
+          port: 9153
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.appsPrivileged }}
+          podSelector:
+            matchLabels:
+              app: d4ta-flow
+      ports:
+        - protocol: TCP
+          port: 8085
+    - to:
+        - ipBlock:
+            cidr: {{ $lanCidr }}
+      ports:
+        - protocol: TCP
+          port: 10250

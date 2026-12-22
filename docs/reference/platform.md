@@ -72,7 +72,7 @@ CRs, so an outer Helm release completing is not the end of the rollout.
 |---|---|---|
 | `base` | `baseline` | cert-manager, Authelia, Grafana, Prometheus, Loki, ntfy, egress-proxy, Renovate |
 | `apps` | `baseline` | baseline-compliant app workloads |
-| `platform` | `privileged` | nfs-server, Falco, generic device plugin, remote-access VPN, infra-health-exporter, CrowdSec, k8s-monitoring/KSM/node-exporter, local-path provisioner |
+| `platform` | `privileged` | nfs-server, Falco, generic device plugin, remote-access VPN, infra-health-exporter, CrowdSec, KSM/node-exporter/Fluent Bit, local-path provisioner |
 | `apps-privileged` | `privileged` | D4TA, Home Assistant, FileBrowser, Frigate, Mosquitto, OpenCanary, qBittorrent, Syncthing |
 | `edge` | `privileged` | Traefik (hostPorts), edge TLS certificate, routes, middlewares, rate limits |
 | `kube-system`, `system-upgrade` | `privileged` | system workloads and upgrade Jobs |
@@ -126,8 +126,8 @@ host `/run/dbus/system_bus_socket` in HA.
 
 Every container picks a tier from `infra.resources` in
 `chart/templates/_resources.tpl`; raw `memory:`/`cpu:` keys are rejected by
-validation. The only exception is the two upstream Alloy subchart blocks in
-`chart/values.yaml` (upstream values cannot call the helper).
+validation. HelmChart CR valuesContent uses the helper through templating;
+there are no static raw-resource exceptions in `chart/values.yaml`.
 
 | Tier | CPU request | Memory request | Memory limit |
 |---|---|---|---|
@@ -175,9 +175,9 @@ and [vps0 Compose README](../../targets/vps0/compose/README.md).
 
 ## Observability stack
 
-`k8s-monitoring` renders Alloy ConfigMaps plus kube-state-metrics and
-node-exporter; the `srv0` chart depends on upstream `alloy` twice
-(`alloy-metrics`/`alloy-logs`) with a shared ServiceAccount and discovery-only
-ClusterRole. Prometheus/Loki keep 180 days on `nfs-apps`; Grafana evaluates
-alert rules; Falco/OpenCanary are separate detection systems. See
-[Observability reference](observability.md).
+KSM and node-exporter run from their official prometheus-community charts and
+Fluent Bit ships pod logs in `platform`; Prometheus scrapes natively with a
+discovery-only ClusterRole. Prometheus/Loki keep 180 days on `nfs-apps`; Grafana
+evaluates alert rules; Falco/OpenCanary are separate detection systems. See
+[Observability reference](observability.md) and
+[decision 0018](../decisions/0018-native-prometheus-and-fluent-bit.md).

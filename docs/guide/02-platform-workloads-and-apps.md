@@ -83,8 +83,8 @@ verified after rollout.
 
 Every container picks a memory/CPU tier from `infra.resources`
 (`chart/templates/_resources.tpl`). Raw `memory:`/`cpu:` keys are rejected by
-validation except for the two upstream Alloy subchart blocks, whose values
-cannot call the helper. Tiers run from `tiny` to `3xlarge`; see the
+validation; HelmChart CR valuesContent uses the helper through templating.
+Tiers run from `tiny` to `3xlarge`; see the
 [resource sizing table](../reference/platform.md#resource-sizing). CPU limits
 stay off unless the chart sets one or the workload takes untrusted input.
 
@@ -132,9 +132,9 @@ for details.
   [decision 0010](../decisions/0010-d4ta-single-suite-and-proxy-modes.md).
 - **Immich and Open WebUI contracts:** Immich's OAuth/system settings live in
   the `immich-config` Secret and its hook only creates the initial admin; Open
-  WebUI maps Authelia groups into app roles via
-  `openWebUi.allowedRoles`/`adminRoles`. Details live in
-  [Apps reference](../reference/apps.md).
+  WebUI now runs on bigpc beside llama.cpp and maps Authelia groups via
+  `OPEN_WEBUI_ALLOWED_ROLES`/`OPEN_WEBUI_ADMIN_ROLES` (default `admins`).
+  Details live in [Apps reference](../reference/apps.md).
 - **Frigate:** the GPU/ONNX detector model is fetched and SHA-256 verified by an
   init container; machine-specific cameras and go2rtc streams live in
   `frigate.additionalConfig` in config. The generic device plugin grants the

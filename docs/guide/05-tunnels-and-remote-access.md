@@ -90,7 +90,7 @@ srv0 ra-amneziawg0 (10.100.0.1/24) in a hostNetwork pod
 The VPN server and DNS pod live in `platform` in
 `targets/srv0/chart/templates/base/services/vpn.yaml`. Keys/profiles live on a
 static PV/PVC backed by the dedicated `/remote-access` NFS export; that export
-is one of the six reviewed `no_root_squash` exceptions because the keygen/start
+is one of the five reviewed `no_root_squash` exceptions because the keygen/start
 path runs as root. The chart comment describes the PVC as auto-backup, but the
 actual PVC template currently has no `auto-backup` label; verify before relying
 on it being backed up.

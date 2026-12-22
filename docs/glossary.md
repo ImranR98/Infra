@@ -120,7 +120,7 @@ grouped by topic; follow the linked chapters for how they fit together.
 
 ## Observability and operations
 
-- **Alloy** — collector/scraper agent for metrics and logs.
+- **Fluent Bit** — lightweight log collector that tails pod logs into Loki.
 - **Prometheus** — metrics time-series database.
 - **Loki** — log aggregation store.
 - **Grafana** — dashboards and unified alerting.

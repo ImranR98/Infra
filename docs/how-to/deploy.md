@@ -42,8 +42,8 @@ helm upgrade --install srv0 targets/srv0/chart -n base --create-namespace \
 ```
 
 The first `helm upgrade --install srv0` after a kubectl-applied state may need
-`--take-ownership`; normal upgrades do not. The chart builds its Alloy and
-D4TA dependencies into gitignored `targets/srv0/chart/charts/`;
+`--take-ownership`; normal upgrades do not. The chart builds its
+D4TA dependency into gitignored `targets/srv0/chart/charts/`;
 `validate.sh` does this, and `--dependency-update` covers direct runs.
 
 **`helm upgrade` success is not rollout success.** Upstream charts are
@@ -62,7 +62,7 @@ kubectl get --raw /readyz
 kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -20
 
 # This binding must stay yes; a past release uninstall deleted it and froze metrics.
-kubectl auth can-i --as=system:serviceaccount:platform:k8s-monitoring-kube-state-metrics \
+kubectl auth can-i --as=system:serviceaccount:platform:kube-state-metrics \
   list pods --all-namespaces
 ```
 

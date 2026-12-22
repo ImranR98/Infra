@@ -8,8 +8,8 @@ This stack has metrics, logs, and no traces (no Tempo/Jaeger/OpenTelemetry
 pipeline).
 
 ```text
-srv0 platform: Alloy metrics/logs DaemonSets + kube-state-metrics + node-exporter
-                      │ scrape/remote-write        │ tail pod logs -> push
+srv0 platform: KSM + node-exporter + Falco + Fluent Bit (logs)
+                      │ Prometheus scrapes        │ tail pod logs -> push
                       ▼                            ▼
 srv0 base:      Prometheus :9090 (180d)      Loki :3100 (180d)  [nfs-apps]
                       └──────────────┬───────┘
@@ -26,8 +26,7 @@ vps0: logtfy / watchdogs / Uptime Kuma / CrowdSec ─┘ (plus ntfy.sh fallback)
 
 | Host | Component | Role |
 |---|---|---|
-| srv0 `platform` | `k8s-monitoring` HelmChart | Generates Alloy ConfigMaps; deploys KSM and node-exporter |
-| srv0 `platform` | Alloy `alloy-metrics`/`alloy-logs` DaemonSets | Scrape metrics → Prometheus; tail `/var/log` → Loki |
+| srv0 `platform` | KSM, node-exporter, Falco, Fluent Bit | Official prometheus-community exporter charts; Fluent Bit tails `/var/log` → Loki |
 | srv0 `platform` | Falco, CrowdSec, `infra-health-exporter` | Syscall security, edge security, NFS/Jellyfin health signals |
 | srv0 `base` | Prometheus, Loki, Grafana, ntfy, egress-proxy, Authelia, cert-manager, Renovate | Stores, alerting, notifications, platform services |
 | srv0 `apps` | `logtfy` | Reads pod logs via the API + host journal; posts selected events to ntfy |
@@ -36,14 +35,16 @@ vps0: logtfy / watchdogs / Uptime Kuma / CrowdSec ─┘ (plus ntfy.sh fallback)
 
 ## Metrics and logs on srv0
 
-`k8s-monitoring` renders the Alloy ConfigMaps and KSM/node-exporter; the `srv0`
-chart depends on the upstream `alloy` chart twice for the static Alloy
-DaemonSets. The Alloy **operator is disabled** (no operator-created RBAC); both
-DaemonSets share ServiceAccount `srv0-alloy`, a discovery-only ClusterRole with
-**no Secrets and no RBAC writes**, and a config-reloader sidecar.
+KSM and node-exporter are deployed from their official prometheus-community
+charts; Fluent Bit runs as a DaemonSet in `platform`. Prometheus scrapes
+Kubernetes targets itself using a discovery-only ClusterRole (no Secrets, no
+RBAC writes) and static jobs for the remaining exporters. Fluent Bit has a
+metadata-only RBAC role (pods/namespaces get/list/watch) and no Secrets access.
+See [decision 0018](../decisions/0018-native-prometheus-and-fluent-bit.md).
 
-- **Prometheus** stores 180 days on an `nfs-apps` PV. Alertmanager is disabled;
-  Grafana evaluates alerts. Prometheus needs no Kubernetes API credentials.
+- **Prometheus** stores 180 days on an `nfs-apps` PV and scrapes API
+  server/kubelet/cAdvisor plus static exporter jobs. Alertmanager is disabled;
+  Grafana evaluates alerts.
 - **Loki** runs SingleBinary with filesystem storage (NFS), 180-day retention,
   bounded query limits (24h max query length), and no ruler/dashboards.
 - **Grafana** is a native Deployment with an OIDC-only UI (Authelia),
@@ -51,7 +52,8 @@ DaemonSets share ServiceAccount `srv0-alloy`, a discovery-only ClusterRole with
   Break-glass local admin remains possible with `grafana-cli` inside the pod.
 - **Falco** runs modern eBPF with CRI-based pod enrichment and no cluster-wide
   Kubernetes RBAC; custom rules live in `chart/files/falco-custom-rules.yaml`.
-  Its metrics are scraped by Alloy. It cannot see syscalls inside Kata guests.
+  Its metrics are scraped by Prometheus via a static job. It cannot see syscalls
+  inside Kata guests.
 
 ## Grafana alerting
 
@@ -124,8 +126,8 @@ the collectors/RBAC are static.
 
 1. Did the source emit the event/series? Check app logs or Prometheus/Loki
    Explore.
-2. Did the collector see it? Check Alloy pods, `/var/log` mount, Falco metrics,
-   Prometheus/Loki ingress/egress, and RBAC.
+2. Did the collector see it? Check Fluent Bit pods, `/var/log` mount, Falco
+   metrics, Prometheus scrape targets, ingress/egress, and RBAC.
 3. Did the rule fire? Check rule health in Grafana or the provisioned rules;
    remember pending periods and `absent()` usage.
 4. Did ntfy receive/deliver it? Check Grafana contact point test, ntfy logs,
@@ -143,9 +145,10 @@ Inspection commands and exact rule/component references are in
 - **Grafana-native alerting:** one evaluator and notification path instead of
   Prometheus Alertmanager plus a bridge; the external watchdog covers srv0
   outages. See [decision 0014](../decisions/0014-grafana-native-alerting.md).
-- **Static Alloy collectors and scoped Cert rotation:** avoid broad
+- **Native Prometheus/Fluent Bit and scoped Cert rotation:** avoid broad
   Secret-reading controllers. See
-  [decision 0015](../decisions/0015-least-privilege-secret-readers.md).
+  [decision 0015](../decisions/0015-least-privilege-secret-readers.md) and
+  [decision 0018](../decisions/0018-native-prometheus-and-fluent-bit.md).
 
 ---
 

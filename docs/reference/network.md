@@ -19,17 +19,17 @@ For the walkthrough, read [Network and egress](../guide/04-network-and-egress.md
 
 | Namespace | Ingress baseline | Egress baseline |
 |---|---|---|
-| `base` | default deny + Traefik/per-service allows | DNS, same-namespace, apiserver, internet 80/443; no base→LAN or general base→app |
+| `base` | default deny + Traefik/per-service allows | DNS, same-namespace, apiserver, internet 80/443; narrow Prometheus scrape egress; no general base→LAN/app |
 | `apps` | default deny + Traefik + per-app destination allows | DNS, same-namespace, public internet (direct/proxy), apiserver, `base/ntfy`; destination ingress decides app-to-app |
 | `apps-privileged` | same as `apps` | same as `apps`, with explicit destination ingress for privileged apps |
-| `platform` | default deny + narrow infrastructure allows | NFS, DNS, apiserver, kubelet/Alloy metrics, all-namespace app/metrics probes, CrowdSec, ntfy, etc. |
+| `platform` | default deny + narrow infrastructure allows | NFS, DNS, apiserver, Loki log push, health probes, CrowdSec, ntfy, etc. |
 | `edge` | default deny + Traefik/ACME ingress | Traefik egress to app Services, DNS, CrowdSec LAPI/AppSec, metrics |
 | `system-upgrade` | no policies | no policies |
 
 Policies live in `targets/srv0/chart/templates/base/network/` (one file per
 namespace/concern); app-specific destination policies live in app templates.
 Baseline files: `ingress-workloads.yaml`, `ingress-edge.yaml`,
-`ingress-kube-system.yaml`, `egress-{base,apps,apps-privileged,platform}.yaml`,
+`ingress-kube-system.yaml`, `egress-{base,prometheus,apps,apps-privileged,platform}.yaml`,
 `monitoring-network-policies.yaml`, and service/app templates.
 `egress-apps-baseline.yaml` holds the shared egress baseline for both app
 namespaces; `egress-apps.yaml` and `egress-apps-privileged.yaml` add only
@@ -39,8 +39,10 @@ Notable destination ingress allows (examples; source is authoritative):
 
 - `base/ntfy`: CrowdSec LAPI, Logtfy, D4TA home, Grafana, Renovate, and the
   remote-access notifier.
-- Monitoring: Prometheus/Loki from `base`/`platform`; KSM from `platform`;
-  Alloy scrapes node-exporter/Falco from `platform`.
+- Monitoring: Prometheus/Loki from `base`/`platform`; Prometheus (base)
+  scrapes KSM/node-exporter/Falco/`infra-health-exporter` in `platform`, D4TA
+  FL0W in `apps-privileged`, CoreDNS in `kube-system`, and kubelet on the node
+  LAN address; Fluent Bit (platform) pushes logs to Loki.
 - D4TA/module and app-to-app rules stay with their templates (e.g. D4TA
   home/dscpln/watxt/flow policies, Immich, Nextcloud/Linkwarden databases).
 - HostNetwork exceptions rely on host firewall/explicit `ipBlock`: Syncthing

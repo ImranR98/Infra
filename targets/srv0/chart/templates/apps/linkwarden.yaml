@@ -211,6 +211,8 @@ spec:
           volumeMounts:
             - name: linkwarden-data
               mountPath: /data/data
+          # The 16Gi ceiling is deliberate scrape headroom: Linkwarden's page
+          # scraping/archiving can spike RAM far above its ~640Mi working set.
           {{- include "infra.resources" (dict "tier" "xlarge" "memLimit" "16Gi") | nindent 10 }}
       volumes:
         - name: linkwarden-data

@@ -81,7 +81,7 @@ data:
     enabled = true
     [unified_storage]
     index_path = /var/lib/grafana-search/bleve
-  # Alloy scrapes every 60s; timeInterval keeps Grafana's $__rate_interval at
+  # Prometheus scrapes every 60s; timeInterval keeps Grafana's $__rate_interval at
   # or above two samples. Loki's UID is pinned so provisioned alert rules keep
   # resolving across restarts.
   datasources.yaml: |

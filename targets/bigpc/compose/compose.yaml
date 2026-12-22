@@ -95,6 +95,74 @@ services:
       - "8080:8080"
     logging: *logging
 
+  # Open WebUI moved here beside llama.cpp so the UI and model are
+  # co-located on the GPU host. srv0 Traefik reaches port 8081 over the LAN
+  # and serves gpt.<SERVICES_DOMAIN> (Authelia OIDC inside Open WebUI).
+  # State lives under COMPOSE_STATE_DIR (fresh install; no srv0 data copied).
+  # OAUTH_CLIENT_SECRET comes from the gitignored config/bigpc/compose.env
+  # (same value as srv0 authelia.oidcClients.openWebUi.clientSecret).
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.14.3@sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076
+    container_name: open-webui
+    restart: unless-stopped
+    mem_limit: 4G
+    memswap_limit: 4G
+    security_opt:
+      - label=type:spc_t
+    environment:
+      - ENABLE_OLLAMA_API=False
+      - OPENAI_API_BASE_URLS=http://pipelines:9099;http://llama-cpp:8080/v1
+      - OPENAI_API_KEYS=;none
+      - ENABLE_WEBSOCKET_SUPPORT=True
+      - WEBSOCKET_MANAGER=redis
+      - REDIS_URL=redis://redis:6379/0
+      - WEBSOCKET_REDIS_URL=redis://redis:6379/0
+      - ENABLE_OAUTH_SIGNUP=true
+      - OAUTH_MERGE_ACCOUNTS_BY_EMAIL=true
+      - OAUTH_PROVIDER_NAME=Authelia
+      - OPENID_PROVIDER_URL=https://auth.${SERVICES_DOMAIN:?SERVICES_DOMAIN must be set in config/bigpc/compose.env}/.well-known/openid-configuration
+      - OAUTH_CLIENT_ID=open-webui
+      - OAUTH_CLIENT_SECRET=${OPEN_WEBUI_OIDC_CLIENT_SECRET:-}
+      - OAUTH_SCOPES=openid email profile groups
+      - ENABLE_OAUTH_ROLE_MANAGEMENT=true
+      - OAUTH_ALLOWED_ROLES=${OPEN_WEBUI_ALLOWED_ROLES:-admins}
+      - OAUTH_ADMIN_ROLES=${OPEN_WEBUI_ADMIN_ROLES:-admins}
+      - OAUTH_ROLES_CLAIM=groups
+      - WEBUI_URL=https://gpt.${SERVICES_DOMAIN:?SERVICES_DOMAIN must be set in config/bigpc/compose.env}
+      - ENABLE_LOGIN_FORM=false
+      - OAUTH_CODE_CHALLENGE_METHOD=S256
+    volumes:
+      - ${COMPOSE_STATE_DIR}/open-webui/data:/app/backend/data
+    ports:
+      - "8081:8080"
+    depends_on:
+      - redis
+      - pipelines
+    logging: *logging
+
+  pipelines:
+    image: ghcr.io/open-webui/pipelines:main@sha256:b48e9bc338ce2be0acfbeff01810db72408a12f07739f9e3879c1f2b00952d6e
+    container_name: open-webui-pipelines
+    restart: unless-stopped
+    mem_limit: 512M
+    memswap_limit: 512M
+    security_opt:
+      - label=type:spc_t
+    volumes:
+      - ${COMPOSE_STATE_DIR}/open-webui/pipelines:/app/pipelines
+    tty: true
+    logging: *logging
+
+  redis:
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    container_name: open-webui-redis
+    restart: unless-stopped
+    mem_limit: 256M
+    memswap_limit: 256M
+    security_opt:
+      - label=type:spc_t
+    logging: *logging
+
     # D4TA archive agent for Wine prefixes. D4TA on srv0 reaches it at
     # http://<BIGPC_IP>:8788 over the LAN; enrollment is token-gated and
     # allowFrom is the LAN CIDR. The agent archives each Heroic prefix and the

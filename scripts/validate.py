@@ -29,6 +29,7 @@ ALLOWED_CHART_REPOS = {
     "https://kubernetes-sigs.github.io/descheduler",
     "https://grafana.github.io/helm-charts",
     "https://grafana-community.github.io/helm-charts",
+    "https://fluent.github.io/helm-charts",
     "https://prometheus-community.github.io/helm-charts",
     "https://traefik.github.io/charts",
     "oci://ghcr.io/immich-app/immich-charts/immich",
@@ -313,14 +314,10 @@ class Validator:
         values_file = chart / "values.yaml"
         if values_file.exists():
             data = self.load_yaml(values_file)
-            if isinstance(data, dict):
-                data.pop("alloy-metrics", None)
-                data.pop("alloy-logs", None)
-                if self._has_raw_resources(data):
-                    self.error(
-                        f'raw memory/cpu resources in {values_file.relative_to(ROOT)} — use an infra.resources tier '
-                        "(Alloy subchart blocks are the only exception)"
-                    )
+            if isinstance(data, dict) and self._has_raw_resources(data):
+                self.error(
+                    f'raw memory/cpu resources in {values_file.relative_to(ROOT)} — use an infra.resources tier'
+                )
 
     @staticmethod
     def _has_raw_resources(value) -> bool:

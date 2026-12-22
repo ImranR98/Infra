@@ -102,40 +102,16 @@ spec:
         - protocol: TCP
           port: 6443
 ---
-# Alloy (platform) remote-writes metrics and logs to the base stores. The
-# destination ingress policies in monitoring-network-policies.yaml allow the platform namespace.
+# Fluent Bit (platform) pushes pod logs to the base Loki store.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-monitoring-stores-egress
+  name: allow-fluent-bit-to-loki-egress
   namespace: {{ .Values.platform.network.namespaces.platform }}
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: alloy-metrics
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: base
-          podSelector:
-            matchLabels:
-              app: prometheus
-      ports:
-        - protocol: TCP
-          port: 9090
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-alloy-logs-to-loki-egress
-  namespace: {{ .Values.platform.network.namespaces.platform }}
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: alloy-logs
+      app.kubernetes.io/name: fluent-bit
   policyTypes:
     - Egress
   egress:
@@ -149,73 +125,6 @@ spec:
       ports:
         - protocol: TCP
           port: 3100
----
-# Kubelet metrics are scraped over the node LAN address, not the pod network.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-alloy-kubelet-egress
-  namespace: {{ .Values.platform.network.namespaces.platform }}
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: alloy-metrics
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - ipBlock:
-            cidr: {{ $lanCidr }}
-      ports:
-        - protocol: TCP
-          port: 10250
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-alloy-to-coredns-egress
-  namespace: {{ .Values.platform.network.namespaces.platform }}
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: alloy-metrics
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-          podSelector:
-            matchLabels:
-              k8s-app: kube-dns
-      ports:
-        - protocol: TCP
-          port: 9153
----
-# Metrics scrape path into both app namespaces. Destination ingress policies
-# still decide which endpoints answer.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-alloy-to-apps-egress
-  namespace: {{ .Values.platform.network.namespaces.platform }}
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: alloy-metrics
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - namespaceSelector:
-            matchExpressions:
-              - key: kubernetes.io/metadata.name
-                operator: In
-                values:
-                  - apps
-                  - {{ .Values.platform.network.namespaces.appsPrivileged }}
-          podSelector: {}
 ---
 # CrowdSec notifications go to the base ntfy relay.
 apiVersion: networking.k8s.io/v1

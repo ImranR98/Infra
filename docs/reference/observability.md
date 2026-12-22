@@ -7,18 +7,27 @@ the walkthrough, read [Observability and alerting](../guide/07-observability-and
 
 | Component | Location | Key contracts |
 |---|---|---|
-| `k8s-monitoring` HelmChart | `chart/templates/base/observability/k8s-monitoring.yaml` | Renders Alloy metrics/logs ConfigMaps plus kube-state-metrics and node-exporter in `platform` |
-| `alloy-metrics` / `alloy-logs` | `srv0` chart dependencies + `chart/values.yaml` | Two static DaemonSets in `platform`; shared ServiceAccount `srv0-alloy`; discovery-only ClusterRole (no Secrets/RBAC writes); config-reloader sidecar; Alloy operator disabled |
-| Prometheus | `chart/templates/base/observability/prometheus.yaml` | HelmChart in `base`; 180d retention; NFS PVC; remote-write receiver; Alertmanager disabled; no Kubernetes API credentials |
+| `kube-state-metrics` HelmChart | `chart/templates/base/observability/exporters.yaml` | Official prometheus-community chart in `platform`; Secret collector excluded; Prometheus scrapes `kube-state-metrics:8080` via a static job |
+| `node-exporter` HelmChart | `chart/templates/base/observability/exporters.yaml` | Official prometheus-community chart in `platform` on the pod network; root + `spc_t` + `SYS_PTRACE` for host filesystem metrics; Prometheus discovers the pod via Kubernetes SD |
+| `fluent-bit` HelmChart | `chart/templates/base/observability/exporters.yaml` | Official Fluent Bit chart in `platform`; DaemonSet tails host `/var/log/containers/*.log` read-only under `spc_t`; Kubernetes filter adds labels; Loki output at `loki.base.svc.cluster.local:3100`; RBAC pods/namespaces get/list/watch only |
+| Prometheus | `chart/templates/base/observability/prometheus.yaml` + `prometheus-rbac.yaml` | HelmChart in `base`; 180d retention; NFS PVC; native Kubernetes SD scraping (API server, kubelet/cadvisor) plus static jobs for KSM, node-exporter, CoreDNS, cert-manager, Falco, D4TA FL0W, `infra-health-exporter`, and itself; Alertmanager disabled; discovery-only ClusterRole (no Secrets/RBAC writes) |
 | Loki | `chart/templates/base/observability/loki.yaml` | HelmChart in `base`; SingleBinary filesystem storage on NFS; 180d retention; `max_query_length: 24h`; no ruler/dashboards |
 | Grafana | `chart/templates/base/observability/grafana.yaml` | Native Deployment in `base`; OIDC-only UI via Authelia; local-apps PVC; provisioned datasources/rules/policies/contact points; alerting enabled |
-| Falco | `chart/templates/base/security/falco.yaml` | HelmChart in `platform`; modern eBPF; CRI pod enrichment without cluster-wide Kubernetes RBAC; custom rules from `chart/files/falco-custom-rules.yaml`; metrics scraped by Alloy |
-| `infra-health-exporter` | `chart/templates/base/observability/infra-health-exporter.yaml` | NFS/Jellyfin health metrics; PodMonitor scraped by Alloy |
+| Falco | `chart/templates/base/security/falco.yaml` | HelmChart in `platform`; modern eBPF; CRI pod enrichment without cluster-wide Kubernetes RBAC; custom rules from `chart/files/falco-custom-rules.yaml`; `falco-metrics` Service scraped by Prometheus; no ServiceMonitor |
+| `infra-health-exporter` | `chart/templates/base/observability/infra-health-exporter.yaml` | NFS/Jellyfin health metrics; Service scraped by Prometheus; no PodMonitor |
 
-Metrics/logs have no traces. Alloy tails pod logs from host `/var/log` into
-Loki with labels (including `namespace`, `app`, `container`). Node-exporter runs
-on the pod network and uses host mounts for filesystem metrics. Prometheus/Loki
-Services are internal; use Grafana Explore or port-forward.
+Metrics/logs have no traces and no Prometheus Operator/Alloy/remote-write
+components. Prometheus keeps the historical k8s-monitoring job names
+(`integrations/kubernetes/...`, `integrations/node_exporter`) and adds the
+`cluster="k3s"`/`k8s_cluster_name="k3s"` labels so the existing dotdc
+dashboards and historical series continue to match; node-exporter rewrites
+`node_uname_info.nodename` to the node label. Fluent Bit tails pod logs from
+host `/var/log` into Loki with
+`namespace`, `pod`, `container`, and `app` labels (`app` from the pod's
+`app.kubernetes.io/name` label) and preserves the raw log line for Loki queries
+such as Falco's `| json` pipeline. Node-exporter runs on the pod network and
+uses host mounts for filesystem metrics. Prometheus/Loki Services are internal;
+use Grafana Explore or port-forward.
 
 ## Grafana alerting
 
@@ -41,11 +50,13 @@ Operational notes:
   obsolete rules once via UI/API or start with a fresh PVC.
 - Datasource UIDs are pinned (`prometheus` and Loki's fixed UID); changing them
   breaks rule queries.
-- Rules use the A query → B reduce → C threshold pattern with `noDataState: OK`
-  unless `absent()` is used, and `execErrState: Error` (datasource errors produce
-  `DatasourceError`).
+- Rules use the A query → B reduce → C threshold pattern with
+  `noDataState: OK` unless `absent()` is used, and `execErrState: Error`
+  (datasource errors produce `DatasourceError`).
 - Falco Warning events fire `FalcoWarningEvent` (not `FalcoCriticalEvent`);
   Error and above fire the critical rule; Notice is log-only.
+- The Falco degraded alert requires `up{job="falco-metrics"}`; the static
+  Prometheus job keeps that job label.
 
 ## ntfy and notifications
 
@@ -89,7 +100,8 @@ kubectl -n base get deploy,pod,svc prometheus loki grafana ntfy
 kubectl -n base logs deploy/grafana --since=5m | grep -iE 'provisioning|alerting|error'
 kubectl -n base exec deploy/prometheus -c prometheus-server -- \
   promtool check config /etc/config/prometheus.yml
-kubectl -n platform get pods -l app.kubernetes.io/name=alloy
+kubectl -n platform get pods -l app.kubernetes.io/name=fluent-bit
+kubectl -n platform logs -l app.kubernetes.io/name=fluent-bit --tail=100
 kubectl -n platform logs -l app.kubernetes.io/name=falco --tail=100
 ```
 
@@ -102,7 +114,13 @@ variable; see [Inspect and troubleshoot](../how-to/inspect-and-troubleshoot.md).
   covers Grafana/ntfy outages, and `DatasourceError` covers Prometheus outages.
   A stuck Grafana alert scheduler with a healthy `/api/health` endpoint remains
   an accepted gap.
-- Alloy clustering needs memberlist TCP 12345 between Alloy pods; without it,
-  duplicate samples can be rejected.
-- Falco host eBPF does not see guest syscalls inside Kata microVMs. Triage
+- Prometheus now scrapes kubelet/cadvisor directly over the node LAN address
+  (:10250) and needs its narrow `egress-prometheus.yaml` allow; Kubernetes API
+  discovery uses a read-only ClusterRole with no Secrets access.
+- kube-state-metrics excludes the `secrets` collector, so its ClusterRole does
+  not list Secrets.
+- Fluent Bit preserves the raw container log line; Loki queries must parse JSON
+  log lines in-query as before. The `app` label comes from
+  `app.kubernetes.io/name`.
+- Falco host eBPF does not see syscalls inside Kata microVMs. Triage
   exceptions with the `falco-exception-triage` skill and keep them scoped.

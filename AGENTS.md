@@ -45,8 +45,8 @@ without their stated re-review trigger.
   other dynamic PVs or raw hostPath app data. Keep NFS exports narrow (LAN + pod CIDR;
   never `*`). `/exports/apps` uses `root_squash`; the only `no_root_squash` exceptions
   are the dedicated `nextcloud`, `meili`, `freshrss`, `remote-access`,
-  `linkwarden-data`, and `open-webui-pipelines` exports for entrypoints that still
-  run as root. Fixed-UID microVM data uses the six mapped
+  and `linkwarden-data` exports for entrypoints that still run as root.
+  Fixed-UID microVM data uses the six mapped
   `root_squash,anonuid/anongid` exports (`linkwarden-db`, `nextcloud-db`,
   `arrstack-media`, `immich-library`, `immich-media`, `tvtrack-data`). New dynamic
   `nfs-apps` claims get `mountPermissions: "0777"` from the StorageClass; static
@@ -105,8 +105,9 @@ without their stated re-review trigger.
   monolith fallback stay direct. See
   `docs/decisions/0008-default-deny-egress-and-opt-in-proxy.md`.
 - **Base egress** — `base` allows DNS, same-namespace, internet, and apiserver only;
-  do not add base→LAN or general base→app egress. Kubelet metrics/Alloy app scrapes
-  and health probes belong to the `platform` egress policy.
+  do not add base→LAN or general base→app egress. The narrow Prometheus scrape
+  policy (`egress-prometheus.yaml`) is the only exception; health probes belong to
+  the `platform` egress policy.
 - **Authelia access control is dual-source** — structural bypasses/catch-all stay in
   the charts; group/user rules live in `config/`. Don't add personal group names to
   the chart. See `docs/decisions/0009-authelia-dual-source.md`.
@@ -138,14 +139,13 @@ without their stated re-review trigger.
 - **Values ownership**: `targets/srv0/config_template/values.yaml` (copied to
   `config/srv0/values.yaml`) owns every deployment-configurable key for the single
   `srv0` release. `targets/srv0/chart/values.yaml` owns only committed chart
-  structure: `edge.routes`, the upstream Alloy subchart blocks, D4TA
-  image/resource/proxy defaults, and `frigate.model.*`. Never duplicate a leaf key
+  structure: `edge.routes`, D4TA image/resource/proxy defaults, and
+  `frigate.model.*`. Never duplicate a leaf key
   between the config template and chart values (`validate.sh` checks this); keep
   `d4ta.namespace` in sync with `platform.network.namespaces.appsPrivileged`.
   Config keys are nested lowerCamelCase sections by owner (`platform`, `edge`,
   `authelia`, per-app maps); flat UPPER_SNAKE keys are rejected by `validate.sh`.
-  Helm dependency schema keys (`d4ta`, `alloy-metrics`, `alloy-logs`) stay
-  top-level in chart values.
+  Helm dependency schema keys (`d4ta`) stay top-level in chart values.
 - **K3s templates**: the single chart lives in `targets/srv0/chart/`.
   `chart/templates/base/` is grouped into `cluster/`, `network/`, `storage/`,
   `security/`, `services/`, `observability/`; `chart/templates/apps/` holds one
@@ -172,9 +172,8 @@ without their stated re-review trigger.
 ## Resource sizing
 
 Every container picks a tier from `infra.resources` (shared helpers in
-`chart/templates/_resources.tpl`). Raw `memory:`/`cpu:` keys are rejected; the only
-exception is the two upstream Alloy subchart resource blocks in
-`chart/values.yaml` (upstream chart values cannot call the helper). The tier
+`chart/templates/_resources.tpl`). Raw `memory:`/`cpu:` keys are rejected; there
+are no static exceptions in `chart/values.yaml`. The tier
 table, derivation, deviations (`memLimit`, `cpu`, `custom`), and CPU-limit rules are
 in `docs/reference/platform.md#resource-sizing`.
 

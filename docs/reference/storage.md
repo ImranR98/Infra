@@ -58,7 +58,6 @@ All exports serve only the configured LAN CIDR and `10.42.0.0/16`; never `*`.
 | `/exports/freshrss` | rw | `no_root_squash` | FreshRSS extensions (microVM) |
 | `/exports/remote-access` | rw | `no_root_squash` | VPN keys/profiles |
 | `/exports/linkwarden-data` | rw | `no_root_squash` | Linkwarden data (microVM root entrypoint) |
-| `/exports/open-webui-pipelines` | rw | `no_root_squash` | Open WebUI Pipelines data |
 | `/exports/linkwarden-db` | rw | `root_squash`, anon 999:999 | Linkwarden Postgres |
 | `/exports/nextcloud-db` | rw | `root_squash`, anon 999:999 | Nextcloud Postgres |
 | `/exports/arrstack-media` | rw | `root_squash`, anon 1000:1000 | Arr-stack media |
@@ -66,7 +65,7 @@ All exports serve only the configured LAN CIDR and `10.42.0.0/16`; never `*`.
 | `/exports/immich-media` | ro | `root_squash`, anon 1000:1000 | Immich external media |
 | `/exports/tvtrack-data` | rw | `root_squash`, anon 1000:1000 | tvtrack SQLite volume |
 
-The six `no_root_squash` and six mapped `root_squash` exports are the only
+The five `no_root_squash` and six mapped `root_squash` exports are the only
 approved exceptions to `/exports/apps`'s `root_squash`. Do not add another
 without reviewing the app entrypoint and updating security notes.
 

@@ -16,10 +16,12 @@ provisioned claims.
 
 - Default `nfs-apps` share `/exports/apps` uses `root_squash`; clients are
   narrowed to LAN CIDR + pod CIDR, never `*`.
-- Keep dedicated per-app exports only where needed: six
+- Keep dedicated per-app exports only where needed: five
   `no_root_squash` exports for root-running entrypoints, and six mapped
   `root_squash,anonuid/anongid` exports for fixed-UID microVM data (Postgres
   999; arr media, Immich library/read-only external media, tvtrack 1000).
+  Open WebUI Pipelines moved to bigpc Compose (decision 0019), so its
+  `open-webui-pipelines` export was removed.
 - Use `local-apps` for SQLite/POSIX workloads (D4TA FL0W HOME, TAG5); static
   `hostpath`/`nfs` PVs pin host-owned Main-tree/media data.
 - tvtrack is the documented SQLite-on-NFS exception: dedicated mapped export,

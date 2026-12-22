@@ -17,7 +17,7 @@
 #   certs: infra-certificate-unhealthy (CertificateUnhealthy)
 #   jobs: infra-renovate-job-unhealthy (RenovateDailyJobUnhealthy), infra-d4ta-scheduled-task-failed (D4TAScheduledTaskFailed), infra-d4ta-task-stale (D4TATaskStale)
 #   security: infra-falco-critical-event (FalcoCriticalEvent), infra-falco-warning-event (FalcoWarningEvent), infra-falco-detection-degraded (FalcoDetectionDegraded)
-#   workloads: infra-kube-deployment-unavailable (KubeDeploymentUnavailable), infra-kube-statefulset-unavailable (KubeStatefulSetUnavailable), infra-kube-daemonset-unavailable (KubeDaemonSetUnavailable), infra-kube-container-problem (KubeContainerProblem), infra-kube-pod-unschedulable (KubePodUnschedulable), infra-kube-job-failed (KubeJobFailed)
+#   workloads: infra-workload-unavailable (WorkloadUnavailable), infra-kube-container-problem (KubeContainerProblem), infra-kube-pod-unschedulable (KubePodUnschedulable), infra-kube-job-failed (KubeJobFailed)
 apiVersion: 1
 groups:
   - orgId: 1
@@ -30,9 +30,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: &time_range {from: 600, to: 0}
             datasourceUid: prometheus
             model:
               datasource:
@@ -105,9 +103,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: prometheus
             model:
               datasource:
@@ -121,10 +117,12 @@ groups:
               maxDataPoints: 43200
               range: false
               refId: A
-          - refId: B
+          - &reduce_entry
+            refId: B
             datasourceUid: __expr__
             model: *reduce_model
-          - refId: C
+          - &threshold_entry
+            refId: C
             datasourceUid: __expr__
             model: *threshold_model
         noDataState: OK
@@ -139,9 +137,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: prometheus
             model:
               datasource:
@@ -156,12 +152,8 @@ groups:
               maxDataPoints: 43200
               range: false
               refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
+          - *reduce_entry
+          - *threshold_entry
         noDataState: OK
         execErrState: Error
         for: 5m
@@ -179,9 +171,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: prometheus
             model:
               datasource:
@@ -196,12 +186,8 @@ groups:
               maxDataPoints: 43200
               range: false
               refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
+          - *reduce_entry
+          - *threshold_entry
         noDataState: OK
         execErrState: Error
         for: 15m
@@ -219,9 +205,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: prometheus
             model:
               datasource:
@@ -236,12 +220,8 @@ groups:
               maxDataPoints: 43200
               range: false
               refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
+          - *reduce_entry
+          - *threshold_entry
         noDataState: OK
         execErrState: Error
         for: 15m
@@ -259,9 +239,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: prometheus
             model:
               datasource:
@@ -282,12 +260,8 @@ groups:
               maxDataPoints: 43200
               range: false
               refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
+          - *reduce_entry
+          - *threshold_entry
         noDataState: OK
         execErrState: Error
         for: 10m
@@ -300,9 +274,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: prometheus
             model:
               datasource:
@@ -317,12 +289,8 @@ groups:
               maxDataPoints: 43200
               range: false
               refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
+          - *reduce_entry
+          - *threshold_entry
         noDataState: OK
         execErrState: Error
         for: 10m
@@ -335,9 +303,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: prometheus
             model:
               datasource:
@@ -353,12 +319,8 @@ groups:
               maxDataPoints: 43200
               range: false
               refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
+          - *reduce_entry
+          - *threshold_entry
         noDataState: OK
         execErrState: Error
         for: 15m
@@ -376,9 +338,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: P8E80F9AEF21F6940
             model:
               datasource:
@@ -399,12 +359,8 @@ groups:
               queryType: instant
               range: false
               refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
+          - *reduce_entry
+          - *threshold_entry
         noDataState: OK
         execErrState: Error
         for: 1m
@@ -417,9 +373,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: P8E80F9AEF21F6940
             model:
               datasource:
@@ -440,12 +394,8 @@ groups:
               queryType: instant
               range: false
               refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
+          - *reduce_entry
+          - *threshold_entry
         noDataState: OK
         execErrState: Error
         for: 2m
@@ -458,9 +408,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: prometheus
             model:
               datasource:
@@ -476,12 +424,8 @@ groups:
               maxDataPoints: 43200
               range: false
               refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
+          - *reduce_entry
+          - *threshold_entry
         noDataState: OK
         execErrState: Error
         for: 15m
@@ -494,14 +438,12 @@ groups:
     folder: Infra
     interval: 1m
     rules:
-      - uid: infra-kube-deployment-unavailable
-        title: KubeDeploymentUnavailable
+      - uid: infra-workload-unavailable
+        title: WorkloadUnavailable
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: prometheus
             model:
               datasource:
@@ -518,39 +460,7 @@ groups:
                   (kube_deployment_spec_replicas{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} > bool 0)
                 unless on(namespace, deployment)
                   kube_deployment_spec_paused{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == 1
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
-        noDataState: OK
-        execErrState: Error
-        for: 10m
-        annotations:
-          summary: 'Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has fewer available replicas than desired'
-        labels:
-          severity: warning
-      - uid: infra-kube-statefulset-unavailable
-        title: KubeStatefulSetUnavailable
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
-            datasourceUid: prometheus
-            model:
-              datasource:
-                type: prometheus
-                uid: prometheus
-              editorMode: code
-              expr: |
+                or
                 (
                   (kube_statefulset_status_replicas_ready{namespace=~"apps|apps-privileged|base|platform"}
                    /
@@ -558,39 +468,7 @@ groups:
                 )
                 and on(namespace, statefulset)
                   (kube_statefulset_replicas{namespace=~"apps|apps-privileged|base|platform"} > bool 0)
-              instant: true
-              intervalMs: 1000
-              maxDataPoints: 43200
-              range: false
-              refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
-        noDataState: OK
-        execErrState: Error
-        for: 10m
-        annotations:
-          summary: 'StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }} has fewer ready replicas than desired'
-        labels:
-          severity: warning
-      - uid: infra-kube-daemonset-unavailable
-        title: KubeDaemonSetUnavailable
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
-            datasourceUid: prometheus
-            model:
-              datasource:
-                type: prometheus
-                uid: prometheus
-              editorMode: code
-              expr: |
+                or
                 (
                   (kube_daemonset_status_number_ready{namespace=~"apps|apps-privileged|base|kube-system|platform"}
                    /
@@ -603,17 +481,13 @@ groups:
               maxDataPoints: 43200
               range: false
               refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
+          - *reduce_entry
+          - *threshold_entry
         noDataState: OK
         execErrState: Error
         for: 10m
         annotations:
-          summary: 'DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }} has fewer ready pods than desired'
+          summary: '{{ if $labels.deployment }}Deployment {{ $labels.namespace }}/{{ $labels.deployment }}{{ else if $labels.statefulset }}StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }}{{ else }}DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }}{{ end }} has fewer ready replicas/pods than desired'
         labels:
           severity: warning
       - uid: infra-kube-container-problem
@@ -621,9 +495,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: prometheus
             model:
               datasource:
@@ -651,12 +523,8 @@ groups:
               maxDataPoints: 43200
               range: false
               refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
+          - *reduce_entry
+          - *threshold_entry
         noDataState: OK
         execErrState: Error
         for: 10m
@@ -669,9 +537,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: prometheus
             model:
               datasource:
@@ -685,12 +551,8 @@ groups:
               maxDataPoints: 43200
               range: false
               refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
+          - *reduce_entry
+          - *threshold_entry
         noDataState: OK
         execErrState: Error
         for: 5m
@@ -703,9 +565,7 @@ groups:
         condition: C
         data:
           - refId: A
-            relativeTimeRange:
-              from: 600
-              to: 0
+            relativeTimeRange: *time_range
             datasourceUid: prometheus
             model:
               datasource:
@@ -725,12 +585,8 @@ groups:
               maxDataPoints: 43200
               range: false
               refId: A
-          - refId: B
-            datasourceUid: __expr__
-            model: *reduce_model
-          - refId: C
-            datasourceUid: __expr__
-            model: *threshold_model
+          - *reduce_entry
+          - *threshold_entry
         noDataState: OK
         execErrState: Error
         for: 5m

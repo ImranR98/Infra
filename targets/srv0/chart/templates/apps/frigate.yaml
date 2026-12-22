@@ -94,7 +94,9 @@ metadata:
     app.kubernetes.io/instance: frigate
     app.kubernetes.io/version: "0.18.2"
 spec:
-  replicas: 1
+  # TODO: set replicas back to 1 when cameras are reconnected.
+  # Disabled to stop the disconnected-camera ffmpeg loop and free ~2 GiB.
+  replicas: 0
   revisionHistoryLimit: 3
   strategy:
     type: Recreate

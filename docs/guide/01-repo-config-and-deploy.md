@@ -40,7 +40,7 @@ Rules that matter:
 - Never commit real values, keys, or generated configs.
 - Keep deployment keys in `targets/srv0/config_template/values.yaml`, not in
   `targets/srv0/chart/values.yaml`. Chart values hold only committed structure:
-  `edge.routes`, upstream Alloy/D4TA defaults, and `frigate.model.*`.
+  `edge.routes`, D4TA defaults, and `frigate.model.*`.
 - Config keys use nested lowerCamelCase sections (`platform`, `edge`,
   `authelia`, per-app maps); flat UPPER_SNAKE keys are rejected by validation.
 - Do not read `config/` casually. If a task needs a section, read only that

@@ -47,11 +47,6 @@
   opts: "rw,fsid=36,no_subtree_check,insecure,root_squash,anonuid=999,anongid=999"
   root: state
   path: k3s_live_state/app-data/apps/nextcloud-db-pvc
-- name: open-webui-pipelines
-  export: /exports/open-webui-pipelines
-  opts: "rw,fsid=37,no_subtree_check,insecure,no_root_squash"
-  root: state
-  path: k3s_live_state/app-data/apps/open-webui-pipelines-pvc
 - name: arrstack-media
   export: /exports/arrstack-media
   opts: "rw,fsid=38,no_subtree_check,insecure,root_squash,anonuid=1000,anongid=1000"

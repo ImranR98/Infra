@@ -11,7 +11,7 @@ and apps](../guide/02-platform-workloads-and-apps.md).
   automation, dashboards, observability, and infrastructure.
 - **`vps0` (Compose):** public edge and apps that terminate there (Plausible,
   Send, Shlink, Uptime Kuma, Dozzle, logtfy, public-exposure hub, etc.).
-- **`bigpc` (Compose):** local llama.cpp (ROCm) and the D4TA archive agent.
+- **`bigpc` (Compose):** local llama.cpp (ROCm), Open WebUI + Pipelines + Redis, and the D4TA archive agent.
 - **`pc` (Compose):** local llama.cpp (Intel SYCL).
 - **`rpi` (Compose):** go2rtc camera stream feeding the NVR.
 
@@ -73,13 +73,17 @@ minutes with inotify watching disabled (NFS).
 
 ### Open WebUI contract
 
-Open WebUI runs with Pipelines and Redis in a microVM. Authelia OIDC is
-configured declaratively; Authelia groups map into app roles via
-`openWebUi.allowedRoles` and `openWebUi.adminRoles` (default `admins`). The
-client secret lives at `authelia.oidcClients.openWebUi.clientSecret`; Pipelines
-uses the dedicated `open-webui-pipelines` export (`no_root_squash`) and is not
-labelled for backup (rebuildable). Do not configure users/roles manually in the
-UI if they should be reproducible from config.
+Open WebUI, Pipelines, and Redis run in Compose on bigpc beside llama.cpp
+(decision 0019). State lives under `${COMPOSE_STATE_DIR}/open-webui/`; the
+service publishes port 8081 and srv0 Traefik reaches it through a selectorless
+`open-webui` Service + EndpointSlice in `apps` while keeping the
+`gpt.<SERVICES_DOMAIN>` route and OIDC redirect URLs unchanged. Authelia OIDC
+stays configured on srv0 (`authelia.oidcClients.openWebUi`); the client secret
+must also be supplied to bigpc's gitignored `config/bigpc/compose.env` as
+`OPEN_WEBUI_OIDC_CLIENT_SECRET`. Authelia groups map into app roles via
+`OPEN_WEBUI_ALLOWED_ROLES`/`OPEN_WEBUI_ADMIN_ROLES` (default `admins`). Do not
+configure users/roles manually in the UI if they should be reproducible from
+config. There is no srv0 NFS export for Pipelines anymore.
 
 ### Frigate model and devices
 

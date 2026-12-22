@@ -49,7 +49,7 @@ spec:
       replicas: 0
     write:
       replicas: 0
-    # No canary/gateway: the k8s-monitoring log collector and Grafana talk to
+    # No canary/gateway: Fluent Bit and Grafana talk to
     # the loki Service directly.
     lokiCanary:
       enabled: false

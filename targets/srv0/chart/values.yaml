@@ -6,98 +6,10 @@
 # so it wins on conflicts. Do not duplicate deployment leaf keys here.
 #
 # Top-level values here are chart-owned defaults:
-# - alloy-metrics / alloy-logs: upstream Alloy subchart overrides (their
-#   resources are a documented exception to the infra.resources ladder; see
-#   docs/reference/platform.md#resource-sizing).
 # - d4ta: committed non-secret D4TA chart defaults (images, resources, proxy).
 # - edge.routes: the complete srv0 hostname inventory (TLS SANs, IngressRoutes,
 #   edge ExternalName aliases).
 # - frigate.model: ROCm detector model URL/digest.
-
-alloy-metrics:
-  namespaceOverride: platform
-  fullnameOverride: srv0-alloy-metrics
-  controller:
-    type: daemonset
-    tolerations:
-      - operator: Exists
-    volumes:
-      extra:
-        - name: release-info
-          configMap:
-            name: k8s-monitoring-release-info
-  alloy:
-    configMap:
-      create: false
-      name: k8s-monitoring-alloy-metrics
-      key: config.alloy
-    clustering:
-      enabled: true
-      name: alloy-metrics
-    listenAddr: 0.0.0.0
-    mounts:
-      extra:
-        - name: release-info
-          mountPath: /etc/release-info
-          readOnly: true
-    # Documented upstream-chart exception to the infra.resources tier rule
-    # (upstream subchart values cannot call the Helm helper).
-    resources:
-      requests:
-        cpu: 100m
-        memory: 1Gi
-      limits:
-        memory: 4Gi
-    securityContext:
-      allowPrivilegeEscalation: false
-      capabilities:
-        drop: [ALL]
-      seccompProfile:
-        type: RuntimeDefault
-  serviceAccount:
-    create: false
-    name: srv0-alloy
-  rbac:
-    create: false
-
-alloy-logs:
-  namespaceOverride: platform
-  fullnameOverride: srv0-alloy-logs
-  controller:
-    type: daemonset
-    tolerations:
-      - operator: Exists
-  alloy:
-    configMap:
-      create: false
-      name: k8s-monitoring-alloy-logs
-      key: config.alloy
-    clustering:
-      enabled: true
-      name: alloy-logs
-    listenAddr: 0.0.0.0
-    mounts:
-      varlog: true
-    # Documented upstream-chart exception to the infra.resources tier rule.
-    resources:
-      requests:
-        cpu: 50m
-        memory: 256Mi
-      limits:
-        memory: 1Gi
-    securityContext:
-      allowPrivilegeEscalation: false
-      capabilities:
-        drop: [ALL]
-      seLinuxOptions:
-        type: spc_t
-      seccompProfile:
-        type: RuntimeDefault
-  serviceAccount:
-    create: false
-    name: srv0-alloy
-  rbac:
-    create: false
 
 frigate:
   model:
@@ -110,6 +22,15 @@ frigate:
 # them; machine-specific paths, claims and the ingress host live in the
 # gitignored config file (see the D4TA section there).
 d4ta:
+  # Prometheus scrapes FL0W directly via a static job (no Prometheus Operator).
+  podMonitor:
+    enabled: false
+  # FL0W mounts host app-data paths for backups. Some backing PVC directories
+  # (microVM/local-apps) carry SELinux MCS categories, so the root backup pod
+  # needs the full category range to read them (see AR-12).
+  security:
+    selinux:
+      level: "s0:c0.c1023"
   flow:
     # FL0W's HOME holds caches/venvs; keep it on local-apps so its root
     # prepare-runtime chown is not affected by NFS root_squash.
