@@ -40,6 +40,13 @@ over the LAN and require host-side setup.
   namespaced Role on `deployments/scale` with `resourceNames:
   ["android-emulator"]` (`get`/`patch`/`update`). No create/edit permissions.
   The sandbox instructions require scaling up before use and back to 0 after.
+- Ship an `android-emulator` lifecycle helper via the `android-emulator-script`
+  ConfigMap beside the emulator template, mounted into the opencode pod on
+  `PATH`; it only handles `up`/`down`/`status`, leaving test setup to project
+  scripts.
+- Run the opencode sandbox container with a custom 2Gi request / 16Gi memory
+  limit so Flutter/Gradle/Kotlin builds fit without lowering the project's
+  checked-in Gradle JVM budget.
 - NetworkPolicies allow only the `opencode` pod to reach emulator TCP 5555,
   and only the opencode pod to reach the three observability endpoints. No
   LAN ADB egress is opened.

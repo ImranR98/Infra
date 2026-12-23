@@ -113,7 +113,12 @@ plus current platform/build-tools under `$HOME/android-sdk`; Flutter is not
 globally installed. The headless emulator is `deployment/android-emulator`
 (default replicas 0, using `infra.local/kvm`, pinned `budtmo/docker-android`,
 `EMULATOR_HEADLESS=true`, `EMULATOR_GPU=off`); only the opencode pod can reach
-its ADB port 5555, and OpenCode may only scale that Deployment up/down. See
+its ADB port 5555, and OpenCode may only scale that Deployment up/down. The
+`android-emulator-script` ConfigMap ships an `android-emulator` helper on the
+sandbox `PATH` (`up`/`down`/`status`) without running tests itself. The
+opencode container uses a custom 16Gi memory limit so Flutter/Gradle/Kotlin
+builds fit alongside OpenCode without reducing the project's checked-in Gradle
+heap. See
 [decision 0021](../decisions/0021-opencode-cluster-access-and-emulator.md).
 
 The init container also configures git's HTTPS credential helper from `gh` and

@@ -53,13 +53,20 @@ restarts.
 - A headless Android emulator is defined as `deployment/android-emulator` in
   `apps-privileged` and starts at zero replicas. You may only scale that one
   Deployment; you cannot edit its spec or create other pods.
-- To use it:
-  1. `kubectl -n apps-privileged scale deployment/android-emulator --replicas=1`
-  2. Wait for its pod to become Ready.
-  3. `adb connect android-emulator.apps-privileged.svc.cluster.local:5555`
-  4. Run Android build/install/test commands against it.
-  5. Always scale it back down when finished:
-     `kubectl -n apps-privileged scale deployment/android-emulator --replicas=0`
+- Use the `android-emulator` helper in `PATH` to manage it:
+  - `android-emulator up` scales it to 1, waits for rollout and Android boot,
+    and connects ADB.
+  - `android-emulator status` shows the Deployment, pod and attached ADB
+    devices.
+  - `android-emulator down` scales it back to 0 and disconnects ADB.
+  - Always run `android-emulator down` when finished.
+- The helper only manages emulator lifecycle; run Android build/install/test
+  commands separately. For Obtainium E2E tests in this environment, from the
+  repo root run:
+  `./tool/e2e.sh --phone --adb-reverse --density 420 --no-enable-impeller`
+  (`--adb-reverse` exposes the local test server on the device via ADB,
+  `--density 420` avoids action-row clipping on the 360dp AVD, and
+  `--no-enable-impeller` avoids software-rendering hangs).
 - It is headless and ephemeral; do not rely on emulator state persisting
   between launches. It still renders normally, so you can inspect/take
   screenshots with `adb exec-out screencap -p`. Do not attempt ADB connections

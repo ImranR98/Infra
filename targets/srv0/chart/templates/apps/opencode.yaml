@@ -195,6 +195,7 @@ spec:
       annotations:
         checksum/opencode-script: {{ printf "%s|%s" (.Files.Get "files/opencode-start.sh") (.Files.Get "files/opencode-tools-init.sh") | sha256sum }}
         checksum/opencode-system-config: {{ printf "%s|%s|%s|%s" (.Files.Get "files/opencode-sandbox-instructions.md") $systemConfig $kubeconfig (.Files.Get "files/opencode-skills/cluster-security-review/SKILL.md") | sha256sum }}
+        checksum/android-emulator-script: {{ .Files.Get "files/android-emulator.sh" | sha256sum }}
         checksum/opencode-github-secret: {{ $githubToken | sha256sum }}
         checksum/egress-proxy-config: {{ include "egress-proxy.config" . | sha256sum }}
     spec:
@@ -319,7 +320,7 @@ spec:
             - name: XDG_RUNTIME_DIR
               value: /tmp/opencode-runtime
             - name: PATH
-              value: /home/codespace/persist/toolchains/temurin-21/bin:/home/codespace/persist/android-sdk/cmdline-tools/latest/bin:/home/codespace/persist/android-sdk/platform-tools:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:/home/codespace/persist/.local/bin:/home/codespace/persist/.opencode/bin:/home/codespace/.dotnet:/home/codespace/nvm/current/bin:/home/codespace/.php/current/bin:/home/codespace/.python/current/bin:/home/codespace/java/current/bin:/home/codespace/.ruby/current/bin:/usr/local/python/current/bin:/usr/local/py-utils/bin:/usr/local/jupyter:/usr/local/oryx:/usr/local/go/bin:/go/bin:/usr/local/sdkman/bin:/usr/local/sdkman/candidates/java/current/bin:/usr/local/sdkman/candidates/gradle/current/bin:/usr/local/sdkman/candidates/maven/current/bin:/usr/local/sdkman/candidates/ant/current/bin:/usr/local/share/rbenv/shims:/usr/local/share/rbenv/bin:/usr/local/rubies/current/bin:/usr/local/php/current/bin:/opt/conda/bin:/usr/local/share/nvm/current/bin:/usr/local/hugo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/share/dotnet
+              value: /home/codespace/persist/toolchains/temurin-21/bin:/home/codespace/persist/android-sdk/cmdline-tools/latest/bin:/home/codespace/persist/android-sdk/platform-tools:/opt/opencode/bin:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:/home/codespace/persist/.local/bin:/home/codespace/persist/.opencode/bin:/home/codespace/.dotnet:/home/codespace/nvm/current/bin:/home/codespace/.php/current/bin:/home/codespace/.python/current/bin:/home/codespace/java/current/bin:/home/codespace/.ruby/current/bin:/usr/local/python/current/bin:/usr/local/py-utils/bin:/usr/local/jupyter:/usr/local/oryx:/usr/local/go/bin:/go/bin:/usr/local/sdkman/bin:/usr/local/sdkman/candidates/java/current/bin:/usr/local/sdkman/candidates/gradle/current/bin:/usr/local/sdkman/candidates/maven/current/bin:/usr/local/sdkman/candidates/ant/current/bin:/usr/local/share/rbenv/shims:/usr/local/share/rbenv/bin:/usr/local/rubies/current/bin:/usr/local/php/current/bin:/opt/conda/bin:/usr/local/share/nvm/current/bin:/usr/local/hugo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/share/dotnet
             - name: OPENCODE_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -372,13 +373,19 @@ spec:
               mountPath: /opt/opencode/start.sh
               subPath: start.sh
               readOnly: true
+            - name: emulator-script
+              mountPath: /opt/opencode/bin/android-emulator
+              subPath: android-emulator
+              readOnly: true
             - name: system-config
               mountPath: /etc/opencode
               readOnly: true
             - name: kube-token
               mountPath: /var/run/opencode-kube
               readOnly: true
-          {{- include "infra.resources" (dict "tier" "2xlarge") | nindent 10 }}
+          # Flutter/Gradle/Kotlin builds spike past the 2xlarge 4Gi ceiling;
+          # the project's Gradle config uses -Xmx8G with a 4Gi metaspace budget.
+          {{- include "infra.resources" (dict "tier" "custom" "cpu" "100m" "memRequest" "2Gi" "memLimit" "16Gi") | nindent 10 }}
       volumes:
         - name: home
           persistentVolumeClaim:
@@ -389,6 +396,10 @@ spec:
         - name: script
           configMap:
             name: opencode-script
+            defaultMode: 0755
+        - name: emulator-script
+          configMap:
+            name: android-emulator-script
             defaultMode: 0755
         - name: skills
           configMap:

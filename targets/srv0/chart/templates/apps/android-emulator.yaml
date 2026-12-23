@@ -1,6 +1,15 @@
 # On-demand headless Android emulator. Default replicas: 0; the OpenCode
 # sandbox may only scale this named Deployment via the scale subresource.
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: android-emulator-script
+  namespace: {{ .Values.platform.network.namespaces.appsPrivileged }}
+data:
+  android-emulator: |
+{{ .Files.Get "files/android-emulator.sh" | indent 4 }}
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
