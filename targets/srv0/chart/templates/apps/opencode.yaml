@@ -39,10 +39,9 @@ type: Opaque
 data:
   OPENCODE_PASSWORD: {{ $password | b64enc | quote }}
 ---
-# GitHub token for gh and git HTTPS authentication (opencode.githubToken
-# overrides the existing Renovate token when set).
+# GitHub token for gh and git HTTPS authentication in the sandbox.
 {{- $opencodeValues := .Values.opencode | default dict -}}
-{{- $githubToken := required "renovate.githubToken or opencode.githubToken must be set" ($opencodeValues.githubToken | default .Values.renovate.githubToken) }}
+{{- $githubToken := required "opencode.githubToken must be set in config/srv0/values.yaml" $opencodeValues.githubToken }}
 apiVersion: v1
 kind: Secret
 metadata:

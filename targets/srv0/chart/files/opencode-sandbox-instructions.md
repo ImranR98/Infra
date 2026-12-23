@@ -12,8 +12,10 @@ restarts.
   via Homebrew there. Prefer `brew install` for additional persistent CLI tools.
 - The GitHub CLI (`gh`) is installed and authenticated via `GH_TOKEN`; git's
   HTTPS credential helper is configured so private `git clone`/`git push`
-  commands work with the same token. Use it for authorized GitHub work; never
-  print, copy, or expose the token or credential helper internals.
+  commands work with the same token. Use it for authorized GitHub work
+  (including cloning/pushing required changes to the Infra repository when
+  asked); never print, copy, or expose the token or credential helper internals.
+  If the token is missing or lacks permissions, report it to the user.
 - Use `sudo apt-get` only for transient system-level dependencies needed right
   now. apt changes disappear when the container restarts. If a tool needs
   system libraries or packages to persist, keep its userland under `$HOME` or

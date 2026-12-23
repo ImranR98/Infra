@@ -54,8 +54,8 @@ over the LAN and require host-side setup.
   since-last periodic cluster log/Falco/Prometheus/Grafana review.
 - Provide `GH_TOKEN` to `gh` and configure git's HTTPS credential helper in the
   init container (`gh auth setup-git`) so private repository clone/push works.
-  The token comes from `opencode.githubToken` when set, otherwise the existing
-  `renovate.githubToken`; use a scoped token and never print it.
+  The token comes from the dedicated gitignored `opencode.githubToken`; use a
+  scoped token and never print it.
 
 ## Why / lesson
 

@@ -17,7 +17,13 @@ Kubernetes account and the in-cluster observability endpoints.
   copy raw credentials from logs into the report. Redact tokens, cookies,
   API keys, and sensitive headers in any excerpt.
 - Only write the local review marker described below; do not write into the
-  cluster or repository workspaces unless the user asks for a report file.
+  cluster or repository workspaces unless the user asks for a report file or
+  requests a repository change.
+- If the user asks for changes to the Infra repository, the sandbox has `gh`
+  and git HTTPS authenticated via `GH_TOKEN`; clone the repository, make the
+  requested changes following its rules, and push them. If the token is missing
+  or lacks the permissions needed for the operation, tell the user instead of
+  attempting workarounds.
 - Report missing permissions/data sources as coverage limitations, not as
   no-findings. Treat ConfigMap content as potentially sensitive and inspect
   only what is relevant (for example Falco's custom rules).
