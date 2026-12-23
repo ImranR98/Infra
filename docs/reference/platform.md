@@ -96,7 +96,8 @@ ingress policies. See [Network reference](network.md) and the
 ## Pod security baseline
 
 Native app workloads disable service-account token automount unless they call
-the API (Logtfy, D4TA FL0W, Headlamp), set `allowPrivilegeEscalation: false`,
+the API (Vector in `platform`, D4TA FL0W, Headlamp), set
+`allowPrivilegeEscalation: false`,
 drop `ALL` capabilities with explicit adds, and use `RuntimeDefault` seccomp.
 `base`/`apps` enforce PSA `baseline` with audit/warn `restricted`; exceptions
 live in the named privileged namespaces. Validation checks rendered native
@@ -147,7 +148,7 @@ peak). Requests must fit node allocatable. Deviations stay inline beside values:
 `memLimit` for rare bursts, `cpu` override, `custom` (with mandatory
 `memRequest`/`memLimit`) for model/cache memory. CPU limits stay off unless the
 chart sets one or the workload takes untrusted input (examples: CrowdSec
-containers, Falco, Prometheus, Logtfy, descheduler).
+containers, Falco, Prometheus, Vector, descheduler).
 
 ## Storage
 

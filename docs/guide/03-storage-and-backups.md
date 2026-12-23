@@ -65,8 +65,9 @@ entrypoints and fixed-UID microVM state. The export list in
   (`SQLITE_JOURNAL_MODE=DELETE`), one replica, and UID 1000. This is the one
   documented SQLite-on-NFS exception.
 - **Main tree and media:** static `hostpath` PVs on the
-  `infra.local/hostpath-main` node (and one syslog PV on
-  `external-exposed` for logtfy). These are host-owned data, not app scratch.
+  `infra.local/hostpath-main` node. These are host-owned data, not app scratch.
+  Vector reads host container logs and the systemd journal directly via
+  read-only hostPath mounts in `platform`.
 - **Dedicated microVM exports:** for the apps listed above, the PV points at
   `/exports/<app>` with the reviewed ownership setting. This exists because
   `virtiofsd` opens files as host root; it is not a general invitation to add

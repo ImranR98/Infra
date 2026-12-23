@@ -391,7 +391,7 @@ class Validator:
                 continue
             name = metadata.get("name", "")
             pod = ((doc.get("spec") or {}).get("template") or {}).get("spec") or {}
-            if name not in ("logtfy", "d4ta-flow", "headlamp") and pod.get("automountServiceAccountToken") is not False:
+            if name not in ("d4ta-flow", "headlamp") and pod.get("automountServiceAccountToken") is not False:
                 self.error(f"native app workload {name} does not disable service-account token automount")
             pod_sec = pod.get("securityContext") or {}
             pod_seccomp = (pod_sec.get("seccompProfile") or {}).get("type", "")

@@ -45,7 +45,7 @@ platform:
     mainParent: "/path/to/data"
     # Defaults: <mainParent>/Main/Media
     media: ""
-    # Defaults: /var/log/journal
+    # Defaults: /var/log/journal (Vector host journal mount)
     journal: ""
     # Defaults: <mainParent>
     home: ""
@@ -370,8 +370,8 @@ nextcloud:
 
 ntfy:
   writeOnlyAccountToken: "change_me" # "tk_$(openssl rand -hex 16)"
-  # Public ntfy.sh fallback topic prefix; keep the trailing "_" (modules append
-  # their topic name, e.g. <fallbackPrefix>logtfy).
+  # Public ntfy.sh fallback topic prefix; keep the trailing "_" (the preboot
+  # notification uses <fallbackPrefix>logtfy).
   fallbackPrefix: "change_me_" # "$(openssl rand -hex 16)_"
   adminPasswordHash: "change_me" # docker run --rm -it binwiederhier/ntfy user hash
   writeOnlyAccountPasswordHash: "change_me" # docker run --rm -it binwiederhier/ntfy user hash

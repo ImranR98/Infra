@@ -1,5 +1,5 @@
 # vps0 applications and supporting services (Plausible, Send, Shlink, media/
-# utility apps, logtfy, optional D4TA agent). Included by compose.yaml.
+# utility apps, vector, optional D4TA agent). Included by compose.yaml.
 x-logging: &logging
   options:
     max-size: 10m
@@ -514,25 +514,27 @@ services:
       - admin
     logging: *logging
 
-  # Supporting vps0 services: logtfy (host logs) and optional D4TA archive agent.
-  logtfy:
-    image: ghcr.io/imranr98/logtfy:latest@sha256:b1adfe744030d3b0813dbe6afa0dfcdeb9ab9eec026abcde64c391243d0c5f0d
-    container_name: logtfy
+  # Supporting vps0 services: vector (host logs) and optional D4TA archive agent.
+  vector:
+    image: docker.io/timberio/vector:0.64.0-debian@sha256:7082f74b3b403057f75fdde4233a61e91c665b3c94106cd1792b86c2a5042a63
+    container_name: vector
     <<: *hardening
     hostname: $TARGET
     restart: unless-stopped
     mem_limit: 256M
     cpus: 0.5
     depends_on:
-      - dockerproxy-logtfy
+      - dockerproxy-vector
     volumes:
       - /var/log/journal:/var/log/journal:ro
-      - dockerproxy-logtfy:/socket/:ro
+      - dockerproxy-vector:/socket/:ro
     configs:
-      - source: logtfy_config
-        target: /logtfy/config.json
+      - source: vector_config
+        target: /etc/vector/vector.yaml
         mode: 0400
+    command: ["--config", "/etc/vector/vector.yaml"]
     environment:
+      - VECTOR_LOG=info
       - DOCKER_HOST=unix:///socket/docker.sock
     logging: *logging
 

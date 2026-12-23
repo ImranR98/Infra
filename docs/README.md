@@ -20,7 +20,7 @@ next one.
 | 4 | [Network and egress](guide/04-network-and-egress.md) | Firewalls, NetworkPolicies, egress boundaries, Squid proxy |
 | 5 | [Tunnels and remote access](guide/05-tunnels-and-remote-access.md) | Public-exposure WireGuard tunnel, AmneziaWG VPN, watchdogs |
 | 6 | [Edge, TLS, and auth](guide/06-edge-tls-and-auth.md) | Both Traefik edges, `edge.routes`, certificates, Authelia, CrowdSec |
-| 7 | [Observability and alerting](guide/07-observability-and-alerting.md) | Metrics, logs, Grafana alerts, ntfy, logtfy, Falco |
+| 7 | [Observability and alerting](guide/07-observability-and-alerting.md) | Metrics, logs, Grafana alerts, ntfy, Vector, Falco |
 | 8 | [Security and lessons](guide/08-security-and-lessons.md) | Trust boundaries, accepted risks, and how the design learned |
 
 If you are new, read the guided tour front to back. You do not need to read
@@ -38,7 +38,7 @@ every reference table or how-to to understand the stack.
 - [Network reference](reference/network.md) — policies, proxy modes, ACL groups, inspection
 - [Access reference](reference/access.md) — tunnel peers, port forwards, VPN rules and DNS
 - [Storage reference](reference/storage.md) — storage classes, PVC labels, NFS exports
-- [Observability reference](reference/observability.md) — collectors, alert groups, ntfy/logtfy/Falco
+- [Observability reference](reference/observability.md) — collectors, alert groups, ntfy/Vector/Falco
 - [Apps reference](reference/apps.md) — app patterns and special contracts
 - [Security reference](reference/security.md) — accepted risks and reviewed controls
 - [Scripts reference](reference/scripts.md) — what each script does and where to run it

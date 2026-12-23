@@ -5,9 +5,9 @@
 
 | File | Contents |
 |---|---|
-| `compose.configs.yaml` | Interpolated `configs: content:` blocks (Traefik dynamic config, CrowdSec notifications/whitelists, logtfy config) |
+| `compose.configs.yaml` | Interpolated `configs: content:` blocks (Traefik dynamic config, CrowdSec notifications/whitelists, Vector config) |
 | `compose.edge.yaml` | Public-exposure hub/watch, Docker socket proxies, Traefik, log rotation, CrowdSec, Authelia |
-| `compose.apps.yaml` | Public applications (Plausible, Send, Shlink, Metube, Obtainium, Ikm, Attentiongame, Our-Times, Dozzle, Uptime) plus supporting services (logtfy, optional D4TA archive agent) |
+| `compose.apps.yaml` | Public applications (Plausible, Send, Shlink, Metube, Obtainium, Ikm, Attentiongame, Our-Times, Dozzle, Uptime) plus supporting services (Vector, optional D4TA archive agent) |
 | `compose.private.yaml` | Gitignored local overlay managed on vps0 |
 
 Verbatim bind-mounted files live under `files/` (CrowdSec, logrotate, Plausible

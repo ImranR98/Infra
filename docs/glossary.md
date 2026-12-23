@@ -126,7 +126,7 @@ grouped by topic; follow the linked chapters for how they fit together.
 - **Grafana** — dashboards and unified alerting.
 - **Alertmanager** — Prometheus alert router; disabled here in favor of Grafana.
 - **ntfy** — self-hosted notification service, with public `ntfy.sh` fallback topics.
-- **logtfy** — log-watching notification bridge on `srv0`/`vps0`.
+- **Vector** — open-source observability pipeline that watches selected logs on `srv0`/`vps0` and sends per-event ntfy notifications.
 - **OpenCanary** — honeypot service that alerts on probes.
 - **Uptime Kuma** — external watchdog on `vps0`.
 - **Renovate** — automated dependency/update PR bot.

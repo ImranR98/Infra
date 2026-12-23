@@ -157,6 +157,30 @@ spec:
         - protocol: TCP
           port: 3000
 ---
+# Vector log-event notifications go to the base ntfy relay.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-vector-ntfy-egress
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: vector
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app: ntfy
+      ports:
+        - protocol: TCP
+          port: 3000
+---
 # Health exporter probes Jellyfin in the apps namespace.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

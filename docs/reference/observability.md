@@ -10,6 +10,7 @@ the walkthrough, read [Observability and alerting](../guide/07-observability-and
 | `kube-state-metrics` HelmChart | `chart/templates/base/observability/exporters.yaml` | Official prometheus-community chart in `platform`; Secret collector excluded; Prometheus scrapes `kube-state-metrics:8080` via a static job |
 | `node-exporter` HelmChart | `chart/templates/base/observability/exporters.yaml` | Official prometheus-community chart in `platform` on the pod network; root + `spc_t` + `SYS_PTRACE` for host filesystem metrics; Prometheus discovers the pod via Kubernetes SD |
 | `fluent-bit` HelmChart | `chart/templates/base/observability/exporters.yaml` | Official Fluent Bit chart in `platform`; DaemonSet tails host `/var/log/containers/*.log` read-only under `spc_t`; Kubernetes filter adds labels; Loki output at `loki.base.svc.cluster.local:3100`; RBAC pods/namespaces get/list/watch only |
+| Vector | `chart/templates/base/observability/vector.yaml` | Native DaemonSet in `platform`; `kubernetes_logs` for Authelia/Traefik with metadata-only ClusterRole (pods/namespaces/nodes list/watch, no Secrets), host `journald` for SSH; HTTP sinks post one event per request to ntfy; `spc_t` and read-only `/var/log` + journal host mounts |
 | Prometheus | `chart/templates/base/observability/prometheus.yaml` + `prometheus-rbac.yaml` | HelmChart in `base`; 180d retention; NFS PVC; native Kubernetes SD scraping (API server, kubelet/cadvisor) plus static jobs for KSM, node-exporter, CoreDNS, cert-manager, Falco, D4TA FL0W, `infra-health-exporter`, and itself; Alertmanager disabled; discovery-only ClusterRole (no Secrets/RBAC writes) |
 | Loki | `chart/templates/base/observability/loki.yaml` | HelmChart in `base`; SingleBinary filesystem storage on NFS; 180d retention; `max_query_length: 24h`; no ruler/dashboards |
 | Grafana | `chart/templates/base/observability/grafana.yaml` | Native Deployment in `base`; OIDC-only UI via Authelia; local-apps PVC; provisioned datasources/rules/policies/contact points; alerting enabled |
@@ -63,7 +64,7 @@ Operational notes:
 - ntfy runs in `base` with `local-apps` storage, a write-only account token for
   publishers, per-user read credentials, and topic access. Exposed at
   `ntfy.<SERVICES_DOMAIN>` via srv0 edge with CrowdSec/geoblock/rate limit.
-- Ingress policy allows only Grafana, Logtfy, D4TA home, Renovate, CrowdSec
+- Ingress policy allows only Grafana, Vector, D4TA home, Renovate, CrowdSec
   LAPI, and the remote-access notifier.
 - Public `ntfy.sh` topics are readable/writable by anyone who knows the topic;
   use the self-hosted service for private topics and the `ntfy.sh` fallback
@@ -71,13 +72,15 @@ Operational notes:
 - Rotate the ntfy credentials/tokens through chart values/secret and redeploy;
   do not hard-code tokens in templates.
 
-`logtfy` runs in `apps` on srv0 (reads pod logs via the Kubernetes API with
-scoped RBAC plus host journal via a hostPath PVC) and in Compose on vps0
-(Docker/journal logs). Configured modules cover SSH logins, Authelia logins,
-Traefik access/geoblock events, preboot handshake, and similar signals. Module
-parsing/`loggerArg` defaults live inside the upstream logtfy image and are not
-vendored here; test new modules against a real log line and never print
-tokens/auth headers.
+`Vector` runs as a DaemonSet in `platform` on srv0 (pod logs via
+`kubernetes_logs` with metadata-only RBAC plus host journal via `journald`) and
+as a Compose service on vps0 (Docker/journal logs). Configured rules cover SSH
+logins, Authelia logins, Traefik geoblock/access events, and the vps0 preboot
+handshake. Config/VRL lives in the srv0 chart and vps0 compose configs; the
+vps0 preboot event goes directly to the public `ntfy.sh` fallback topic while
+other vps0 events use self-hosted ntfy with retry buffering. See
+[decision 0022](../decisions/0022-vector-log-notifications.md); test new rules
+against real log lines and never print tokens/auth headers.
 
 ## Other alert paths
 
@@ -102,6 +105,7 @@ kubectl -n base exec deploy/prometheus -c prometheus-server -- \
   promtool check config /etc/config/prometheus.yml
 kubectl -n platform get pods -l app.kubernetes.io/name=fluent-bit
 kubectl -n platform logs -l app.kubernetes.io/name=fluent-bit --tail=100
+kubectl -n platform logs -l app.kubernetes.io/name=vector --tail=100
 kubectl -n platform logs -l app.kubernetes.io/name=falco --tail=100
 ```
 
@@ -126,5 +130,8 @@ a Grafana Viewer token Secret created/updated by
 - Fluent Bit preserves the raw container log line; Loki queries must parse JSON
   log lines in-query as before. The `app` label comes from
   `app.kubernetes.io/name`.
+- Vector's geoblock dedupe state is in memory (resets on Vector restart, like
+  the previous /tmp state). vps0 login events do not automatically fail over to
+  public `ntfy.sh`; only the preboot handshake is routed there directly.
 - Falco host eBPF does not see syscalls inside Kata microVMs. Triage
   exceptions with the `falco-exception-triage` skill and keep them scoped.

@@ -37,8 +37,8 @@ namespace-specific exceptions.
 
 Notable destination ingress allows (examples; source is authoritative):
 
-- `base/ntfy`: CrowdSec LAPI, Logtfy, D4TA home, Grafana, Renovate, and the
-  remote-access notifier.
+- `base/ntfy`: CrowdSec LAPI, Vector (platform), D4TA home, Grafana, Renovate,
+  and the remote-access notifier.
 - Monitoring: Prometheus/Loki from `base`/`platform`; Prometheus (base)
   scrapes KSM/node-exporter/Falco/`infra-health-exporter` in `platform`, D4TA
   FL0W in `apps-privileged`, CoreDNS in `kube-system`, and kubelet on the node
@@ -66,7 +66,7 @@ them). Strict ACL groups in `egress-proxy.yaml`:
 | ACL group | Purpose / examples |
 |---|---|
 | `common_dst` | GitHub, the homelab domain, shared metadata |
-| `frigate_dst`, `jellyfin_dst`, `navidrome_dst`, `nextcloud_dst`, `radarr_dst`, `sonarr_dst`, `seerr_dst`, `tvtrack_dst`, `immich_dst`, `fmd_dst`, `fmdstats_dst`, `logtfy_dst`, `headlamp_dst`, `homeassistant_alerts_dst`, `d4ta_dst` | Per-app allowlists for known services and metadata/push domains |
+| `frigate_dst`, `jellyfin_dst`, `navidrome_dst`, `nextcloud_dst`, `radarr_dst`, `sonarr_dst`, `seerr_dst`, `tvtrack_dst`, `immich_dst`, `fmd_dst`, `fmdstats_dst`, `headlamp_dst`, `homeassistant_alerts_dst`, `d4ta_dst` | Per-app allowlists for known services and metadata/push domains |
 
 Add missing domains to the matching ACL in `egress-proxy.yaml`, not by bypassing
 the proxy. Telemetry is blocked on both listeners. `NO_PROXY` is defined in

@@ -1,0 +1,298 @@
+# Vector log-event notifier for srv0.
+#
+# The kubernetes_logs source uses the Kubernetes API for pod/namespace/node
+# metadata and RBAC, and tails the node's container log files under /var/log.
+# Host SSH logins come from the mounted systemd journal. Matching log events
+# are sent one-per-request to ntfy via static-header HTTP sinks.
+{{- define "vector.config" -}}
+data_dir: /var/lib/vector
+
+sources:
+  k8s_logs:
+    type: kubernetes_logs
+    extra_label_selector: "app.kubernetes.io/name in (authelia,traefik)"
+    read_from: end
+    auto_partial_merge: true
+  host_ssh:
+    type: journald
+    include_units:
+      - sshd
+    journal_directory: /journal
+    current_boot_only: true
+    since_now: true
+
+transforms:
+  authelia_login:
+    type: remap
+    inputs:
+      - k8s_logs
+    source: |
+      if ."kubernetes.container_name" != "authelia" { abort }
+      if ."kubernetes.pod_namespace" != "base" { abort }
+      parsed, err = parse_logfmt(.message)
+      if err != null { abort }
+      msg = to_string(parsed.msg) ?? ""
+      if !match(msg, r'Successful .+authentication attempt') { abort }
+      remote_ip = to_string(parsed.remote_ip) ?? ""
+      time = to_string(parsed.time) ?? ""
+      .message = msg + " from " + remote_ip + " at " + time
+
+  traefik_fmd_access:
+    type: remap
+    inputs:
+      - k8s_logs
+    source: |
+      if ."kubernetes.container_name" != "traefik" { abort }
+      if ."kubernetes.pod_namespace" != "edge" { abort }
+      parsed, err = parse_json(.message)
+      if err != null { abort }
+      status = to_int(parsed.DownstreamStatus) ?? 0
+      if status != 200 { abort }
+      host = to_string(parsed.RequestHost) ?? ""
+      path = to_string(parsed.RequestPath) ?? ""
+      if !match(host + path, r'fmd') || !match(host + path, r'requestAccess') { abort }
+      client = to_string(parsed.ClientAddr) ?? "-"
+      start = to_string(parsed.StartUTC) ?? "-"
+      method = to_string(parsed.RequestMethod) ?? "-"
+      status_str = to_string(status)
+      .message = "From (" + client + ") at " + start + ": " + method + " " + host + path + " -> " + status_str
+
+  traefik_geoblock:
+    type: remap
+    inputs:
+      - k8s_logs
+    source: |
+      if ."kubernetes.container_name" != "traefik" { abort }
+      if ."kubernetes.pod_namespace" != "edge" { abort }
+      msg = to_string(.message) ?? ""
+      if !match(msg, r'GeoBlock:.*request allowed') { abort }
+      parsed, err = parse_regex(msg, r'GeoBlock: (?P<ts>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) (?P<name>\S+): request allowed \[(?P<ip>[^\]]+)\] for country \[(?P<country>[^\]]+)\]')
+      if err != null { abort }
+      ts = parse_timestamp!(to_string(parsed.ts), format: "%Y/%m/%d %H:%M:%S", timezone: "UTC")
+      iso = format_timestamp!(ts, format: "%Y-%m-%dT%H:%M:%SZ", timezone: "UTC")
+      ip = to_string(parsed.ip)
+      country = to_string(parsed.country)
+      .ip = ip
+      .message = "[" + ip + "] from [" + country + "] at " + iso
+
+  traefik_geoblock_dedupe:
+    type: dedupe
+    inputs:
+      - traefik_geoblock
+    fields:
+      match:
+        - ip
+    cache:
+      num_events: 50000
+    time_settings:
+      max_age_ms: 86400000
+
+  ssh_login:
+    type: remap
+    inputs:
+      - host_ssh
+    source: |
+      parsed, err = parse_regex(to_string(.message) ?? "", r'Accepted (?:publickey|password|keyboard-interactive)(?:/pam)? for (?P<user>\S+) from (?P<ip>\S+) port (?P<port>\d+)')
+      if err != null { abort }
+      time = format_timestamp!(now(), format: "%a %b %d %H:%M:%S %Z %Y", timezone: "UTC")
+      .message = to_string(parsed.user) + " from " + to_string(parsed.ip) + " port " + to_string(parsed.port) + " at " + time
+
+sinks:
+  ntfy_authelia:
+    type: http
+    inputs:
+      - authelia_login
+    uri: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_logtfy
+    method: post
+    encoding:
+      codec: text
+    batch:
+      max_events: 1
+    auth:
+      strategy: bearer
+      token: {{ .Values.ntfy.writeOnlyAccountToken | quote }}
+    request:
+      headers:
+        Title: "Authelia on {{ .Values.platform.target }}: Successful Login"
+    healthcheck:
+      enabled: false
+
+  ntfy_traefik_fmd:
+    type: http
+    inputs:
+      - traefik_fmd_access
+    uri: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_logtfy
+    method: post
+    encoding:
+      codec: text
+    batch:
+      max_events: 1
+    auth:
+      strategy: bearer
+      token: {{ .Values.ntfy.writeOnlyAccountToken | quote }}
+    request:
+      headers:
+        Title: "Traefik Access Alert on {{ .Values.platform.target }}"
+    healthcheck:
+      enabled: false
+
+  ntfy_traefik_geoblock:
+    type: http
+    inputs:
+      - traefik_geoblock_dedupe
+    uri: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_traefik
+    method: post
+    encoding:
+      codec: text
+    batch:
+      max_events: 1
+    auth:
+      strategy: bearer
+      token: {{ .Values.ntfy.writeOnlyAccountToken | quote }}
+    request:
+      headers:
+        Title: "Traefik on {{ .Values.platform.target }}: New Allowed Client IP (within 24H)"
+        Priority: "1"
+    healthcheck:
+      enabled: false
+
+  ntfy_ssh:
+    type: http
+    inputs:
+      - ssh_login
+    uri: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_logtfy
+    method: post
+    encoding:
+      codec: text
+    batch:
+      max_events: 1
+    auth:
+      strategy: bearer
+      token: {{ .Values.ntfy.writeOnlyAccountToken | quote }}
+    request:
+      headers:
+        Title: "SSH login to {{ .Values.platform.target }}"
+    healthcheck:
+      enabled: false
+{{- end -}}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vector
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: vector-log-reader
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces", "nodes", "pods"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: vector-log-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: vector-log-reader
+subjects:
+  - kind: ServiceAccount
+    name: vector
+    namespace: {{ .Values.platform.network.namespaces.platform }}
+---
+# The config contains the ntfy write-only token, so mount it from a Secret.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: vector-config
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+type: Opaque
+stringData:
+  vector.yaml: |
+{{ include "vector.config" . | indent 4 }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: vector
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+  labels:
+    app.kubernetes.io/name: vector
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: vector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vector
+        vector.dev/exclude: "true"
+      annotations:
+        checksum/vector-config: {{ include "vector.config" . | sha256sum }}
+    spec:
+      serviceAccountName: vector
+      tolerations:
+        - operator: Exists
+      securityContext:
+        # Host container logs and journal files are container_log_t; spc_t is
+        # the existing Fluent Bit pattern for reading them on this node.
+        seLinuxOptions:
+          type: spc_t
+      containers:
+        - name: vector
+          image: docker.io/timberio/vector:0.64.0-debian@sha256:7082f74b3b403057f75fdde4233a61e91c665b3c94106cd1792b86c2a5042a63
+          args:
+            - --config
+            - /etc/vector/vector.yaml
+          env:
+            - name: VECTOR_LOG
+              value: info
+            - name: VECTOR_SELF_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: config
+              mountPath: /etc/vector/vector.yaml
+              subPath: vector.yaml
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/vector
+            - name: tmp
+              mountPath: /tmp
+            - name: var-log
+              mountPath: /var/log
+              readOnly: true
+            - name: journal
+              mountPath: /journal
+              readOnly: true
+          {{- include "infra.resources" (dict "tier" "medium" "cpuLimit" "1") | nindent 10 }}
+      volumes:
+        - name: config
+          secret:
+            secretName: vector-config
+            defaultMode: 0400
+        - name: data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: var-log
+          hostPath:
+            path: /var/log
+            type: Directory
+        - name: journal
+          hostPath:
+            path: {{ .Values.platform.paths.journal | default "/var/log/journal" }}
+            type: Directory

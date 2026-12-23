@@ -23,7 +23,8 @@ non-app component read access to unrelated application Secrets.
   read only the cert Secrets and patch only the CrowdSec workloads. A
   namespace-wide Reloader was rejected because its controller must list/watch
   all Secrets in `base`.
-- **Logtfy:** scoped Kubernetes API RBAC for pod logs only, not Secret reads.
+- **Vector:** metadata-only ClusterRole for pods/namespaces/nodes list/watch,
+  no Secret reads (replaced Logtfy; see decision 0022).
 
 ## Why / lesson
 

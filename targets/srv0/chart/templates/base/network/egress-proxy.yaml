@@ -42,7 +42,6 @@ acl tvtrack_dst dstdomain .themoviedb.org .tmdb.org
 acl immich_dst dstdomain .huggingface.co .hf.co .openstreetmap.org .immich.app .immich.cloud
 acl fmd_dst dstdomain .fmd-foss.org .gitlab.com .googleapis.com .push.apple.com .push.services.mozilla.com .notify.windows.com
 acl fmdstats_dst dstdomain .fmd-foss.org .gitlab.com .googleapis.com .push.apple.com .push.services.mozilla.com .notify.windows.com
-acl logtfy_dst dstdomain .ntfy.sh
 acl headlamp_dst dstdomain .headlamp.dev
 acl homeassistant_alerts_dst dstdomain alerts.home-assistant.io
 # D4TA home/notify and TAG5 web-push endpoints. FL0W and its browser use the
@@ -67,7 +66,6 @@ http_access allow strict_port tvtrack_dst
 http_access allow strict_port immich_dst
 http_access allow strict_port fmd_dst
 http_access allow strict_port fmdstats_dst
-http_access allow strict_port logtfy_dst
 http_access allow strict_port headlamp_dst
 http_access allow strict_port homeassistant_alerts_dst
 http_access allow strict_port d4ta_dst

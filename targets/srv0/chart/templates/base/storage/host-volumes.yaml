@@ -5,7 +5,6 @@
 {{- $volumes := list
     (dict "name" "main" "path" (printf "%s/Main" .Values.platform.paths.mainParent) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
     (dict "name" "devicesync" "path" (printf "%s/deviceSync" .Values.platform.paths.mainParent) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
-    (dict "name" "syslog" "path" (.Values.platform.paths.journal | default "/var/log/journal") "size" "5Gi" "affinity" "external-exposed" "ns" "apps")
     (dict "name" "d4ta-watxt" "path" (.Values.platform.paths.d4ta.watxt | default (printf "%s/Main/Backups/WhatsApp TXT" .Values.platform.paths.mainParent)) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
     (dict "name" "file-pipelines" "path" (printf "%s/.file-pipelines" .Values.platform.paths.mainParent) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)
     (dict "name" "backups" "path" (printf "%s/Main/Backups" .Values.platform.paths.mainParent) "size" "4096Gi" "affinity" "hostpath-main" "ns" .Values.platform.network.namespaces.appsPrivileged)

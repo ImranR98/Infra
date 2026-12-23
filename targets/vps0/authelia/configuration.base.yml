@@ -1,7 +1,7 @@
 jwt_secret: '${AUTHELIA_JWT_SECRET}'
 
 log:
-  # Deliberate: logtfy parses the Authelia log for login notifications.
+  # Deliberate: Vector parses the Authelia log for login notifications.
   level: debug
 
 totp:

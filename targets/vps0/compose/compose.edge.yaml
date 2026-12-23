@@ -66,7 +66,7 @@ services:
       retries: 3
     logging: *logging
 
-    # Prints one line per preboot-client handshake so logtfy can alert on it.
+    # Prints one line per preboot-client handshake so Vector can alert on it.
 
   public-exposure-watch:
     image: lscr.io/linuxserver/wireguard:latest@sha256:8788ed1dbd7987b8bd2bf099bc0b5fe575d6ed3182001ffd9f8bd04b99911f0b
@@ -84,10 +84,10 @@ services:
     logging: *logging
 
     # https://github.com/wollomatic/socket-proxy for Traefik and other read-only needs.
-    # Two sockets, so a Dozzle/logtfy compromise cannot inspect container env:
+    # Two sockets, so a Dozzle/Vector compromise cannot inspect container env:
     # - dockerproxy-traefik: Traefik's Docker provider (needs containers/{id}/json)
     # - dockerproxy-ui: Dozzle (logs/stats only; no json/export)
-    # - dockerproxy-logtfy: logtfy (metadata + logs; separate from Dozzle)
+    # - dockerproxy-vector: Vector (metadata + logs; separate from Dozzle)
 
   dockerproxy-traefik:
     <<: *socket-proxy
@@ -124,12 +124,12 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - dockerproxy-ui:/socket/
 
-  dockerproxy-logtfy:
+  dockerproxy-vector:
     <<: *socket-proxy
-    container_name: dockerproxy-logtfy
+    container_name: dockerproxy-vector
     command:
       - "-loglevel=info"
-            # logtfy maps container metadata (names/labels) and tails logs;
+            # Vector maps container metadata (names/labels) and tails logs;
             # keep its env-inspect capability away from Dozzle and Traefik.
       - '-allowGET=(/v1\..{1,2})?/(version|info|containers/json.*|events.*|containers/[A-Za-z0-9][A-Za-z0-9_.-]*/(json|logs).*)'
       - "-allowHEAD=/_ping"
@@ -141,7 +141,7 @@ services:
       - "-allowhealthcheck"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - dockerproxy-logtfy:/socket/
+      - dockerproxy-vector:/socket/
 
     # Authelia - 2FA Authentication
 

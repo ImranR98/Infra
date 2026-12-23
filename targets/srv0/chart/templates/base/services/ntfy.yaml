@@ -33,12 +33,13 @@ spec:
             matchLabels:
               k8s-app: crowdsec
               type: lapi
+        # Vector (platform) log-event notifications.
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: apps
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
           podSelector:
             matchLabels:
-              app: logtfy
+              app.kubernetes.io/name: vector
         # D4TA home notification relay: the only publisher (modules post to D4TA,
         # never to ntfy directly).
         - namespaceSelector:

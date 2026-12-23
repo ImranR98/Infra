@@ -9,7 +9,7 @@ walkthrough, read [Storage and backups](../guide/03-storage-and-backups.md).
 |---|---|---|
 | `nfs-apps` | In-cluster NFS server, CSI `nfs.csi.k8s.io`, share `/apps` | Default RWX app data, Postgres, observability stores, SQLite exception `tvtrack` |
 | `local-apps` | Upstream `local-path-provisioner` on local disk | SQLite/POSIX workloads (e.g. D4TA FL0W HOME, TAG5); RWO |
-| `hostpath` | Static PV/PVC pairs with node affinity | Main tree, host-owned media, one syslog PV on `external-exposed` for logtfy |
+| `hostpath` | Static PV/PVC pairs with node affinity | Main tree, host-owned media |
 | `nfs` | Static PV/PVC pairs with `storageClassName: nfs` (no StorageClass object) | Selected media apps (e.g. Jellyfin, Navidrome) |
 | Dedicated NFS exports | Static PV/PVC per app over `/exports/<app>` | Root-entrypoint and fixed-UID microVM state |
 | Compose binds | Host paths under `compose_live_state/` (plus selected home paths) | vps0/bigpc/rpi state |

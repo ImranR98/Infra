@@ -1,6 +1,6 @@
 #!/bin/bash
 # DESC: Watch the public-exposure hub for preboot-client handshakes and print
-# one line per transition so logtfy can alert on it. Runs in the
+# one line per transition so Vector can alert on it. Runs in the
 # public-exposure-watch container (host network, NET_ADMIN); the first observed
 # handshake only primes state, and a cooldown prevents re-alerts while the
 # preboot session keeps re-handshaking.

@@ -154,51 +154,112 @@ configs:
           - evt.Overflow.Alert.GetScenario() in ['crowdsecurity/http-probing', 'crowdsecurity/http-crawl-non_statics']
           - evt.Meta.http_verb == 'GET'
           - evt.Meta.http_path matches '^/api/.+'
-  logtfy_config:
+  vector_config:
     content: |
-      {
-          "ntfyConfig": {
-              "configs": [
-                  {
-                      "id": "ntfy_home",
-                      "host": "https://ntfy.home.${BASE_SERVICES_DOMAIN}",
-                      "authHeader": "Bearer ${NTFY_WRITE_ONLY_ACCOUNT_TOKEN}",
-                      "topicPrefix": "${TARGET}_services_"
-                  },
-                  {
-                      "id": "ntfy_official",
-                      "host": "https://ntfy.sh",
-                      "authHeader": null,
-                      "topicPrefix": "${NTFY_FALLBACK_PREFIX}"
-                  }
-              ],
-              "defaultConfig": "ntfy_home",
-              "fallbackConfig": "ntfy_official"
-          },
-          "modulesEnabledByDefault": false,
-          "moduleCustomization": [
-              {
-                  "module": "ssh_logins",
-                  "ntfyTopic": "logtfy",
-                  "enabled": true,
-                  "loggerArg": "ssh"
-              },
-              {
-                  "module": "authelia_logins",
-                  "ntfyTopic": "logtfy",
-                  "enabled": true
-              },
-              {
-                  "module": "generic_logs",
-                  "moduleInstances": [
-                      {
-                          "name": "public_exposure_preboot",
-                          "enabled": true,
-                          "loggerArg": "public-exposure-watch stderr2stdout",
-                          "parserArg": "{\"regex\":\"PREBOOT handshake\",\"title\":\"Public exposure: preboot client online\",\"message\":\"The LUKS-unlock tunnel just handshaked:\"}",
-                          "ntfyTopic": "logtfy"
-                      }
-                  ]
-              }
-          ]
-      }
+      data_dir: /var/lib/vector
+
+      sources:
+        host_ssh:
+          type: journald
+          include_units:
+            - ssh
+          journal_directory: /var/log/journal
+          current_boot_only: true
+          since_now: true
+        docker_logs:
+          type: docker_logs
+          include_containers:
+            - authelia
+            - public-exposure-watch
+
+      transforms:
+        authelia_login:
+          type: remap
+          inputs:
+            - docker_logs
+          source: |
+            if .container_name != "authelia" { abort }
+            parsed, err = parse_logfmt(.message)
+            if err != null { abort }
+            msg = to_string(parsed.msg) ?? ""
+            if !match(msg, r'Successful .+authentication attempt') { abort }
+            remote_ip = to_string(parsed.remote_ip) ?? ""
+            time = to_string(parsed.time) ?? ""
+            .message = msg + " from " + remote_ip + " at " + time
+
+        public_exposure_preboot:
+          type: remap
+          inputs:
+            - docker_logs
+          source: |
+            if .container_name != "public-exposure-watch" { abort }
+            msg = to_string(.message) ?? ""
+            if !match(msg, r'PREBOOT handshake') { abort }
+            .message = "The LUKS-unlock tunnel just handshaked:\n" + msg
+
+        ssh_login:
+          type: remap
+          inputs:
+            - host_ssh
+          source: |
+            parsed, err = parse_regex(to_string(.message) ?? "", r'Accepted (?:publickey|password|keyboard-interactive)(?:/pam)? for (?P<user>\S+) from (?P<ip>\S+) port (?P<port>\d+)')
+            if err != null { abort }
+            time = format_timestamp!(now(), format: "%a %b %d %H:%M:%S %Z %Y", timezone: "UTC")
+            .message = to_string(parsed.user) + " from " + to_string(parsed.ip) + " port " + to_string(parsed.port) + " at " + time
+
+      sinks:
+        ntfy_authelia:
+          type: http
+          inputs:
+            - authelia_login
+          uri: https://ntfy.home.${BASE_SERVICES_DOMAIN}/${TARGET}_services_logtfy
+          method: post
+          encoding:
+            codec: text
+          batch:
+            max_events: 1
+          auth:
+            strategy: bearer
+            token: ${NTFY_WRITE_ONLY_ACCOUNT_TOKEN}
+          request:
+            headers:
+              Title: "Authelia on ${TARGET}: Successful Login"
+          healthcheck:
+            enabled: false
+
+        ntfy_ssh:
+          type: http
+          inputs:
+            - ssh_login
+          uri: https://ntfy.home.${BASE_SERVICES_DOMAIN}/${TARGET}_services_logtfy
+          method: post
+          encoding:
+            codec: text
+          batch:
+            max_events: 1
+          auth:
+            strategy: bearer
+            token: ${NTFY_WRITE_ONLY_ACCOUNT_TOKEN}
+          request:
+            headers:
+              Title: "SSH login to ${TARGET}"
+          healthcheck:
+            enabled: false
+
+        # Preboot handshakes happen while srv0 is down, so this one goes
+        # straight to the public ntfy.sh fallback topic.
+        ntfy_preboot:
+          type: http
+          inputs:
+            - public_exposure_preboot
+          uri: https://ntfy.sh/${NTFY_FALLBACK_PREFIX}logtfy
+          method: post
+          encoding:
+            codec: text
+          batch:
+            max_events: 1
+          request:
+            headers:
+              Title: "Public exposure: preboot client online"
+          healthcheck:
+            enabled: false

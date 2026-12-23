@@ -27,6 +27,7 @@ the [guided tour](../guide/00-start-here.md).
 | [0019](0019-open-webui-on-bigpc.md) | Open WebUI runs on bigpc beside llama.cpp | [Apps](../reference/apps.md) |
 | [0020](0020-opencode-sandbox.md) | OpenCode sandbox microVM; read-only host config export; edge pairing without a relay | [Apps](../reference/apps.md) |
 | [0021](0021-opencode-cluster-access-and-emulator.md) | OpenCode read-only cluster access and on-demand KVM emulator | [Apps](../reference/apps.md) |
+| [0022](0022-vector-log-notifications.md) | Vector replaces Logtfy for per-event log notifications | [Observability](../guide/07-observability-and-alerting.md) |
 
 Accepted risks live separately in the [Security reference](../reference/security.md);
 decision records link to them rather than duplicating the risk register.

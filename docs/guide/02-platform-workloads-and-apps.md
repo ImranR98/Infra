@@ -74,10 +74,10 @@ Syncthing is the intentional `hostNetwork` app (LAN discovery); see the
 accepted-risk register.
 
 Native app pods keep the security baseline: no ServiceAccount token unless the
-app calls the API (Logtfy, D4TA FL0W, Headlamp), `allowPrivilegeEscalation:
-false`, drop `ALL` capabilities with explicit adds, and `RuntimeDefault`
-seccomp. `validate.sh` checks native workloads; upstream chart apps are
-verified after rollout.
+app calls the API (D4TA FL0W, Headlamp; Vector runs in `platform` with a
+metadata-only role), `allowPrivilegeEscalation: false`, drop `ALL` capabilities
+with explicit adds, and `RuntimeDefault` seccomp. `validate.sh` checks native
+workloads; upstream chart apps are verified after rollout.
 
 ## Resources, hardware, and Helm
 

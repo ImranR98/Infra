@@ -8,7 +8,7 @@ This stack has metrics, logs, and no traces (no Tempo/Jaeger/OpenTelemetry
 pipeline).
 
 ```text
-srv0 platform: KSM + node-exporter + Falco + Fluent Bit (logs)
+srv0 platform: KSM + node-exporter + Falco + Fluent Bit + Vector (logs/events)
                       │ Prometheus scrapes        │ tail pod logs -> push
                       ▼                            ▼
 srv0 base:      Prometheus :9090 (180d)      Loki :3100 (180d)  [nfs-apps]
@@ -19,19 +19,18 @@ srv0 base:      Prometheus :9090 (180d)      Loki :3100 (180d)  [nfs-apps]
                                      ▼
                        ntfy base :3000 -> subscribers
                                      ▲
-vps0: logtfy / watchdogs / Uptime Kuma / CrowdSec ─┘ (plus ntfy.sh fallback)
+vps0: Vector / watchdogs / Uptime Kuma / CrowdSec ─┘ (preboot -> ntfy.sh direct)
 ```
 
 ## What runs where
 
 | Host | Component | Role |
 |---|---|---|
-| srv0 `platform` | KSM, node-exporter, Falco, Fluent Bit | Official prometheus-community exporter charts; Fluent Bit tails `/var/log` → Loki |
+| srv0 `platform` | KSM, node-exporter, Falco, Fluent Bit, Vector | Official prometheus-community exporter charts; Fluent Bit tails `/var/log` → Loki; Vector sends selected per-event notifications |
 | srv0 `platform` | Falco, CrowdSec, `infra-health-exporter` | Syscall security, edge security, NFS/Jellyfin health signals |
 | srv0 `base` | Prometheus, Loki, Grafana, ntfy, egress-proxy, Authelia, cert-manager, Renovate | Stores, alerting, notifications, platform services |
-| srv0 `apps` | `logtfy` | Reads pod logs via the API + host journal; posts selected events to ntfy |
 | srv0 `apps-privileged` | OpenCanary | HostPort honeypot posting to an external ntfy.sh topic |
-| vps0 | logtfy, public-exposure watch, Uptime Kuma, CrowdSec | Edge/log watching and external watchdog |
+| vps0 | Vector, public-exposure watch, Uptime Kuma, CrowdSec | Edge/log watching and external watchdog |
 
 ## Metrics and logs on srv0
 
@@ -82,12 +81,12 @@ Key caveats:
   uses `absent()`; datasource errors produce `DatasourceError`.
 - Test delivery via Grafana → Alerting → Contact points → `ntfy` → Test.
 
-## ntfy and logtfy
+## ntfy and Vector
 
 `ntfy` runs in `base` with local-apps storage, a write-only account token for
 Grafana/other publishers, and per-user read credentials. It is exposed at
 `ntfy.<SERVICES_DOMAIN>` on srv0 behind CrowdSec/geoblock/rate limit. Ingress
-policy allows only the documented internal publishers (Grafana, logtfy, D4TA
+policy allows only the documented internal publishers (Grafana, Vector, D4TA
 FL0W, Renovate, CrowdSec LAPI, VPN notifier).
 
 Topics follow a target/service pattern (`srv0_services_grafana`,
@@ -97,12 +96,17 @@ control, with a public fallback prefix for preboot/edge-down cases. Rotate
 tokens through the chart values/Secret and redeploy; do not hard-code tokens in
 templates.
 
-`logtfy` on srv0 reads pod logs through the Kubernetes API (scoped RBAC) and
-host journal through a hostPath PVC; on vps0 it reads Docker/journal logs. It
-publishes selected events (SSH logins, Authelia logins, Traefik geoblock/access
-events, preboot handshake, etc.) to ntfy. Its parsing is configured through
-`loggerArg`/`parserArg`/`moduleInstances`; upstream logtfy internals are not
-vendored here, so verify a new module against a real log line. See
+`Vector` ([decision 0022](../decisions/0022-vector-log-notifications.md))
+publishes per-event log notifications: on srv0 its DaemonSet in `platform`
+reads Authelia/Traefik pod logs through `kubernetes_logs` (metadata-only RBAC
+for pods/namespaces/nodes, no Secrets) and host SSH journal through `journald`,
+then posts one HTTP request per matching event to ntfy with the existing
+`srv0_services_logtfy`/`srv0_services_traefik` topics. On vps0 it reads the SSH
+journal and the `authelia`/`public-exposure-watch` Docker logs; the preboot
+handshake event is sent directly to the public `ntfy.sh` fallback topic
+because srv0 is down at that point, while other vps0 events use self-hosted
+ntfy with retry buffering. Geoblock keeps a 24-hour per-IP dedupe. Parsing is
+plain VRL config in Git; verify new rules against real log lines. See
 [decision 0015](../decisions/0015-least-privilege-secret-readers.md) for why
 the collectors/RBAC are static.
 
@@ -126,12 +130,13 @@ the collectors/RBAC are static.
 
 1. Did the source emit the event/series? Check app logs or Prometheus/Loki
    Explore.
-2. Did the collector see it? Check Fluent Bit pods, `/var/log` mount, Falco
-   metrics, Prometheus scrape targets, ingress/egress, and RBAC.
+2. Did the collector see it? Check Fluent Bit/Vector pods, `/var/log` and
+   journal mounts, Falco metrics, Prometheus scrape targets, ingress/egress,
+   and RBAC.
 3. Did the rule fire? Check rule health in Grafana or the provisioned rules;
    remember pending periods and `absent()` usage.
-4. Did ntfy receive/deliver it? Check Grafana contact point test, ntfy logs,
-   topic/token, and NetworkPolicy.
+4. Did ntfy receive/deliver it? Check Grafana contact point test, Vector HTTP
+   sink logs/errors, ntfy logs, topic/token, and NetworkPolicy.
 5. If srv0/Grafana/ntfy is down, Uptime Kuma should alert through the external
    fallback. A stuck Grafana alert scheduler with a healthy `/api/health`
    remains an accepted gap.

@@ -10,7 +10,7 @@ and apps](../guide/02-platform-workloads-and-apps.md).
 - **`srv0` (K3s):** most long-lived apps — media, photos, files, home
   automation, dashboards, observability, and infrastructure.
 - **`vps0` (Compose):** public edge and apps that terminate there (Plausible,
-  Send, Shlink, Uptime Kuma, Dozzle, logtfy, public-exposure hub, etc.).
+  Send, Shlink, Uptime Kuma, Dozzle, Vector, public-exposure hub, etc.).
 - **`bigpc` (Compose):** local llama.cpp (ROCm), Open WebUI + Pipelines + Redis, and the D4TA archive agent.
 - **`pc` (Compose):** local llama.cpp (Intel SYCL).
 - **`rpi` (Compose):** go2rtc camera stream feeding the NVR.
