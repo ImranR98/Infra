@@ -39,6 +39,7 @@ chmod 700 "$XDG_RUNTIME_DIR"
 
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$HOMEBREW_PREFIX/bin:$HOMEBREW_PREFIX/sbin:$HOME/.local/bin:$HOME/.opencode/bin:$PATH"
 OPENCODE="$HOME/.opencode/bin/opencode"
+cd "$HOME/workspace" || log "warning: could not enter $HOME/workspace"
 
 # apt doesn't consistently honor proxy environment variables; persist the
 # proxy in its ephemeral rootfs config so sudo apt can use the broad proxy.

@@ -96,8 +96,11 @@ deliberate AR-23 exception and still forbids host integration. `$HOME`
 (`/home/codespace/persist`) and `/home/linuxbrew/.linuxbrew` are persistent
 `local-apps` PVCs; its config and provider credentials live container-local
 under `~/.config/opencode` and `~/.local/share/opencode` and are configured
-separately from the host (nothing is shared). Container-only guidance lives in
-the system config at `/etc/opencode`.
+separately from the host (nothing is shared). The container working directory
+and OpenCode default workspace are `$HOME/workspace` (created at startup).
+`HOME` remains the persistent root for config/data; the managed service's
+default location is pointed at the workspace via `OPENCODE_TEST_HOME`.
+Container-only guidance lives in the system config at `/etc/opencode`.
 
 Cluster access is read-only via the `opencode-reader` ServiceAccount,
 projected short-lived token, and a ConfigMap kubeconfig (`tokenFile`); the

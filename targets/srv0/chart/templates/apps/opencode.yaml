@@ -283,10 +283,16 @@ spec:
       containers:
         - name: opencode
           image: mcr.microsoft.com/devcontainers/universal:6.1.15-noble@sha256:2e679271a5a75d6da7b7271cb90149099e13142da89dd2f7225b23cf36dcc9fb
+          workingDir: /home/codespace/persist/workspace
           command: ["/bin/bash", "/opt/opencode/start.sh"]
           env:
             - name: HOME
               value: /home/codespace/persist
+            # OpenCode's managed service chdirs to its global home for the
+            # default location; point that at the workspace while HOME remains
+            # the persistent config/data root.
+            - name: OPENCODE_TEST_HOME
+              value: /home/codespace/persist/workspace
             - name: HOMEBREW_PREFIX
               value: /home/linuxbrew/.linuxbrew
             - name: HOMEBREW_NO_ANALYTICS

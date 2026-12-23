@@ -23,8 +23,9 @@ restarts.
 - `~/.config/opencode` and `~/.local/share/opencode` are container-local and
   persistent; configure this sandbox's providers and credentials separately
   from the host. They are not shared with the host.
-- Keep repositories and important files under `$HOME` (for example
-  `$HOME/workspace`); `/tmp` is ephemeral.
+- The default workspace/working directory is `$HOME/workspace`; keep
+  repositories and important files under `$HOME` (mainly `$HOME/workspace`).
+  `/tmp` is ephemeral.
 - Passwordless `sudo` is available for package and system administration
   inside this microVM. It does not grant access to the Kubernetes host, other
   pods, or the shared host configuration.
