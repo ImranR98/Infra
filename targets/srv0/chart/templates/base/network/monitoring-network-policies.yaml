@@ -99,6 +99,8 @@ spec:
               app: opencode
       ports:
         - port: 3100
+  policyTypes:
+    - Ingress
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -119,8 +121,6 @@ spec:
               app: opencode
       ports:
         - port: 3000
-  policyTypes:
-    - Ingress
   policyTypes:
     - Ingress
 ---
