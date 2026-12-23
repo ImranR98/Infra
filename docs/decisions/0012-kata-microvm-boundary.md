@@ -14,7 +14,7 @@ host services) or because upstream charts cannot set a RuntimeClass.
 - Run selected user-facing apps and their bundled databases/services in Kata
   Containers microVMs (`kata-qemu-runtime-rs`): Linkwarden, Nextcloud,
   Open WebUI, arr-stack, `fmd`, FreshRSS, Navidrome, Opsync, tvtrack, the Immich
-  API server, and ntfy.
+  API server, ntfy, and the persistent OpenCode sandbox (decision 0020).
 - Keep GPU/host-dependent/host-network workloads on runc: Jellyfin, Immich GPU
   worker/ML, FileBrowser/D4TA, qBittorrent, Syncthing, Authelia, and hardware
   workloads.

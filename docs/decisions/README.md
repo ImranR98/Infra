@@ -25,6 +25,8 @@ the [guided tour](../guide/00-start-here.md).
 | [0017](0017-public-exposure-mtu-and-notifications.md) | Static 1280 MTU and deliberate VPN/tunnel notifications | [Tunnels and VPN](../guide/05-tunnels-and-remote-access.md) |
 | [0018](0018-native-prometheus-and-fluent-bit.md) | Native Prometheus scraping and Fluent Bit replace Alloy | [Observability](../guide/07-observability-and-alerting.md) |
 | [0019](0019-open-webui-on-bigpc.md) | Open WebUI runs on bigpc beside llama.cpp | [Apps](../reference/apps.md) |
+| [0020](0020-opencode-sandbox.md) | OpenCode sandbox microVM; read-only host config export; edge pairing without a relay | [Apps](../reference/apps.md) |
+| [0021](0021-opencode-cluster-access-and-emulator.md) | OpenCode read-only cluster access and on-demand KVM emulator | [Apps](../reference/apps.md) |
 
 Accepted risks live separately in the [Security reference](../reference/security.md);
 decision records link to them rather than duplicating the risk register.

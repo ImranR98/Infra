@@ -212,6 +212,20 @@ edge:
       exposure: public
       service: {name: ntfy, namespace: base, port: 3000}
       middlewares: [crowdsec-bouncer, geoblock, ntfy-ratelimit]
+    oc:
+      exposure: public
+      service: {name: opencode, namespace: apps-privileged, port: 49374}
+      middlewares: [crowdsec-bouncer, geoblock, forwardauth-authelia]
+      rules:
+        # Pairing/API/streaming paths bypass Authelia so CLI and mobile app
+        # clients work; OpenCode's own password/session auth protects them.
+        - path: /api
+          middlewares: [crowdsec-bouncer, geoblock]
+        - path: /auth
+          middlewares: [crowdsec-bouncer, geoblock]
+        - path: /openapi.json
+          middlewares: [crowdsec-bouncer, geoblock]
+        - path: /
     ourtv:
       exposure: public
       service: {name: tvtrack, namespace: apps, port: 3000}

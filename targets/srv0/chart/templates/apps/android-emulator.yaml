@@ -1,0 +1,136 @@
+# On-demand headless Android emulator. Default replicas: 0; the OpenCode
+# sandbox may only scale this named Deployment via the scale subresource.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opencode-emulator-scaler
+  namespace: {{ .Values.platform.network.namespaces.appsPrivileged }}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    resourceNames: ["android-emulator"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: opencode-emulator-scaler
+  namespace: {{ .Values.platform.network.namespaces.appsPrivileged }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opencode-emulator-scaler
+subjects:
+  - kind: ServiceAccount
+    name: opencode-reader
+    namespace: {{ .Values.platform.network.namespaces.appsPrivileged }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: android-emulator
+  namespace: {{ .Values.platform.network.namespaces.appsPrivileged }}
+  labels:
+    app: android-emulator
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: android-emulator
+  template:
+    metadata:
+      labels:
+        app: android-emulator
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      securityContext:
+        seLinuxOptions:
+          level: s0
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: android-emulator
+          image: budtmo/docker-android:emulator_14.0_v3.9.1-p3@sha256:777bdf6b514d9fc143bc21d8c53f87de8418d93d8c89178c8d936460a43d636a
+          env:
+            - name: EMULATOR_DEVICE
+              value: "Samsung Galaxy S10"
+            - name: EMULATOR_GPU
+              value: "off"
+            - name: EMULATOR_HEADLESS
+              value: "true"
+            - name: EMULATOR_ADDITIONAL_ARGS
+              value: "-no-window -no-audio -no-snapshot"
+            - name: WEB_VNC
+              value: "false"
+          ports:
+            - name: adb
+              containerPort: 5555
+          startupProbe:
+            tcpSocket:
+              port: adb
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: adb
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            # The image's entrypoint runs `sudo chown 1300:1301 /dev/kvm`
+            # (the device is already 0666 on the host); allow that setup step.
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+          volumeMounts:
+            - name: shm
+              mountPath: /dev/shm
+          {{- include "infra.resources" (dict "tier" "custom" "cpu" "500m" "memRequest" "2Gi" "memLimit" "8Gi" "device" "kvm") | nindent 10 }}
+      volumes:
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: android-emulator
+  namespace: {{ .Values.platform.network.namespaces.appsPrivileged }}
+  labels:
+    app: android-emulator
+spec:
+  selector:
+    app: android-emulator
+  ports:
+    - name: adb
+      port: 5555
+      targetPort: adb
+---
+# ADB is unauthenticated; only the OpenCode sandbox pod may reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-opencode-emulator-ingress
+  namespace: {{ .Values.platform.network.namespaces.appsPrivileged }}
+spec:
+  podSelector:
+    matchLabels:
+      app: android-emulator
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: opencode
+      ports:
+        - protocol: TCP
+          port: 5555

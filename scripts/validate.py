@@ -450,6 +450,133 @@ class Validator:
             if hostpath:
                 self.error(f"microVM workload {kind} {name} uses hostPath")
 
+    def check_opencode(self, rendered: list) -> None:
+        deployment = None
+        service = None
+        secret = None
+        ingress = None
+        for doc in rendered:
+            if not isinstance(doc, dict):
+                continue
+            kind = doc.get("kind")
+            meta = doc.get("metadata") or {}
+            name = meta.get("name", "")
+            namespace = meta.get("namespace", "")
+            if kind == "Deployment" and name == "opencode" and namespace == "apps-privileged":
+                deployment = doc
+            elif kind == "Service" and name == "opencode" and namespace == "apps-privileged":
+                service = doc
+            elif kind == "Secret" and name == "opencode-secret" and namespace == "apps-privileged":
+                secret = doc
+            elif kind == "IngressRoute" and name == "oc-edge" and namespace == "edge":
+                ingress = doc
+        if deployment is None:
+            self.error("opencode Deployment is missing from apps-privileged")
+            return
+        pod = ((deployment.get("spec") or {}).get("template") or {}).get("spec") or {}
+        pod_sec = pod.get("securityContext") or {}
+        containers = pod.get("containers") or []
+        main = next((c for c in containers if c.get("name") == "opencode"), None)
+        if main is None:
+            self.error("opencode Deployment has no opencode container")
+            return
+        if pod.get("runtimeClassName") != "kata-qemu-runtime-rs":
+            self.error("opencode Deployment must use runtimeClassName kata-qemu-runtime-rs")
+        if pod_sec.get("runAsNonRoot") is not True:
+            self.error("opencode Deployment must run as non-root")
+        sec = main.get("securityContext") or {}
+        if sec.get("allowPrivilegeEscalation") is not True:
+            self.error("opencode container must allow privilege escalation for passwordless sudo")
+        if "SETUID" not in (((sec.get("capabilities") or {}).get("add") or [])):
+            self.error("opencode container must retain the capabilities needed for sudo")
+        if service is None:
+            self.error("opencode Service is missing from apps-privileged")
+        if secret is None or not (secret.get("data") or {}).get("OPENCODE_PASSWORD"):
+            self.error("opencode-secret is missing OPENCODE_PASSWORD")
+        if ingress is None:
+            self.error("edge IngressRoute oc-edge is missing")
+        else:
+            routes = ((ingress.get("spec") or {}).get("routes") or [])
+            for route in routes:
+                match = str(route.get("match") or "")
+                mws = [m.get("name") for m in (route.get("middlewares") or []) if isinstance(m, dict)]
+                if any(p in match for p in ("PathPrefix(`/api`)", "PathPrefix(`/auth`)", "PathPrefix(`/openapi.json`)")):
+                    if "forwardauth-authelia" in mws:
+                        self.error(f"opencode route {match} must not use Authelia forward-auth")
+            root_routes = [
+                route for route in routes
+                if not any(p in str(route.get("match") or "") for p in ("PathPrefix(`/api`)", "PathPrefix(`/auth`)", "PathPrefix(`/openapi.json`)"))
+            ]
+            if not root_routes or not any(
+                m.get("name") == "forwardauth-authelia"
+                for route in root_routes
+                for m in (route.get("middlewares") or [])
+                if isinstance(m, dict)
+            ):
+                self.error("opencode web UI route must use Authelia forward-auth")
+    def check_opencode_access(self, rendered: list) -> None:
+        cluster_role = None
+        kubeconfig = None
+        emulator = None
+        scaler_role = None
+        device_plugin = None
+        for doc in rendered:
+            if not isinstance(doc, dict):
+                continue
+            kind = doc.get("kind")
+            meta = doc.get("metadata") or {}
+            name = meta.get("name", "")
+            if kind == "ClusterRole" and name == "srv0-opencode-reader":
+                cluster_role = doc
+            elif kind == "ConfigMap" and name == "opencode-system-config" and meta.get("namespace") == "apps-privileged":
+                kubeconfig = (doc.get("data") or {}).get("kubeconfig", "")
+            elif kind == "Deployment" and name == "android-emulator" and meta.get("namespace") == "apps-privileged":
+                emulator = doc
+            elif kind == "Role" and name == "opencode-emulator-scaler":
+                scaler_role = doc
+            elif kind == "ConfigMap" and name == "generic-device-plugin":
+                device_plugin = (doc.get("data") or {}).get("config.yaml", "")
+        if cluster_role is None:
+            self.error("ClusterRole srv0-opencode-reader is missing")
+        else:
+            for rule in cluster_role.get("rules") or []:
+                resources = set(rule.get("resources") or [])
+                verbs = set(rule.get("verbs") or [])
+                if "secrets" in resources or "*" in resources:
+                    self.error("opencode ClusterRole must not grant Secrets or wildcard resources")
+                if resources & {"pods/exec", "pods/attach", "pods/portforward", "pods/proxy", "nodes/proxy", "serviceaccounts/token"}:
+                    self.error("opencode ClusterRole grants forbidden pod/credential access")
+                if verbs - {"get", "list", "watch"}:
+                    self.error(f"opencode ClusterRole grants non-read verbs: {sorted(verbs)}")
+        if not kubeconfig or "tokenFile:" not in kubeconfig or "token:" in kubeconfig:
+            self.error("opencode kubeconfig must use a projected tokenFile and contain no static token")
+        if emulator is None:
+            self.error("android-emulator Deployment is missing from apps-privileged")
+        else:
+            if (emulator.get("spec") or {}).get("replicas") != 0:
+                self.error("android-emulator Deployment must default to 0 replicas")
+            pod = ((emulator.get("spec") or {}).get("template") or {}).get("spec") or {}
+            containers = pod.get("containers") or []
+            if not containers:
+                self.error("android-emulator Deployment has no container")
+            else:
+                resources = (containers[0].get("resources") or {})
+                for section in ("requests", "limits"):
+                    if ((resources.get(section) or {}).get("infra.local/kvm")) != "1":
+                        self.error("android-emulator must request infra.local/kvm=1 in requests and limits")
+        if scaler_role is None:
+            self.error("Role opencode-emulator-scaler is missing")
+        else:
+            for rule in scaler_role.get("rules") or []:
+                if "deployments/scale" not in (rule.get("resources") or []):
+                    continue
+                if set(rule.get("resourceNames") or []) != {"android-emulator"}:
+                    self.error("opencode emulator scaler Role must be limited to android-emulator")
+                if set(rule.get("verbs") or []) - {"get", "patch", "update"}:
+                    self.error("opencode emulator scaler Role has disallowed verbs")
+        if not device_plugin or "name: kvm" not in device_plugin or "/dev/kvm" not in device_plugin:
+            self.error("generic-device-plugin must expose infra.local/kvm via /dev/kvm")
+
     def check_no_proxy(self, rendered: list) -> None:
         no_proxy = None
         for doc in rendered:
@@ -521,6 +648,8 @@ class Validator:
         self.check_psa_namespaces(rendered)
         self.check_app_security(rendered)
         self.check_kata_runtime(rendered)
+        self.check_opencode(rendered)
+        self.check_opencode_access(rendered)
         if shutil.which("kubeconform"):
             result = subprocess.run(
                 ["kubeconform", "-strict", "-ignore-missing-schemas", "-summary", "-"],

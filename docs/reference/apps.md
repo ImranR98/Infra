@@ -85,6 +85,45 @@ must also be supplied to bigpc's gitignored `config/bigpc/compose.env` as
 configure users/roles manually in the UI if they should be reproducible from
 config. There is no srv0 NFS export for Pipelines anymore.
 
+### OpenCode sandbox
+
+`opencode` is a single-replica Kata microVM in `apps-privileged` for a
+persistent OpenCode coding sandbox. The full pinned Ubuntu devcontainer image
+has an ephemeral rootfs; the startup script installs/updates OpenCode from the
+official installer and bootstraps Homebrew into persistent PVCs. UID 1000 has
+passwordless sudo inside the guest for transient apt installs; this is the
+deliberate AR-23 exception and still forbids host integration. `$HOME`
+(`/home/codespace/persist`) and `/home/linuxbrew/.linuxbrew` are persistent
+`local-apps` PVCs; its config and provider credentials live container-local
+under `~/.config/opencode` and `~/.local/share/opencode` and are configured
+separately from the host (nothing is shared). Container-only guidance lives in
+the system config at `/etc/opencode`.
+
+Cluster access is read-only via the `opencode-reader` ServiceAccount,
+projected short-lived token, and a ConfigMap kubeconfig (`tokenFile`); the
+explicit ClusterRole grants no Secrets/exec/write access. Narrow NetworkPolicies
+allow Prometheus/Loki and a Grafana Viewer token
+(`scripts/opencode-grafana-token.sh` creates `opencode-grafana-token`) for
+observability. Helm release history remains unavailable because Helm stores
+releases in Secrets.
+
+An init container preinstalls persistent tools: Homebrew `kubectl`/`helm`,
+official Temurin JDK 21, and official Android command-line tools/platform-tools
+plus current platform/build-tools under `$HOME/android-sdk`; Flutter is not
+globally installed. The headless emulator is `deployment/android-emulator`
+(default replicas 0, using `infra.local/kvm`, pinned `budtmo/docker-android`,
+`EMULATOR_HEADLESS=true`, `EMULATOR_GPU=off`); only the opencode pod can reach
+its ADB port 5555, and OpenCode may only scale that Deployment up/down. See
+[decision 0021](../decisions/0021-opencode-cluster-access-and-emulator.md).
+
+Expose it at `oc.<platform.domain>`. Authelia forward-auth protects the web UI,
+while `/api`, `/auth`, and `/openapi.json` bypass it for CLI/mobile pairing;
+OpenCode's own password/session auth protects those paths. Pair with
+`opencode pair --url https://oc.<platform.domain>`; links are single-use/5
+minutes and paired sessions persist across restarts while the Secret password
+stays stable. No OpenTunnel relay, DNS-01 certificate, or Cloudflare token is
+used. See [decision 0020](../decisions/0020-opencode-sandbox.md).
+
 ### Frigate model and devices
 
 `yolov9-t-320.onnx` is the YOLOv9-t model exported at 320×320 for the Frigate

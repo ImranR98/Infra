@@ -7,6 +7,7 @@
 #   infra.local/vaapi     -> the VAAPI render node
 #   infra.local/amd-igpu  -> AMD integrated GPU (kfd + DRM nodes, ROCm)
 #   infra.local/conbee    -> ConBee II, normalized to /dev/ttyACM0
+#   infra.local/kvm       -> /dev/kvm for the on-demand Android emulator
 #
 # Host names are normalized to stable in-container paths (card0/renderD128/
 # ttyACM0), so app manifests never depend on enumeration order.
@@ -34,6 +35,12 @@ device:
         paths:
           - path: /dev/serial/by-id/usb-dresden_elektronik_ingenieurtechnik_GmbH_ConBee_II_DE2285507-if00
             mountPath: /dev/ttyACM0
+  - name: kvm
+    groups:
+      - count: 1
+        paths:
+          - path: /dev/kvm
+            mountPath: /dev/kvm
 {{- end }}
 apiVersion: v1
 kind: ConfigMap

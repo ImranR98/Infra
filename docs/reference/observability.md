@@ -107,6 +107,10 @@ kubectl -n platform logs -l app.kubernetes.io/name=falco --tail=100
 
 Grafana API checks require a separate port-forward terminal and a password
 variable; see [Inspect and troubleshoot](../how-to/inspect-and-troubleshoot.md).
+The OpenCode sandbox has narrow in-cluster read access to Prometheus/Loki and
+a Grafana Viewer token Secret created/updated by
+`scripts/opencode-grafana-token.sh` (never the admin password); see
+[decision 0021](../decisions/0021-opencode-cluster-access-and-emulator.md).
 
 ## Known caveats
 

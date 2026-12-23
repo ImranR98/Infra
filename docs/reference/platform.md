@@ -53,7 +53,8 @@ exist but are not in the target table.
   microVM workloads.
 - The current microVM app set is recorded in
   [decision 0012](../decisions/0012-kata-microvm-boundary.md); each app template
-  declares its `runtimeClassName`.
+  declares its `runtimeClassName`. The persistent OpenCode sandbox is also a
+  microVM with a read-only host config mount (decision 0020).
 - Validation rejects privileged settings on rendered native microVM workloads;
   pods defined inside HelmChart `valuesContent` (Immich) are verified after
   rollout instead.
@@ -73,7 +74,7 @@ CRs, so an outer Helm release completing is not the end of the rollout.
 | `base` | `baseline` | cert-manager, Authelia, Grafana, Prometheus, Loki, ntfy, egress-proxy, Renovate |
 | `apps` | `baseline` | baseline-compliant app workloads |
 | `platform` | `privileged` | nfs-server, Falco, generic device plugin, remote-access VPN, infra-health-exporter, CrowdSec, KSM/node-exporter/Fluent Bit, local-path provisioner |
-| `apps-privileged` | `privileged` | D4TA, Home Assistant, FileBrowser, Frigate, Mosquitto, OpenCanary, qBittorrent, Syncthing |
+| `apps-privileged` | `privileged` | D4TA, Home Assistant, FileBrowser, Frigate, Mosquitto, OpenCanary, OpenCode sandbox, qBittorrent, Syncthing |
 | `edge` | `privileged` | Traefik (hostPorts), edge TLS certificate, routes, middlewares, rate limits |
 | `kube-system`, `system-upgrade` | `privileged` | system workloads and upgrade Jobs |
 
@@ -113,8 +114,9 @@ hostname inventory; it generates exact-SAN `edge-tls`, IngressRoutes, and
 ## Hardware
 
 The generic device plugin exposes fixed resources: `infra.local/amd-igpu`
-(GPU compute), `infra.local/vaapi` (video encode/decode), and
-`infra.local/conbee` (Zigbee radio). The device list lives in
+(GPU compute), `infra.local/vaapi` (video encode/decode),
+`infra.local/conbee` (Zigbee radio), and single-instance `infra.local/kvm`
+(for the on-demand Android emulator, decision 0021). The device list lives in
 `chart/templates/base/cluster/generic-device-plugin.yaml`; workloads request
 these names. Hardware changes update that file.
 

@@ -17,6 +17,12 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.appsPrivileged }}
+          podSelector:
+            matchLabels:
+              app: opencode
       ports:
         - port: 9090
   policyTypes:
@@ -85,8 +91,36 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.appsPrivileged }}
+          podSelector:
+            matchLabels:
+              app: opencode
       ports:
         - port: 3100
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-opencode-grafana-ingress
+  namespace: base
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.appsPrivileged }}
+          podSelector:
+            matchLabels:
+              app: opencode
+      ports:
+        - port: 3000
+  policyTypes:
+    - Ingress
   policyTypes:
     - Ingress
 ---

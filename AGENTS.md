@@ -53,9 +53,10 @@ without their stated re-review trigger.
   PVs do not. Don't add another exception without review. See
   `docs/reference/storage.md#nfs-exports-and-ownership` and
   `docs/decisions/0011-storage-ownership-and-nfs-exceptions.md`.
-- **Hardware**: use `infra.local/amd-igpu`, `infra.local/vaapi`, or
-  `infra.local/conbee`; workloads are fixed to the current AMD/VAAPI/ConBee board.
-  No generic Intel/dGPU resources. Home Assistant uses the `platform` `ha-dbus-proxy`
+- **Hardware**: use `infra.local/amd-igpu`, `infra.local/vaapi`,
+  `infra.local/conbee`, or `infra.local/kvm` (single-instance on-demand emulator
+  only, decision 0021); workloads are fixed to the current AMD/VAAPI/ConBee
+  board. No generic Intel/dGPU resources. Home Assistant uses the `platform` `ha-dbus-proxy`
   DaemonSet (only `org.bluez`); don't mount the host `/run/dbus/system_bus_socket`
   in HA. See `docs/reference/platform.md#hardware`.
 - **Renovate**: app repos extend `renovate-preset.json`; non-major app PRs auto-merge

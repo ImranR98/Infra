@@ -16,6 +16,7 @@ noted; use `bash scripts/<name>.sh` (or `sudo` where the page says so).
 | `kata-runtime.sh install\|uninstall <node>` | srv0 with kubectl | Install/uninstall pinned Kata microVM runtime via privileged one-shot Jobs |
 | `apply-traefik-crds.sh` | any machine with Helm | Render pinned Traefik chart CRDs and apply server-side before install/bump |
 | `egress-report.sh [since]` | any machine with kubectl | Map Squid client IPs to app pods (apps + apps-privileged) and domains; default 24h |
+| `opencode-grafana-token.sh` | any machine with kubectl | Create/update a Grafana Viewer-role service account token Secret for the OpenCode sandbox |
 | `state-restore.sh` | srv0 | `list`, `restore`, `db`, `compose` snapshots; staged by default, `--live` replaces |
 | `update-node-ip.sh [--ip]` | srv0 | Update node IP in K3s config, etcd peer URLs, flannel annotation, wait for cluster |
 | `preboot.sh public-exposure\|crypt-ssh` | srv0 | Install initramfs LUKS-unlock module (tunnel preboot or LAN dropbear) |

@@ -1,0 +1,433 @@
+# OpenCode sandbox: native Deployment in a Kata microVM with persistent home
+# and Homebrew volumes, read-only cluster/observability access, persistent
+# official toolchains, and container-only system instructions. Exposed at
+# oc.<platform.domain> through the edge.
+{{- $ns := .Values.platform.network.namespaces.appsPrivileged -}}
+{{- $existingSecret := lookup "v1" "Secret" $ns "opencode-secret" -}}
+{{- $password := "" -}}
+{{- if and $existingSecret $existingSecret.data (index $existingSecret.data "OPENCODE_PASSWORD") -}}
+{{- $password = index $existingSecret.data "OPENCODE_PASSWORD" | b64dec -}}
+{{- else -}}
+{{- $password = randAlphaNum 48 -}}
+{{- end -}}
+{{- $systemConfig := `{"$schema":"https://opencode.ai/config.json","instructions":["/etc/opencode/sandbox-instructions.md"]}` -}}
+{{- $kubeconfig := `apiVersion: v1
+kind: Config
+clusters:
+  - name: kubernetes
+    cluster:
+      server: https://kubernetes.default.svc
+      certificate-authority: /var/run/opencode-kube/ca.crt
+contexts:
+  - name: opencode
+    context:
+      cluster: kubernetes
+      user: opencode-reader
+current-context: opencode
+users:
+  - name: opencode-reader
+    user:
+      tokenFile: /var/run/opencode-kube/token
+` -}}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: opencode-secret
+  namespace: {{ $ns }}
+type: Opaque
+data:
+  OPENCODE_PASSWORD: {{ $password | b64enc | quote }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: opencode-reader
+  namespace: {{ $ns }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: srv0-opencode-reader
+rules:
+  - apiGroups: [""]
+    resources:
+      - pods
+      - pods/log
+      - services
+      - endpoints
+      - events
+      - namespaces
+      - nodes
+      - persistentvolumes
+      - persistentvolumeclaims
+      - configmaps
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies", "ingresses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["traefik.io"]
+    resources: ["ingressroutes", "ingressroutetcps", "ingressroutesudps", "middlewares", "middlewaretcps", "tlsstores"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificates", "certificaterequests", "issuers", "clusterissuers"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["helm.cattle.io"]
+    resources: ["helmcharts", "helmchartconfigs"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: srv0-opencode-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: srv0-opencode-reader
+subjects:
+  - kind: ServiceAccount
+    name: opencode-reader
+    namespace: {{ $ns }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opencode-script
+  namespace: {{ $ns }}
+data:
+  start.sh: |
+{{ .Files.Get "files/opencode-start.sh" | indent 4 }}
+  tools-init.sh: |
+{{ .Files.Get "files/opencode-tools-init.sh" | indent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opencode-system-config
+  namespace: {{ $ns }}
+data:
+  opencode.json: |
+{{ $systemConfig | indent 4 }}
+  kubeconfig: |
+{{ $kubeconfig | indent 4 }}
+  sandbox-instructions.md: |
+{{ .Files.Get "files/opencode-sandbox-instructions.md" | indent 4 }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opencode-home-pvc
+  namespace: {{ $ns }}
+  labels:
+    auto-backup: "true"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+  storageClassName: local-apps
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opencode-brew-pvc
+  namespace: {{ $ns }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+  storageClassName: local-apps
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opencode
+  namespace: {{ $ns }}
+  labels:
+    app: opencode
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: opencode
+  template:
+    metadata:
+      labels:
+        app: opencode
+        egress-proxy: "true"
+      annotations:
+        checksum/opencode-script: {{ printf "%s|%s" (.Files.Get "files/opencode-start.sh") (.Files.Get "files/opencode-tools-init.sh") | sha256sum }}
+        checksum/opencode-system-config: {{ printf "%s|%s|%s" (.Files.Get "files/opencode-sandbox-instructions.md") $systemConfig $kubeconfig | sha256sum }}
+        checksum/egress-proxy-config: {{ include "egress-proxy.config" . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      serviceAccountName: opencode-reader
+      runtimeClassName: kata-qemu-runtime-rs
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      securityContext:
+        runAsUser: {{ .Values.platform.uid }}
+        runAsGroup: {{ .Values.platform.uid }}
+        runAsNonRoot: true
+        fsGroup: {{ .Values.platform.uid }}
+        fsGroupChangePolicy: OnRootMismatch
+        seLinuxOptions:
+          level: s0
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: tools-init
+          image: mcr.microsoft.com/devcontainers/universal:6.1.15-noble@sha256:2e679271a5a75d6da7b7271cb90149099e13142da89dd2f7225b23cf36dcc9fb
+          command: ["/bin/bash", "/opt/opencode/tools-init.sh"]
+          env:
+            - name: HOME
+              value: /home/codespace/persist
+            - name: HOMEBREW_PREFIX
+              value: /home/linuxbrew/.linuxbrew
+            - name: HOMEBREW_NO_ANALYTICS
+              value: "1"
+            - name: HOMEBREW_NO_AUTO_UPDATE
+              value: "1"
+            - name: JAVA_HOME
+              value: /home/codespace/persist/toolchains/temurin-21
+            - name: ANDROID_HOME
+              value: /home/codespace/persist/android-sdk
+            - name: ANDROID_SDK_ROOT
+              value: /home/codespace/persist/android-sdk
+            - name: ANDROID_USER_HOME
+              value: /home/codespace/persist/.android
+            - name: GRADLE_USER_HOME
+              value: /home/codespace/persist/.gradle
+            - name: PATH
+              value: /home/codespace/persist/toolchains/temurin-21/bin:/home/codespace/persist/android-sdk/cmdline-tools/latest/bin:/home/codespace/persist/android-sdk/platform-tools:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:/home/codespace/persist/.local/bin:/home/codespace/persist/.opencode/bin:/usr/local/python/current/bin:/usr/local/py-utils/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+            - name: TZ
+              value: {{ .Values.platform.timezone | quote }}
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-broad-env
+          securityContext:
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop: [ALL]
+              add:
+                - AUDIT_WRITE
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - FSETID
+                - KILL
+                - MKNOD
+                - NET_BIND_SERVICE
+                - SETFCAP
+                - SETGID
+                - SETPCAP
+                - SETUID
+                - SYS_CHROOT
+          volumeMounts:
+            - name: home
+              mountPath: /home/codespace/persist
+            - name: brew
+              mountPath: /home/linuxbrew/.linuxbrew
+            - name: script
+              mountPath: /opt/opencode/tools-init.sh
+              subPath: tools-init.sh
+              readOnly: true
+          {{- include "infra.resources" (dict "tier" "xlarge") | nindent 10 }}
+      containers:
+        - name: opencode
+          image: mcr.microsoft.com/devcontainers/universal:6.1.15-noble@sha256:2e679271a5a75d6da7b7271cb90149099e13142da89dd2f7225b23cf36dcc9fb
+          command: ["/bin/bash", "/opt/opencode/start.sh"]
+          env:
+            - name: HOME
+              value: /home/codespace/persist
+            - name: HOMEBREW_PREFIX
+              value: /home/linuxbrew/.linuxbrew
+            - name: HOMEBREW_NO_ANALYTICS
+              value: "1"
+            - name: HOMEBREW_NO_AUTO_UPDATE
+              value: "1"
+            - name: JAVA_HOME
+              value: /home/codespace/persist/toolchains/temurin-21
+            - name: ANDROID_HOME
+              value: /home/codespace/persist/android-sdk
+            - name: ANDROID_SDK_ROOT
+              value: /home/codespace/persist/android-sdk
+            - name: ANDROID_USER_HOME
+              value: /home/codespace/persist/.android
+            - name: GRADLE_USER_HOME
+              value: /home/codespace/persist/.gradle
+            - name: JAVA_TOOL_OPTIONS
+              value: "-Dhttp.proxyHost=egress-proxy.base.svc.cluster.local -Dhttp.proxyPort=3129 -Dhttps.proxyHost=egress-proxy.base.svc.cluster.local -Dhttps.proxyPort=3129 -Dhttp.nonProxyHosts=localhost|127.0.0.1|*.svc|*.cluster.local"
+            - name: KUBECONFIG
+              value: /etc/opencode/kubeconfig
+            - name: GRAFANA_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: opencode-grafana-token
+                  key: token
+            - name: XDG_RUNTIME_DIR
+              value: /tmp/opencode-runtime
+            - name: PATH
+              value: /home/codespace/persist/toolchains/temurin-21/bin:/home/codespace/persist/android-sdk/cmdline-tools/latest/bin:/home/codespace/persist/android-sdk/platform-tools:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:/home/codespace/persist/.local/bin:/home/codespace/persist/.opencode/bin:/home/codespace/.dotnet:/home/codespace/nvm/current/bin:/home/codespace/.php/current/bin:/home/codespace/.python/current/bin:/home/codespace/java/current/bin:/home/codespace/.ruby/current/bin:/usr/local/python/current/bin:/usr/local/py-utils/bin:/usr/local/jupyter:/usr/local/oryx:/usr/local/go/bin:/go/bin:/usr/local/sdkman/bin:/usr/local/sdkman/candidates/java/current/bin:/usr/local/sdkman/candidates/gradle/current/bin:/usr/local/sdkman/candidates/maven/current/bin:/usr/local/sdkman/candidates/ant/current/bin:/usr/local/share/rbenv/shims:/usr/local/share/rbenv/bin:/usr/local/rubies/current/bin:/usr/local/php/current/bin:/opt/conda/bin:/usr/local/share/nvm/current/bin:/usr/local/hugo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/share/dotnet
+            - name: OPENCODE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: opencode-secret
+                  key: OPENCODE_PASSWORD
+            - name: TZ
+              value: {{ .Values.platform.timezone | quote }}
+          envFrom:
+            - configMapRef:
+                name: egress-proxy-broad-env
+          ports:
+            - name: http
+              containerPort: 49374
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 120
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop: [ALL]
+              add:
+                - AUDIT_WRITE
+                - CHOWN
+                - DAC_OVERRIDE
+                - FOWNER
+                - FSETID
+                - KILL
+                - MKNOD
+                - NET_BIND_SERVICE
+                - SETFCAP
+                - SETGID
+                - SETPCAP
+                - SETUID
+                - SYS_CHROOT
+          volumeMounts:
+            - name: home
+              mountPath: /home/codespace/persist
+            - name: brew
+              mountPath: /home/linuxbrew/.linuxbrew
+            - name: script
+              mountPath: /opt/opencode/start.sh
+              subPath: start.sh
+              readOnly: true
+            - name: system-config
+              mountPath: /etc/opencode
+              readOnly: true
+            - name: kube-token
+              mountPath: /var/run/opencode-kube
+              readOnly: true
+          {{- include "infra.resources" (dict "tier" "2xlarge") | nindent 10 }}
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: opencode-home-pvc
+        - name: brew
+          persistentVolumeClaim:
+            claimName: opencode-brew-pvc
+        - name: script
+          configMap:
+            name: opencode-script
+            defaultMode: 0755
+        - name: system-config
+          configMap:
+            name: opencode-system-config
+            defaultMode: 0444
+        - name: kube-token
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+                  audience: https://kubernetes.default.svc.cluster.local
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opencode
+  namespace: {{ $ns }}
+  labels:
+    app: opencode
+spec:
+  selector:
+    app: opencode
+  ports:
+    - name: http
+      port: 49374
+      targetPort: http
+---
+# Narrow observability egress: only the read-only Prometheus/Loki/Grafana APIs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-opencode-observability-egress
+  namespace: {{ $ns }}
+spec:
+  podSelector:
+    matchLabels:
+      app: opencode
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app: prometheus
+      ports:
+        - protocol: TCP
+          port: 9090
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: loki
+      ports:
+        - protocol: TCP
+          port: 3100
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+      ports:
+        - protocol: TCP
+          port: 3000
