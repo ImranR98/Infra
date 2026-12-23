@@ -37,26 +37,6 @@ transforms:
       time = to_string(parsed.time) ?? ""
       .message = msg + " from " + remote_ip + " at " + time
 
-  traefik_fmd_access:
-    type: remap
-    inputs:
-      - k8s_logs
-    source: |
-      if ."kubernetes.container_name" != "traefik" { abort }
-      if ."kubernetes.pod_namespace" != "edge" { abort }
-      parsed, err = parse_json(.message)
-      if err != null { abort }
-      status = to_int(parsed.DownstreamStatus) ?? 0
-      if status != 200 { abort }
-      host = to_string(parsed.RequestHost) ?? ""
-      path = to_string(parsed.RequestPath) ?? ""
-      if !match(host + path, r'fmd') || !match(host + path, r'requestAccess') { abort }
-      client = to_string(parsed.ClientAddr) ?? "-"
-      start = to_string(parsed.StartUTC) ?? "-"
-      method = to_string(parsed.RequestMethod) ?? "-"
-      status_str = to_string(status)
-      .message = "From (" + client + ") at " + start + ": " + method + " " + host + path + " -> " + status_str
-
   traefik_geoblock:
     type: remap
     inputs:
@@ -114,25 +94,6 @@ sinks:
     request:
       headers:
         Title: "Authelia on {{ .Values.platform.target }}: Successful Login"
-    healthcheck:
-      enabled: false
-
-  ntfy_traefik_fmd:
-    type: http
-    inputs:
-      - traefik_fmd_access
-    uri: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_vector
-    method: post
-    encoding:
-      codec: text
-    batch:
-      max_events: 1
-    auth:
-      strategy: bearer
-      token: {{ .Values.ntfy.writeOnlyAccountToken | quote }}
-    request:
-      headers:
-        Title: "Traefik Access Alert on {{ .Values.platform.target }}"
     healthcheck:
       enabled: false
 

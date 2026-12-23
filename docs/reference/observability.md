@@ -75,7 +75,7 @@ Operational notes:
 `Vector` runs as a DaemonSet in `platform` on srv0 (pod logs via
 `kubernetes_logs` with metadata-only RBAC plus host journal via `journald`) and
 as a Compose service on vps0 (Docker/journal logs). Configured rules cover SSH
-logins, Authelia logins, Traefik geoblock/access events, and the vps0 preboot
+logins, Authelia logins, Traefik geoblock events, and the vps0 preboot
 handshake. Config/VRL lives in the srv0 chart and vps0 compose configs; the
 vps0 preboot event goes directly to the public `ntfy.sh` fallback topic while
 other vps0 events use self-hosted ntfy with retry buffering. See
