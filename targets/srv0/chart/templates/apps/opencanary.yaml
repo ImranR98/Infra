@@ -67,7 +67,7 @@
         },
         "Webhook": {
           "class": "opencanary.logger.WebhookHandler",
-          "url": "https://ntfy.sh/{{ .Values.openCanary.ntfySecretTopic }}",
+          "url": "https://ntfy.sh/{{ .Values.ntfy.shPublicSiteTopic }}",
           "method": "POST",
           "data": "%(message)s",
           "status_code": 200,

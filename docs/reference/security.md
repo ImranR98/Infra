@@ -36,7 +36,7 @@ walkthrough, read [Security and lessons](../guide/08-security-and-lessons.md).
   CrowdSec cert rotation uses a narrow Role/CronJob; Traefik cannot read
   `base`/`apps` Secrets (AR-16).
 - **Falco/OpenCanary:** separate detection systems; OpenCanary is a hostPort
-  honeypot outside Authelia/CrowdSec posting to an external ntfy.sh topic.
+  honeypot outside Authelia/CrowdSec posting to the shared public ntfy.sh site topic.
 
 ## Accepted risks
 

@@ -171,7 +171,7 @@ stringData:
           - uid: ntfy
             type: webhook
             settings:
-              url: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_grafana?template=grafana
+              url: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_notifications?template=grafana
               httpMethod: POST
               authorization_scheme: Bearer
               authorization_credentials: {{ .Values.ntfy.writeOnlyAccountToken }}

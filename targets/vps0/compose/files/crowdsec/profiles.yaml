@@ -5,6 +5,4 @@ filters:
 decisions:
     - type: ban
       duration: 672h
-notifications:
-    - http_default
 on_success: break

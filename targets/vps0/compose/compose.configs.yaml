@@ -108,19 +108,6 @@ configs:
               serversTransport: public-exposure-proxy
               servers:
                 - address: "10.99.0.2:8443"
-  crowdsec_http_notifications:
-    content: |
-      type: http
-      name: http_default
-      log_level: debug
-      format: |
-        {{.|toJson}}
-      url: https://ntfy.home.${BASE_SERVICES_DOMAIN}/${TARGET}_services_crowdsec
-      method: POST
-      headers:
-        Authorization: Bearer ${NTFY_WRITE_ONLY_ACCOUNT_TOKEN}
-        Title: CrowdSec on ${TARGET}
-        Priority: min
   crowdsec_plausible_whitelist:
     content: |
       name: plausible
@@ -212,7 +199,7 @@ configs:
           type: http
           inputs:
             - authelia_login
-          uri: https://ntfy.home.${BASE_SERVICES_DOMAIN}/${TARGET}_services_vector
+          uri: https://ntfy.home.${BASE_SERVICES_DOMAIN}/${TARGET}_services_notifications
           method: post
           encoding:
             codec: text
@@ -231,7 +218,7 @@ configs:
           type: http
           inputs:
             - ssh_login
-          uri: https://ntfy.home.${BASE_SERVICES_DOMAIN}/${TARGET}_services_vector
+          uri: https://ntfy.home.${BASE_SERVICES_DOMAIN}/${TARGET}_services_notifications
           method: post
           encoding:
             codec: text
@@ -252,7 +239,7 @@ configs:
           type: http
           inputs:
             - public_exposure_preboot
-          uri: https://ntfy.sh/${NTFY_FALLBACK_TOPIC}
+          uri: https://ntfy.sh/${NTFY_SH_PUBLIC_SITE_TOPIC}
           method: post
           encoding:
             codec: text

@@ -25,14 +25,6 @@ spec:
       app: ntfy
   ingress:
     - from:
-        # CrowdSec LAPI in platform (egress: allow-crowdsec-ntfy-egress).
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
-          podSelector:
-            matchLabels:
-              k8s-app: crowdsec
-              type: lapi
         # Vector (platform) log-event notifications.
         - namespaceSelector:
             matchLabels:

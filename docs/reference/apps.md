@@ -44,7 +44,9 @@ remains a break-glass path. Do not configure the provider in the UI.
 
 D4TA is one suite with one chart, one hostname (`data.<SERVICES_DOMAIN>`), and
 one private config checkout. Modules talk over Services; do not split into
-per-module hosts or deployment names. The route is `edge.routes.data`; keep
+per-module hosts or deployment names. Module notifications go through the
+D4TA home relay to the shared `srv0_services_notifications` ntfy topic. The
+route is `edge.routes.data`; keep
 `d4ta.ingress.enabled: false` (`d4ta.ingress.host` is still used for
 `PUBLIC_URL`, and validation checks it matches `data.<SERVICES_DOMAIN>`).
 D4TA runs in `apps-privileged`; keep `d4ta.namespace` in sync with

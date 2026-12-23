@@ -21,10 +21,13 @@ also duplicated log parsing and notification plumbing.
   logs, plus the host `journald` source for SSH logins. Matching events go
   one-per-request to the in-cluster ntfy Service through HTTP sinks with
   `batch.max_events: 1` and static `Title`/`Priority` headers.
-- Consolidate ntfy topics on `srv0_services_vector` for srv0 events,
-  `vps0_services_vector` for vps0 events, and `<NTFY_FALLBACK_TOPIC>` on public
-  `ntfy.sh` for the preboot handshake. Geoblock notifications keep the 24-hour
-  per-IP dedupe via Vector's `dedupe` transform.
+- Consolidate self-hosted notifications on `srv0_services_notifications`
+  (Vector, Grafana, Renovate, VPN, D4TA home relay) and
+  `vps0_services_notifications` (Vector), and consolidate public `ntfy.sh`
+  publishers (Vector preboot, OpenCanary, Uptime Kuma) on one shared topic
+  variable `NTFY_SH_PUBLIC_SITE_TOPIC` (`ntfy.shPublicSiteTopic` on srv0).
+  CrowdSec ban/decision notifications are disabled on both hosts. Geoblock
+  notifications keep the 24-hour per-IP dedupe via Vector's `dedupe` transform.
 - **vps0:** run Vector in Compose with `journald` (SSH) and `docker_logs`
   (`authelia`, `public-exposure-watch`) sources. The preboot-handshake event
   goes directly to `ntfy.sh` because it must work while srv0 is down; other

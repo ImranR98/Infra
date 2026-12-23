@@ -87,26 +87,30 @@ Key caveats:
 Grafana/other publishers, and per-user read credentials. It is exposed at
 `ntfy.<SERVICES_DOMAIN>` on srv0 behind CrowdSec/geoblock/rate limit. Ingress
 policy allows only the documented internal publishers (Grafana, Vector, D4TA
-FL0W, Renovate, CrowdSec LAPI, VPN notifier).
+home, Renovate, VPN notifier).
 
-Topics follow a target/service pattern (`srv0_services_grafana`,
-`srv0_services_renovate`, `srv0_services_vpn`, ...). On public `ntfy.sh`,
-anyone who knows a topic name can read/write it; self-hosted ntfy uses access
-control, with a public fallback prefix for preboot/edge-down cases. Rotate
-tokens through the chart values/Secret and redeploy; do not hard-code tokens in
-templates.
+Self-hosted notifications are consolidated on `srv0_services_notifications`
+(Vector, Grafana, Renovate, VPN, D4TA home relay) and
+`vps0_services_notifications` (Vector); CrowdSec decisions do not post to ntfy.
+On public `ntfy.sh`, OpenCanary, the vps0 preboot handshake, and Uptime Kuma
+share one topic (`<NTFY_SH_PUBLIC_SITE_TOPIC>`, from `config/vps0/compose.env`
+and kept in sync with `ntfy.shPublicSiteTopic` on srv0). Anyone who knows a
+public topic name can read/write it; self-hosted ntfy uses access control.
+Rotate tokens through the chart values/Secret and redeploy; do not hard-code
+tokens in templates.
 
 `Vector` ([decision 0022](../decisions/0022-vector-log-notifications.md))
 publishes per-event log notifications: on srv0 its DaemonSet in `platform`
 reads Authelia/Traefik pod logs through `kubernetes_logs` (metadata-only RBAC
 for pods/namespaces/nodes, no Secrets) and host SSH journal through `journald`,
 then posts one HTTP request per matching event to ntfy topic
-`srv0_services_vector`. On vps0 it reads the SSH journal and the
+`srv0_services_notifications`. On vps0 it reads the SSH journal and the
 `authelia`/`public-exposure-watch` Docker logs; other vps0 events use
-self-hosted ntfy topic `vps0_services_vector` with retry buffering, while the
-preboot handshake event is sent directly to the public `ntfy.sh` fallback
-topic `<NTFY_FALLBACK_TOPIC>` because srv0 is down at that point. Geoblock keeps a 24-hour per-IP dedupe. Parsing is
-plain VRL config in Git; verify new rules against real log lines. See
+self-hosted ntfy topic `vps0_services_notifications` with retry buffering,
+while the preboot handshake event is sent directly to the shared public
+`ntfy.sh` site topic `<NTFY_SH_PUBLIC_SITE_TOPIC>` because srv0 is down at
+that point. Geoblock keeps a 24-hour per-IP dedupe. Parsing is plain VRL
+config in Git; verify new rules against real log lines. See
 [decision 0015](../decisions/0015-least-privilege-secret-readers.md) for why
 the collectors/RBAC are static.
 
@@ -115,13 +119,13 @@ the collectors/RBAC are static.
 - **Renovate** runs every six hours in `base`, opens PRs, and sends a summary via ntfy
   when PRs were opened/updated. Failures are covered by a Grafana job alert.
 - **Remote-access `conn-notify`** posts VPN connection events to ntfy.
-- **CrowdSec** posts bans/decisions to ntfy; vps0 and srv0 have their own
-  profiles. Its Web UI is exposed on each edge behind auth.
+- **CrowdSec** enforces decisions; vps0 and srv0 have their own profiles and
+  Web UIs behind auth. It does not send ntfy notifications.
 - **OpenCanary** is a standalone hostPort honeypot with restricted egress; it
-  posts to an external ntfy.sh topic and is outside Authelia/CrowdSec.
+  posts to the shared public `ntfy.sh` site topic and is outside Authelia/CrowdSec.
 - **Uptime Kuma** on vps0 is the external watchdog: it checks Grafana and ntfy
-  health from outside srv0 and notifies via ntfy.sh. Its monitor definitions
-  live in runtime state, not in Git.
+  health from outside srv0 and notifies via the shared public `ntfy.sh` site
+  topic. Its monitor definitions live in runtime state, not in Git.
 - **Falco** alerts are delivered through Loki → Grafana rules. Use the
   `falco-exception-triage` skill/playbook for noisy events; keep exceptions
   narrow and path/target-scoped. Never suppress a high-signal rule globally.

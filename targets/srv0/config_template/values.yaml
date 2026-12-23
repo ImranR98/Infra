@@ -370,6 +370,9 @@ nextcloud:
 
 ntfy:
   writeOnlyAccountToken: "change_me" # "tk_$(openssl rand -hex 16)"
+  # Shared public ntfy.sh topic (OpenCanary, Vector preboot, Uptime Kuma);
+  # keep in sync with NTFY_SH_PUBLIC_SITE_TOPIC on vps0.
+  shPublicSiteTopic: "change_me" # openssl rand -hex 16
   adminPasswordHash: "change_me" # docker run --rm -it binwiederhier/ntfy user hash
   writeOnlyAccountPasswordHash: "change_me" # docker run --rm -it binwiederhier/ntfy user hash
 
@@ -377,9 +380,6 @@ opencode:
   # GitHub token used by gh and git HTTPS inside the OpenCode sandbox (private
   # clone/push). Use a dedicated scoped token; config/ is gitignored.
   githubToken: "change_me"
-
-openCanary:
-  ntfySecretTopic: "change_me" # openssl rand -base64 32
 
 prowlarr:
   apiKey: "change_me" # openssl rand -hex 16

@@ -53,8 +53,6 @@ spec:
         decisions:
             - type: ban
               duration: 672h
-        notifications:
-            - http_default
         on_success: break
       # Restrict chart auto-registration to the pod network; the default also
       # trusts 192.168/16 and 172.16/12, which is unnecessary here.
@@ -72,10 +70,10 @@ spec:
       # Node sensor: run on every Linux node.
       tolerations:
         - operator: Exists
-      # Whitelists and the notification config are volume-mounted from a
-      # Secret; the pods only read them at startup (no SIGHUP is sent).
+      # Whitelists are volume-mounted from a Secret; the pods only read them
+      # at startup (no SIGHUP is sent).
       podAnnotations:
-        checksum/lapi-configs: {{ printf "%s|%s|%s" .Values.platform.target .Values.ntfy.writeOnlyAccountToken .Values.platform.domain | sha256sum }}
+        checksum/lapi-configs: {{ printf "%s|%s" .Values.platform.target .Values.platform.domain | sha256sum }}
       {{- include "infra.resources" (dict "tier" "small" "cpuLimit" "500m") | nindent 6 }}
       podSecurityContext:
         fsGroup: {{ .Values.platform.uid }}
@@ -122,7 +120,7 @@ spec:
     lapi:
       replicas: 1
       podAnnotations:
-        checksum/lapi-configs: {{ printf "%s|%s|%s" .Values.platform.target .Values.ntfy.writeOnlyAccountToken .Values.platform.domain | sha256sum }}
+        checksum/lapi-configs: {{ printf "%s|%s" .Values.platform.target .Values.platform.domain | sha256sum }}
         checksum/crowdsec-secrets: {{ printf "%s|%s|%s" .Values.crowdsec.bouncerKey .Values.crowdsec.lapiSecret .Values.crowdsec.webUiLapiPassword | sha256sum }}
       {{- include "infra.resources" (dict "tier" "medium" "cpuLimit" "500m") | nindent 6 }}
       podSecurityContext:
@@ -148,9 +146,6 @@ spec:
             secretName: crowdsec-lapi-configs
             defaultMode: 0600
       extraVolumeMounts:
-        - name: crowdsec-lapi-configs
-          mountPath: /etc/crowdsec/notifications/http.yaml
-          subPath: http.yaml
         - name: crowdsec-lapi-configs
           mountPath: /etc/crowdsec/postoverflows/s01-whitelist/navidrome.yaml
           subPath: navidrome.whitelist.yaml
@@ -267,18 +262,6 @@ metadata:
   namespace: {{ .Values.platform.network.namespaces.platform }}
 type: Opaque
 stringData:
-  http.yaml: |
-    type: http
-    name: http_default
-    log_level: debug
-    format: |
-      {{ "{{.|toJson}}" }}
-    url: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_crowdsec
-    method: POST
-    headers:
-      Authorization: Bearer {{ .Values.ntfy.writeOnlyAccountToken }}
-      Title: CrowdSec on {{ .Values.platform.target }}
-      Priority: min
   navidrome.whitelist.yaml: |
     name: navidrome
     description: "Whitelist for Navidrome"

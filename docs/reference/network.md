@@ -37,8 +37,8 @@ namespace-specific exceptions.
 
 Notable destination ingress allows (examples; source is authoritative):
 
-- `base/ntfy`: CrowdSec LAPI, Vector (platform), D4TA home, Grafana, Renovate,
-  and the remote-access notifier.
+- `base/ntfy`: Vector (platform), D4TA home, Grafana, Renovate, and the
+  remote-access notifier.
 - Monitoring: Prometheus/Loki from `base`/`platform`; Prometheus (base)
   scrapes KSM/node-exporter/Falco/`infra-health-exporter` in `platform`, D4TA
   FL0W in `apps-privileged`, CoreDNS in `kube-system`, and kubelet on the node

@@ -58,8 +58,8 @@ Key boundaries:
 - `edge` Traefik is allowed into app/base/platform Services; app namespaces
   allow only Traefik (plus specific in-cluster callers).
 - `base/ntfy` explicitly allows the internal publishers (Grafana, Vector, D4TA
-  home, Renovate, CrowdSec LAPI, VPN notifier); a selector without a namespace
-  selector only matches the policy's own namespace.
+  home, Renovate, VPN notifier); a selector without a namespace selector only
+  matches the policy's own namespace.
 - Platform services (Prometheus/Loki, KSM, node-exporter, Fluent Bit, Falco
   metrics, VPN DNS) have narrow source selectors.
 - HostNetwork apps and OpenCanary are outside CNI policy and rely on host

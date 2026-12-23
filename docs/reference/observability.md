@@ -37,7 +37,7 @@ Provisioning files mount at `/etc/grafana/provisioning/alerting/`:
 - `rules.yaml` from `chart/files/alerting/grafana-rules.yaml` (rules);
 - `policies.yaml` from `chart/files/alerting/grafana-policies.yaml` (policy tree);
 - `contactpoints.yaml` from Secret `grafana-alerting-contactpoints`
-  (webhook to `http://ntfy.base.svc.cluster.local:3000/srv0_services_grafana`
+  (webhook to `http://ntfy.base.svc.cluster.local:3000/srv0_services_notifications`
   with write-only Bearer token and Grafana ntfy template).
 
 Alert rules and group coverage are defined in
@@ -64,11 +64,12 @@ Operational notes:
 - ntfy runs in `base` with `local-apps` storage, a write-only account token for
   publishers, per-user read credentials, and topic access. Exposed at
   `ntfy.<SERVICES_DOMAIN>` via srv0 edge with CrowdSec/geoblock/rate limit.
-- Ingress policy allows only Grafana, Vector, D4TA home, Renovate, CrowdSec
-  LAPI, and the remote-access notifier.
+- Ingress policy allows only Grafana, Vector, D4TA home, Renovate, and the
+  remote-access notifier.
 - Public `ntfy.sh` topics are readable/writable by anyone who knows the topic;
-  use the self-hosted service for private topics and the `ntfy.sh` fallback
-  prefix only for preboot/edge-down/OpenCanary cases.
+  use the self-hosted service for private topics and the single shared public
+  `ntfy.sh` site topic (`<NTFY_SH_PUBLIC_SITE_TOPIC>`) only for preboot/edge-down
+  and OpenCanary/Uptime Kuma cases.
 - Rotate the ntfy credentials/tokens through chart values/secret and redeploy;
   do not hard-code tokens in templates.
 
@@ -76,24 +77,27 @@ Operational notes:
 `kubernetes_logs` with metadata-only RBAC plus host journal via `journald`) and
 as a Compose service on vps0 (Docker/journal logs). Configured rules cover SSH
 logins, Authelia logins, Traefik geoblock events, and the vps0 preboot
-handshake. Config/VRL lives in the srv0 chart and vps0 compose configs; the
-vps0 preboot event goes directly to the public `ntfy.sh` fallback topic while
-other vps0 events use self-hosted ntfy with retry buffering. See
+handshake. Config/VRL lives in the srv0 chart and vps0 compose configs; srv0
+events go to `srv0_services_notifications` (shared with Grafana, Renovate, VPN,
+and the D4TA home relay), and vps0 events go to `vps0_services_notifications`.
+The vps0 preboot event goes directly to the shared public `ntfy.sh` site topic,
+while other vps0 events use self-hosted ntfy with retry buffering. See
 [decision 0022](../decisions/0022-vector-log-notifications.md); test new rules
 against real log lines and never print tokens/auth headers.
 
 ## Other alert paths
 
 - **Renovate:** six-hourly CronJob posts opened/updated PR summary to ntfy topic
-  `srv0_services_renovate`; failure/freshness covered by Grafana job rules.
-- **VPN `conn-notify`:** posts connection events to `srv0_services_vpn`; primes
-  state on start and uses a per-peer cooldown.
-- **CrowdSec:** posts bans/decisions to ntfy; Web UIs on both edges behind auth.
+  `srv0_services_notifications`; failure/freshness covered by Grafana job rules.
+- **VPN `conn-notify`:** posts connection events to `srv0_services_notifications`;
+  primes state on start and uses a per-peer cooldown.
+- **CrowdSec:** Web UIs on both edges run behind auth; ban/decision notifications
+  are disabled and do not post to ntfy.
 - **OpenCanary:** hostPort honeypot in `apps-privileged` with restricted egress;
-  posts to an external ntfy.sh topic; outside Authelia/CrowdSec.
+  posts to the shared public `ntfy.sh` site topic; outside Authelia/CrowdSec.
 - **Uptime Kuma:** external watchdog on vps0 checking Grafana/ntfy health from
-  outside srv0, notifying via ntfy.sh. Monitor definitions live in runtime state,
-  not Git; exact checks/topics cannot be verified from source.
+  outside srv0, notifying via the shared public `ntfy.sh` site topic. Monitor
+  definitions live in runtime state, not in Git.
 
 ## Inspection and debugging
 
@@ -132,6 +136,7 @@ a Grafana Viewer token Secret created/updated by
   `app.kubernetes.io/name`.
 - Vector's geoblock dedupe state is in memory (resets on Vector restart, like
   the previous /tmp state). vps0 login events do not automatically fail over to
-  public `ntfy.sh`; only the preboot handshake is routed there directly.
+  public `ntfy.sh`; only the preboot handshake is routed there directly (the
+  same shared site topic also carries OpenCanary and Uptime Kuma notifications).
 - Falco host eBPF does not see syscalls inside Kata microVMs. Triage
   exceptions with the `falco-exception-triage` skill and keep them scoped.

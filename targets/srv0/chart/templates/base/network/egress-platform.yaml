@@ -126,37 +126,6 @@ spec:
         - protocol: TCP
           port: 3100
 ---
-# CrowdSec notifications go to the base ntfy relay.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-crowdsec-ntfy-egress
-  namespace: {{ .Values.platform.network.namespaces.platform }}
-spec:
-  podSelector:
-    matchExpressions:
-      - key: k8s-app
-        operator: In
-        values:
-          - crowdsec
-      - key: type
-        operator: In
-        values:
-          - lapi
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: base
-          podSelector:
-            matchLabels:
-              app: ntfy
-      ports:
-        - protocol: TCP
-          port: 3000
----
 # Vector log-event notifications go to the base ntfy relay.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -320,9 +320,6 @@ services:
       - ./files/crowdsec/profiles.yaml:/etc/crowdsec/profiles.yaml:ro
       - ./files/crowdsec/internal-whitelist.yaml:/etc/crowdsec/postoverflows/s01-whitelist/internal.yaml:ro
     configs:
-      - source: crowdsec_http_notifications
-        target: /etc/crowdsec/notifications/http.yaml
-        mode: 0400
       - source: crowdsec_plausible_whitelist
         target: /etc/crowdsec/postoverflows/s01-whitelist/plausible.yaml
         mode: 0440

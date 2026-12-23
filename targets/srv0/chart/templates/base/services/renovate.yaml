@@ -105,7 +105,7 @@ spec:
                 - name: NTFY_URL
                   value: "http://ntfy.base.svc.cluster.local:3000"
                 - name: NTFY_TOPIC
-                  value: "{{ $.Values.platform.target }}_services_renovate"
+                  value: "{{ $.Values.platform.target }}_services_notifications"
                 - name: NTFY_TOKEN
                   valueFrom:
                     secretKeyRef:
