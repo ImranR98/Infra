@@ -87,9 +87,14 @@ services:
             # Defaults: batch 2048, ubatch 512 (>=1024 breaks SYCL),
             # cache-ram 8192. No idle unload; threads auto. Reasoning and
             # sampling are in llama-models.ini.
-            # Enable Discover/download UI; downloads go to LLAMA_CACHE.
+            # Enable Hugging Face model search/download in Llama Chat;
+            # downloads go to LLAMA_CACHE. Current images hide the Models
+            # manager button (upstream MODELS_MANAGER_ENABLED=false), so
+            # downloads live under Search (Ctrl+K); #/models still opens the
+            # models page. showModelsManager is kept for when upstream
+            # re-enables its entry points.
       - "--ui-config"
-      - '{"enableDiscoverModels": true, "useHuggingFaceHub": true}'
+      - '{"showModelsManager": true, "searchHuggingFaceModels": true}'
     environment:
             # Use the Arc GPU rather than any CPU device SYCL exposes.
       - ONEAPI_DEVICE_SELECTOR=level_zero:0

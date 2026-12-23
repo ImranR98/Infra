@@ -76,9 +76,14 @@ services:
       - "2048"
       - "--ubatch-size"
       - "512"
-            # Enable the built-in Discover/download UI. It is off by default.
+            # Enable Hugging Face model search/download in Llama Chat.
+            # Current images hide the Models manager button (upstream
+            # MODELS_MANAGER_ENABLED=false), so downloads live under Search
+            # (Ctrl+K); #/models still opens the models page.
+            # showModelsManager is kept for when upstream re-enables its entry
+            # points.
       - "--ui-config"
-      - '{"enableDiscoverModels": true, "useHuggingFaceHub": true}'
+      - '{"showModelsManager": true, "searchHuggingFaceModels": true}'
             # The built-in UI is reached through srv0 Traefik at
             # models.<SERVICES_DOMAIN> behind Authelia; restrict browser CORS
             # to that origin.
