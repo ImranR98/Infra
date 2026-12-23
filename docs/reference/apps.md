@@ -116,6 +116,14 @@ globally installed. The headless emulator is `deployment/android-emulator`
 its ADB port 5555, and OpenCode may only scale that Deployment up/down. See
 [decision 0021](../decisions/0021-opencode-cluster-access-and-emulator.md).
 
+The init container also installs the container-only
+`cluster-security-review` skill into `~/.config/opencode/skills/`. It defaults
+to reviewing since its last-completed marker
+(`~/.local/state/opencode/cluster-review/last-reviewed`, 24h fallback) and
+correlates Kubernetes events/workloads, pod logs, Loki/Falco, Prometheus, and
+Grafana alerts read-only. Source:
+`chart/files/opencode-skills/cluster-security-review/SKILL.md`.
+
 Expose it at `oc.<platform.domain>`. Authelia forward-auth protects the web UI,
 while `/api`, `/auth`, and `/openapi.json` bypass it for CLI/mobile pairing;
 OpenCode's own password/session auth protects those paths. Pair with

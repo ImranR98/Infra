@@ -48,6 +48,10 @@ over the LAN and require host-side setup.
   command-line tools, platform-tools, current platform/build-tools under
   `$HOME/android-sdk` (licenses accepted). Flutter is not installed globally;
   projects use their bundled checkout/submodule or clone it into `$HOME`.
+- Ship the container-only `cluster-security-review` skill
+  (`chart/files/opencode-skills/cluster-security-review/SKILL.md`, copied by
+  the init container into `~/.config/opencode/skills/`) for read-only,
+  since-last periodic cluster log/Falco/Prometheus/Grafana review.
 
 ## Why / lesson
 
