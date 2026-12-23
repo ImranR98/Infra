@@ -135,7 +135,7 @@ spec:
               mountPath: /meili_data
           {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
         - name: linkwarden
-          image: ghcr.io/linkwarden/linkwarden:v2.17.0@sha256:7c11fde57d1a0c819b6de0079966eba3a33584d718464af7dacde22bd470ae46
+          image: ghcr.io/linkwarden/linkwarden:v2.18.0@sha256:10136c166f73e45e7db677bec1a8051353fff44dbef45875621719464f52da0d
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
