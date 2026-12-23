@@ -116,8 +116,11 @@ globally installed. The headless emulator is `deployment/android-emulator`
 its ADB port 5555, and OpenCode may only scale that Deployment up/down. See
 [decision 0021](../decisions/0021-opencode-cluster-access-and-emulator.md).
 
-The init container also installs the container-only
-`cluster-security-review` skill into `~/.config/opencode/skills/`. It defaults
+The init container also configures git's HTTPS credential helper from `gh` and
+installs the container-only `cluster-security-review` skill into
+`~/.config/opencode/skills/`. `gh` is authenticated via `GH_TOKEN` from the
+render-time `renovate.githubToken` or override `opencode.githubToken`; use a
+scoped token and keep it out of git. It defaults
 to reviewing since its last-completed marker
 (`~/.local/state/opencode/cluster-review/last-reviewed`, 24h fallback) and
 correlates Kubernetes events/workloads, pod logs, Loki/Falco, Prometheus, and

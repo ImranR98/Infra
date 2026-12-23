@@ -39,6 +39,19 @@ type: Opaque
 data:
   OPENCODE_PASSWORD: {{ $password | b64enc | quote }}
 ---
+# GitHub token for gh and git HTTPS authentication (opencode.githubToken
+# overrides the existing Renovate token when set).
+{{- $opencodeValues := .Values.opencode | default dict -}}
+{{- $githubToken := required "renovate.githubToken or opencode.githubToken must be set" ($opencodeValues.githubToken | default .Values.renovate.githubToken) }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: opencode-github-secret
+  namespace: {{ $ns }}
+type: Opaque
+stringData:
+  GH_TOKEN: {{ $githubToken | quote }}
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -183,6 +196,7 @@ spec:
       annotations:
         checksum/opencode-script: {{ printf "%s|%s" (.Files.Get "files/opencode-start.sh") (.Files.Get "files/opencode-tools-init.sh") | sha256sum }}
         checksum/opencode-system-config: {{ printf "%s|%s|%s|%s" (.Files.Get "files/opencode-sandbox-instructions.md") $systemConfig $kubeconfig (.Files.Get "files/opencode-skills/cluster-security-review/SKILL.md") | sha256sum }}
+        checksum/opencode-github-secret: {{ $githubToken | sha256sum }}
         checksum/egress-proxy-config: {{ include "egress-proxy.config" . | sha256sum }}
     spec:
       automountServiceAccountToken: false
@@ -225,6 +239,11 @@ spec:
               value: /home/codespace/persist/.gradle
             - name: PATH
               value: /home/codespace/persist/toolchains/temurin-21/bin:/home/codespace/persist/android-sdk/cmdline-tools/latest/bin:/home/codespace/persist/android-sdk/platform-tools:/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:/home/codespace/persist/.local/bin:/home/codespace/persist/.opencode/bin:/usr/local/python/current/bin:/usr/local/py-utils/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+            - name: GH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: opencode-github-secret
+                  key: GH_TOKEN
             - name: TZ
               value: {{ .Values.platform.timezone | quote }}
           envFrom:
@@ -288,6 +307,11 @@ spec:
               value: "-Dhttp.proxyHost=egress-proxy.base.svc.cluster.local -Dhttp.proxyPort=3129 -Dhttps.proxyHost=egress-proxy.base.svc.cluster.local -Dhttps.proxyPort=3129 -Dhttp.nonProxyHosts=localhost|127.0.0.1|*.svc|*.cluster.local"
             - name: KUBECONFIG
               value: /etc/opencode/kubeconfig
+            - name: GH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: opencode-github-secret
+                  key: GH_TOKEN
             - name: GRAFANA_TOKEN
               valueFrom:
                 secretKeyRef:

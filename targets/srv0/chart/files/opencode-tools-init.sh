@@ -139,6 +139,12 @@ if [ -x "$SDKMANAGER" ]; then
     fi
 fi
 
+if [ -n "${GH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
+    if ! gh auth setup-git >/dev/null 2>&1; then
+        log "warning: gh auth setup-git failed"
+    fi
+fi
+
 if [ -f /opt/opencode/skills/cluster-security-review/SKILL.md ]; then
     mkdir -p "$HOME/.config/opencode/skills/cluster-security-review"
     cp -f /opt/opencode/skills/cluster-security-review/SKILL.md \
