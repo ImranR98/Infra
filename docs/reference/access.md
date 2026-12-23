@@ -32,7 +32,8 @@ ACME.
 Reliability helpers: `public-exposure-watch` on vps0 watches the preboot peer;
 `targets/srv0/compose/files/public-exposure/tunnel-watch.sh` watches the CGNAT
 path. Preboot alerts go to the `ntfy.sh` fallback topic
-`<NTFY_FALLBACK_PREFIX>logtfy` because srv0 ntfy is down before boot; Vector on vps0 sends this preboot event directly to `ntfy.sh`.
+`<NTFY_FALLBACK_TOPIC>` because srv0 ntfy is down before boot; Vector on vps0
+sends this preboot event directly to `ntfy.sh`.
 
 ## Remote-access VPN
 

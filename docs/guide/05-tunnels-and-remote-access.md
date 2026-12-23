@@ -60,7 +60,7 @@ The hub runs a watcher (`public-exposure-watch`) that notices the preboot peer
 coming online; `srv0`'s client has `tunnel-watch.sh` to detect a dead path
 through CGNAT. Because preboot happens while `srv0`/self-hosted ntfy is down,
 the preboot alert goes directly to the public **`ntfy.sh` fallback topic**
-`<NTFY_FALLBACK_PREFIX>logtfy` (Vector on vps0). Keep these notifications; they
+`<NTFY_FALLBACK_TOPIC>` (Vector on vps0). Keep these notifications; they
 are not noise.
 
 The preboot module is installed on `srv0` by `scripts/preboot.sh

@@ -370,9 +370,6 @@ nextcloud:
 
 ntfy:
   writeOnlyAccountToken: "change_me" # "tk_$(openssl rand -hex 16)"
-  # Public ntfy.sh fallback topic prefix; keep the trailing "_" (the preboot
-  # notification uses <fallbackPrefix>logtfy).
-  fallbackPrefix: "change_me_" # "$(openssl rand -hex 16)_"
   adminPasswordHash: "change_me" # docker run --rm -it binwiederhier/ntfy user hash
   writeOnlyAccountPasswordHash: "change_me" # docker run --rm -it binwiederhier/ntfy user hash
 

@@ -102,7 +102,7 @@ sinks:
     type: http
     inputs:
       - authelia_login
-    uri: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_logtfy
+    uri: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_vector
     method: post
     encoding:
       codec: text
@@ -121,7 +121,7 @@ sinks:
     type: http
     inputs:
       - traefik_fmd_access
-    uri: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_logtfy
+    uri: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_vector
     method: post
     encoding:
       codec: text
@@ -140,7 +140,7 @@ sinks:
     type: http
     inputs:
       - traefik_geoblock_dedupe
-    uri: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_traefik
+    uri: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_vector
     method: post
     encoding:
       codec: text
@@ -160,7 +160,7 @@ sinks:
     type: http
     inputs:
       - ssh_login
-    uri: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_logtfy
+    uri: http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_vector
     method: post
     encoding:
       codec: text

@@ -100,12 +100,12 @@ templates.
 publishes per-event log notifications: on srv0 its DaemonSet in `platform`
 reads Authelia/Traefik pod logs through `kubernetes_logs` (metadata-only RBAC
 for pods/namespaces/nodes, no Secrets) and host SSH journal through `journald`,
-then posts one HTTP request per matching event to ntfy with the existing
-`srv0_services_logtfy`/`srv0_services_traefik` topics. On vps0 it reads the SSH
-journal and the `authelia`/`public-exposure-watch` Docker logs; the preboot
-handshake event is sent directly to the public `ntfy.sh` fallback topic
-because srv0 is down at that point, while other vps0 events use self-hosted
-ntfy with retry buffering. Geoblock keeps a 24-hour per-IP dedupe. Parsing is
+then posts one HTTP request per matching event to ntfy topic
+`srv0_services_vector`. On vps0 it reads the SSH journal and the
+`authelia`/`public-exposure-watch` Docker logs; other vps0 events use
+self-hosted ntfy topic `vps0_services_vector` with retry buffering, while the
+preboot handshake event is sent directly to the public `ntfy.sh` fallback
+topic `<NTFY_FALLBACK_TOPIC>` because srv0 is down at that point. Geoblock keeps a 24-hour per-IP dedupe. Parsing is
 plain VRL config in Git; verify new rules against real log lines. See
 [decision 0015](../decisions/0015-least-privilege-secret-readers.md) for why
 the collectors/RBAC are static.

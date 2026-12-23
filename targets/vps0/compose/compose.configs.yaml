@@ -212,7 +212,7 @@ configs:
           type: http
           inputs:
             - authelia_login
-          uri: https://ntfy.home.${BASE_SERVICES_DOMAIN}/${TARGET}_services_logtfy
+          uri: https://ntfy.home.${BASE_SERVICES_DOMAIN}/${TARGET}_services_vector
           method: post
           encoding:
             codec: text
@@ -231,7 +231,7 @@ configs:
           type: http
           inputs:
             - ssh_login
-          uri: https://ntfy.home.${BASE_SERVICES_DOMAIN}/${TARGET}_services_logtfy
+          uri: https://ntfy.home.${BASE_SERVICES_DOMAIN}/${TARGET}_services_vector
           method: post
           encoding:
             codec: text
@@ -252,7 +252,7 @@ configs:
           type: http
           inputs:
             - public_exposure_preboot
-          uri: https://ntfy.sh/${NTFY_FALLBACK_PREFIX}logtfy
+          uri: https://ntfy.sh/${NTFY_FALLBACK_TOPIC}
           method: post
           encoding:
             codec: text
