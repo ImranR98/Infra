@@ -70,6 +70,9 @@ bash .agents/skills/renovate/scripts/list-prs.sh --recent 24
 ```
 `health.sh` reports CronJob last schedule/success, newest Job/pod
 attempts, Renovate `ERROR:`/`WARN:` lines (no `==> [n/9]` phases in pure run).
+`list-prs.sh` reads PR checks via check-runs when permitted, falling back to
+Actions workflow-run jobs for private repos where the token lacks Checks read;
+commit-status reads still provide `renovate/stability-days`.
 Exit 2 → unlock kubeconfig (`scripts/kubeconfig-unlock.sh`). Manual:
 `kubectl -n base get cronjob renovate`, `get jobs --sort-by=.metadata.creationTimestamp`,
 `get pods -l app=renovate -o wide`, logs grep `^ ?(ERROR|WARN):`. Never paste

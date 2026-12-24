@@ -22,6 +22,11 @@ if [ -f "$_values_file" ]; then
     fi
 fi
 
+# Fall back to a token already available in the environment. Never print it.
+if [ -z "${RENOVATE_GITHUB_TOKEN:-}" ]; then
+    RENOVATE_GITHUB_TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+fi
+
 # shellcheck disable=SC2034
 APP_REPOS="${APP_REPOS:-}"
 # shellcheck disable=SC2034

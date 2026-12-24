@@ -47,19 +47,20 @@ PY
 )"
 fi
 if [ -z "${INFRA_REPO:-}" ] || [ -z "${APP_REPOS:-}" ]; then
-    echo "Error: set INFRA_REPO and APP_REPOS in config/srv0/values.yaml." >&2
+    echo "Error: set INFRA_REPO and APP_REPOS in config/srv0/values.yaml or the environment." >&2
     echo "See targets/srv0/config_template/values.yaml." >&2
     exit 1
 fi
 
-# Resolve the token without printing it; repos.sh loaded it from values.
-if [ -z "${GITHUB_TOKEN:-}" ] && [ -n "${RENOVATE_GITHUB_TOKEN:-}" ]; then
-    GITHUB_TOKEN="$RENOVATE_GITHUB_TOKEN"
+# Resolve the token without printing it; repos.sh loads config values and falls
+# back to GITHUB_TOKEN/GH_TOKEN when no configured token is available.
+if [ -z "${GITHUB_TOKEN:-}" ]; then
+    GITHUB_TOKEN="${RENOVATE_GITHUB_TOKEN:-${GH_TOKEN:-}}"
 fi
 if [ -n "${GITHUB_TOKEN:-}" ]; then
     export GITHUB_TOKEN
 else
-    echo "Error: no GitHub token found (GITHUB_TOKEN/RENOVATE_GITHUB_TOKEN)." >&2
+    echo "Error: no GitHub token found (GITHUB_TOKEN/RENOVATE_GITHUB_TOKEN/GH_TOKEN)." >&2
     exit 1
 fi
 
@@ -97,6 +98,13 @@ def get(url, attempt=1):
     try:
         with urllib.request.urlopen(request, timeout=25) as response:
             return json.load(response)
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403, 404) or attempt >= 3:
+            raise
+        import time
+
+        time.sleep(2)
+        return get(url, attempt + 1)
     except Exception:
         if attempt >= 3:
             raise
@@ -137,13 +145,52 @@ def commit_status(repo, sha):
     return status, stability
 
 
+def actions_check_jobs(repo, sha):
+    runs = get(
+        f"{api}/repos/{repo}/actions/runs?head_sha={sha}&per_page=100"
+    ).get("workflow_runs", [])
+    runs.sort(
+        key=lambda run: (run.get("created_at") or "", run.get("id") or 0),
+        reverse=True,
+    )
+    jobs = []
+    seen = set()
+    for run in runs:
+        run_jobs = get(
+            f"{api}/repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100"
+        ).get("jobs", [])
+        for job in run_jobs:
+            name = job.get("name") or "?"
+            if name in seen:
+                continue
+            seen.add(name)
+            jobs.append(
+                {
+                    "name": name,
+                    "status": job.get("status"),
+                    "conclusion": job.get("conclusion"),
+                    "html_url": job.get("html_url") or "",
+                }
+            )
+    return jobs
+
+
 def check_summary(repo, pr):
+    sha = pr["head"]["sha"]
+    source = "check-runs"
     try:
-        checks = get(f"{api}/repos/{repo}/commits/{pr['head']['sha']}/check-runs?per_page=100").get(
-            "check_runs", []
-        )
-    except Exception as exc:
-        return f"checks: unavailable ({exc})"
+        checks = get(
+            f"{api}/repos/{repo}/commits/{sha}/check-runs?per_page=100"
+        ).get("check_runs", [])
+    except Exception as check_exc:
+        try:
+            checks = actions_check_jobs(repo, sha)
+            source = "actions"
+        except Exception as action_exc:
+            return (
+                f"checks: unavailable (check-runs: {check_exc}; "
+                f"actions: {action_exc})"
+            )
     failed = [check for check in checks if check.get("conclusion") in failed_conclusions]
     pending = [check for check in checks if check.get("status") != "completed"]
     test = next((check for check in checks if check.get("name") == "test"), None)
@@ -155,14 +202,18 @@ def check_summary(repo, pr):
         for check in checks
         if check.get("name") != "test"
     ]
-    status, stability = commit_status(repo, pr["head"]["sha"])
+    status, stability = commit_status(repo, sha)
     detail = "; ".join([f"test={test_state}", *other_checks[:4]])
+    if source != "check-runs":
+        detail += f"; source={source}"
     lines = [
         f"checks: {len(failed)} failed, {len(pending)} pending; "
         f"{detail}; status={status}; stability={stability}"
     ]
     for check in failed[:5]:
-        lines.append(f"    - {check.get('name')}: {check.get('conclusion')} {check.get('html_url') or ''}".rstrip())
+        lines.append(
+            f"    - {check.get('name')}: {check.get('conclusion')} {check.get('html_url') or ''}".rstrip()
+        )
     for check in pending[:5]:
         lines.append(f"    - {check.get('name')}: {check.get('status')}")
     return "\n".join(lines)

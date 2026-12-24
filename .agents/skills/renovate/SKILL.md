@@ -90,7 +90,10 @@ Tier assignments/research recipes: [pr-ops.md](references/pr-ops.md).
 
 1. **Preflight** — stash Infra WIP; confirm kubeconfig unlock only if cluster
    access is needed; fetch `origin`, confirm `master == origin/master`; confirm
-   GitHub token availability without printing it.
+   GitHub token availability without printing it (`GITHUB_TOKEN`,
+   `RENOVATE_GITHUB_TOKEN`, or `GH_TOKEN`; helpers fall back in that order).
+   Repo lists normally come from `config/srv0/values.yaml`; if that file is not
+   available, pass `INFRA_REPO` and `APP_REPOS` via the environment.
 2. **Inventory/runner health**
    ```bash
    bash .agents/skills/renovate/scripts/health.sh
@@ -148,5 +151,8 @@ Tier assignments/research recipes: [pr-ops.md](references/pr-ops.md).
   [pr-ops.md](references/pr-ops.md) — detailed playbooks.
 
 Helpers read the repo list via `scripts/repos.sh` from
-`config/srv0/values.yaml` (same source as the CronJob); never assume an app
-checkout.
+`config/srv0/values.yaml` (same source as the CronJob), or from `INFRA_REPO`
+and `APP_REPOS` when that file is absent. `list-prs.sh` accepts
+`GITHUB_TOKEN`, `RENOVATE_GITHUB_TOKEN`, or `GH_TOKEN`; where a private repo's
+token lacks Checks read, it falls back to Actions workflow-run jobs (requires
+Actions read-only) for PR check results. Never assume an app checkout.
