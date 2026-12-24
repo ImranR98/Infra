@@ -10,9 +10,9 @@ WG_DIR=/wg
 WG_ENDPOINT="${REMOTE_ACCESS_AMNEZIAWG_ENDPOINT:-}"
 WG_SUBNET=10.100.0
 WG_PORT=51830
-# Must fit inside the public-exposure tunnel's 1340-byte MTU once the AWG
-# obfuscation/padding overhead is added.
-WG_MTU=1180
+# Must fit inside the public-exposure tunnel's 1280-byte MTU once the 160-byte
+# AWG obfuscation/padding overhead is added (1280 - 160 = 1120).
+WG_MTU=1120
 
 [ -n "$WG_ENDPOINT" ] || { echo "Error: REMOTE_ACCESS_AMNEZIAWG_ENDPOINT is required (public host:port clients dial)" >&2; exit 1; }
 
@@ -22,12 +22,36 @@ read -r -a clients <<<"${REMOTE_ACCESS_AMNEZIAWG_CLIENTS:-client1 client2}"
 umask 077
 mkdir -p "$WG_DIR"
 
-# Never regenerate existing keys; a missing client profile can't be recovered,
+set_mtu() { # set_mtu FILE
+    local file=$1 tmp
+    [ -s "$file" ] || return 0
+    grep -qE "^MTU[[:space:]]*=[[:space:]]*${WG_MTU}[[:space:]]*$" "$file" && return 0
+    tmp="$file.tmp.$$"
+    if ! awk -v mtu="$WG_MTU" '
+        /^MTU[[:space:]]*=/ { print "MTU = " mtu; found++; next }
+        { print }
+        END { if (found != 1) exit 1 }
+    ' "$file" >"$tmp"; then
+        rm -f "$tmp"
+        echo "Error: could not update MTU in $file" >&2
+        return 1
+    fi
+    chmod 600 "$tmp"
+    mv -f "$tmp" "$file"
+    echo "ra-amneziawg-keygen: updated MTU to $WG_MTU in $(basename "$file")"
+}
+
+# Never regenerate existing keys; reconcile only the MTU so payload changes
+# roll out without rotating keys. Missing client profiles can't be recovered,
 # so warn only.
 if [ -s "$WG_DIR/ra-amneziawg0.conf" ]; then
+    set_mtu "$WG_DIR/ra-amneziawg0.conf"
     for client in "${clients[@]}"; do
-        [ -s "$WG_DIR/$client.conf" ] ||
+        if [ -s "$WG_DIR/$client.conf" ]; then
+            set_mtu "$WG_DIR/$client.conf"
+        else
             echo "Warning: /wg/$client.conf is missing; to regenerate all keys, delete /wg/ra-amneziawg0.conf and restart the pod" >&2
+        fi
     done
     echo "ra-amneziawg-keygen: keys already present"
     exit 0

@@ -40,7 +40,7 @@ sends this preboot event directly to `ntfy.sh`.
 | Item | Value / location |
 |---|---|
 | Server pod | `deploy/remote-access-amneziawg` in `platform`, `hostNetwork` |
-| Interface / address | `ra-amneziawg0`, `10.100.0.1/24`, MTU 1180, UDP 51830 |
+| Interface / address | `ra-amneziawg0`, `10.100.0.1/24`, MTU 1120, UDP 51830 |
 | Transport | `vps0:51820` UDP → hub DNAT → `10.99.0.2:51830` |
 | Client range | `10.100.0.2` onward (`10.100.0.0/24`) |
 | VPN DNS | CoreDNS pod at `10.100.0.1:53`, bound only to the tunnel IP; wildcard `*.<SERVICES_DOMAIN>` → `10.100.0.1` |
@@ -84,7 +84,9 @@ contents.
 
 - MTU 1280 on server/client configs is static; preboot config has no MTU line.
   TCP MSS clamping is installed by public-exposure scripts, not by the inner VPN
-  script.
+  script. The inner VPN MTU is 1120 (1280 minus 160 bytes of AmneziaWG
+  obfuscation/padding overhead); lowering the outer MTU again requires lowering
+  it in both the server config and every client profile.
 - `--force` on keygen invalidates every client profile until redeployed.
 - Hub DNAT matches the pinned Traefik container IP; changing Docker IP
   assignment breaks the tunnel.

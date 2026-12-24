@@ -75,7 +75,7 @@ AmneziaWG gives user devices a `10.100.0.x` address on `srv0`, reached through
 the public-exposure tunnel:
 
 ```text
-Client (10.100.0.2, DNS 10.100.0.1, MTU 1180)
+Client (10.100.0.2, DNS 10.100.0.1, MTU 1120)
   │ UDP to vps0:51820
   ▼
 vps0 hub DNAT -> 10.99.0.2:51830 (masqueraded)
@@ -111,7 +111,7 @@ client list/keygen state on the server and redeploy to revoke one.
 ### Host networking, NAT, and firewall
 
 The VPN pod uses `hostNetwork: true`, creates `ra-amneziawg0` (`10.100.0.1/24`,
-MTU 1180), listens on UDP 51830, and installs:
+MTU 1120), listens on UDP 51830, and installs:
 
 - `RETURN` rules before NAT so traffic to pod/service CIDRs keeps its real
   `10.100.0.x` source (so policies, logs, CrowdSec, and `private-access` see the

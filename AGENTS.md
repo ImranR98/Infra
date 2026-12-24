@@ -118,8 +118,9 @@ without their stated re-review trigger.
   (`admins` → Nextcloud `admin`); don't configure the provider in the UI. See
   `docs/reference/apps.md#nextcloud-oidc`.
 - **Public-exposure MTU and notifications are static/deliberate** — the hub and
-  srv0 client configs pin MTU 1280; the inner VPN uses 1180. Outer encapsulation adds
-  overhead, so do not raise MTU without re-measuring. The preboot peer config has no
+  srv0 client configs pin MTU 1280; the inner VPN uses 1120 (1280 minus 160
+  bytes of AWG overhead). Outer encapsulation adds overhead, so do not raise
+  MTU without re-measuring. The preboot peer config has no
   explicit MTU line; review it separately if MTU assumptions change. Keep VPN/tunnel
   notifications and the public `ntfy.sh` preboot fallback. See
   `docs/guide/05-tunnels-and-remote-access.md` and

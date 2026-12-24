@@ -13,10 +13,11 @@ self-hosted ntfy is down.
 ## Decision
 
 - Pin MTU 1280 on the public-exposure hub and srv0 client configs
-  (`scripts/public-exposure-keygen.sh`). The inner AmneziaWG VPN uses MTU 1180.
-  TCP MSS clamping is installed by the public-exposure scripts; the inner VPN
-  script does not add one. Preboot peer config currently has no explicit MTU
-  line and must be checked separately if MTU assumptions change.
+  (`scripts/public-exposure-keygen.sh`). The inner AmneziaWG VPN uses MTU 1120
+  (1280 minus 160 bytes of AmneziaWG obfuscation/padding overhead). TCP MSS
+  clamping is installed by the public-exposure scripts; the inner VPN script
+  does not add one. Preboot peer config currently has no explicit MTU line and
+  must be checked separately if MTU assumptions change.
 - Keep the public-exposure path watchdog and VPN connection notifications. Do
   not raise MTU without re-measuring.
 - Preboot alerts go to the public `ntfy.sh` fallback topic because srv0's
@@ -33,8 +34,9 @@ watchdog.
 
 ## Consequences
 
-Large-packet performance is bounded by 1280/1180; changing either requires
-measurement and coordinated config changes. The public fallback topic is
+Large-packet performance is bounded by 1280/1120; changing either requires
+measurement and coordinated config changes, including re-fetching client
+profiles after an inner MTU change. The public fallback topic is
 readable by anyone who knows its name; keep it scoped to preboot/edge-down
 notifications.
 
