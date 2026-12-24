@@ -16,9 +16,10 @@ Kubernetes account and the in-cluster observability endpoints.
 - Never read Secrets, print `$GRAFANA_TOKEN`/passwords/Authorization headers, or
   copy raw credentials from logs into the report. Redact tokens, cookies,
   API keys, and sensitive headers in any excerpt.
-- Only write the local review marker described below; do not write into the
-  cluster or repository workspaces unless the user asks for a report file or
-  requests a repository change.
+- Only write the local review marker described below and fast-forward the local
+  Infra checkout as described in "Sync the Infra repository"; do not write into
+  the cluster or other repository workspaces unless the user asks for a report
+  file or requests a repository change.
 - If the user asks for changes to the Infra repository, the sandbox has `gh`
   and git HTTPS authenticated via `GH_TOKEN`; clone the repository, make the
   requested changes following its rules, and push them. If the token is missing
@@ -29,6 +30,27 @@ Kubernetes account and the in-cluster observability endpoints.
   only what is relevant (for example Falco's custom rules).
 - Use concise, redacted evidence. Do not dump huge log ranges or raw
   `output_fields`; summarize and sample.
+
+## Sync the Infra repository
+
+At the start of every review, before collecting cluster data, pull the latest
+commits from the Infra repository (`$HOME/workspace/Infra`). It is the canonical
+source for this skill
+(`targets/srv0/chart/files/opencode-skills/cluster-security-review/SKILL.md`),
+chart rules, Falco exceptions, and security references; a relevant file or the
+skill itself may have been updated since the sandbox started.
+
+- Run `git -C "$HOME/workspace/Infra" pull --ff-only` (or `git fetch origin`
+  followed by a fast-forward merge) on the current branch, even for a routine
+  review. Do not use forced updates, reset, or stash.
+- If the checkout is missing, has uncommitted changes, has diverged, or the
+  fetch fails, do not overwrite local work; report it as a coverage limitation
+  and continue with the current checkout.
+- If the pull brings in changes to this skill, re-read the repo's copy of
+  `SKILL.md` and follow it for this review; skim `docs/reference/security.md`
+  (accepted risks) and any changed decision/rule files relevant to the review.
+  If the repo copy differs from the currently loaded skill, note the drift in
+  the report.
 
 ## Time window ("since last" by default)
 
@@ -115,7 +137,22 @@ Use read-only `kubectl` (the kubeconfig is already configured):
   - If an endpoint denies access, report it as a coverage limitation; do not
     attempt privilege escalation or admin credentials.
 
-### 5. Coverage limitations to state when relevant
+### 5. Everything Else
+
+- The checks above are a baseline, not an exhaustive checklist. After them, use
+  judgment and check anything else you think may be worth checking for this
+  window and cluster state. Examples: new or changed workloads/routes, public
+  exposures that bypass forward-auth (confirm unauthenticated requests return
+  401/403), RBAC or anonymous API access, TLS/certificate problems,
+  NetworkPolicy or storage-permission drift, failed/odd CronJobs, unexpected
+  images/hostPath/privileged mounts, config drift, or unusual metric/log
+  patterns not covered above.
+- Follow the same read-only and redaction rules. Prefer focused, evidence-backed
+  checks over broad dumps; report what you checked and anything notable with
+  severity and redacted evidence. Note inconclusive or blocked extra checks as
+  coverage limitations.
+
+### 6. Coverage limitations to state when relevant
 
 - No Secrets access; no Kubernetes audit logs (host-local, not shipped);
   no host/vps0/Compose logs outside Loki; no Falco visibility inside Kata
