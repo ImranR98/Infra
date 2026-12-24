@@ -97,7 +97,7 @@ Middleware order matters and is authoritative in `edge.routes`; do not copy a
 route list elsewhere. Available building blocks include `crowdsec-bouncer`,
 `crowdsec-bouncer-no-appsec` (used only for D4TA FL0W large uploads),
 `geoblock`, `forwardauth-authelia`, `admin-ratelimit`, `auth-ratelimit`,
-`ntfy-ratelimit`, `local-no-store`, and `jellyfin-ratelimit`.
+`ntfy-ratelimit`, and `local-no-store`.
 Add a new domain/hostname here, not in a per-app route file.
 
 TLS: `edge-certs.yaml` creates `edge-tls` via cert-manager HTTP-01. New SANs
@@ -145,8 +145,11 @@ Immich and Open WebUI also have declarative OIDC/group-mapping contracts; see
   leaves. `crowdsec-bouncer-no-appsec` is used only on the D4TA FL0W upload
   path to avoid AppSec dropping large JSON bodies; never add a host-wide AppSec
   exclusion.
-- **Rate limits:** per-IP Traefik limits protect Authelia API, ntfy, and admin
-  dashboards; they complement CrowdSec/Authelia regulation, not replace it.
+- **Rate limits:** per-IP Traefik limits protect Authelia API, ntfy,
+  CrowdSec/Traefik admin dashboards; they complement CrowdSec/Authelia
+  regulation, not replace it. Grafana and Jellyfin are exempt so cold web UI
+  asset/API bursts cannot return 429; Grafana remains behind CrowdSec, geoblock,
+  and forward-auth, Jellyfin behind CrowdSec and its app authentication.
 - **Headers/HSTS:** `hsts` and `local-no-store` middlewares are
   defined in `edge`; follow the names used in `edge.routes`.
 
@@ -154,7 +157,7 @@ Immich and Open WebUI also have declarative OIDC/group-mapping contracts; see
 
 - **`https://grafana.<SERVICES_DOMAIN>/`:** browser → vps0 TLS passthrough →
   tunnel → srv0 `websecure-proxy` → terminate `edge-tls` → route `grafana` →
-  CrowdSec/geoblock/Authelia/admin-ratelimit → ExternalName → Grafana Service.
+  CrowdSec/geoblock/Authelia → ExternalName → Grafana Service.
 - **`https://home.<SERVICES_DOMAIN>` LAN/VPN:** client reaches srv0 `websecure`
   directly; private routes require `private-access`; public routes also work
   here.

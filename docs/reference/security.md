@@ -22,7 +22,10 @@ walkthrough, read [Security and lessons](../guide/08-security-and-lessons.md).
   is used only on `edge.routes.data` `/flow/tasks/api/upload`; never add a
   host-wide exclusion.
 - **Rate limits:** per-IP Traefik limits protect Authelia `/api`, ntfy, and
-  admin dashboards; they complement CrowdSec and Authelia regulation.
+  CrowdSec/Traefik admin dashboards; they complement CrowdSec and Authelia
+  regulation. Grafana and Jellyfin are exempt so cold web UI asset/API bursts
+  cannot return 429; Grafana stays behind CrowdSec, geoblock, and forward-auth,
+  Jellyfin behind CrowdSec and its app authentication.
 - **Network:** default-deny ingress/egress, destination ingress boundary,
   two-tier egress proxy; hostNetwork Syncthing and hostPort OpenCanary are
   explicit exceptions. See [Network reference](network.md).

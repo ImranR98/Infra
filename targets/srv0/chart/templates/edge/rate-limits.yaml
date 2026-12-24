@@ -8,6 +8,13 @@
 # exempt because the SPA loads many hashed chunks on first paint; limiting them
 # produces a blank login page. Authelia's regulation is the primary login
 # brute-force control, so this is defense in depth, not the only gate.
+#
+# Grafana is not on admin-ratelimit: a cold dashboard load fetches hundreds of
+# hashed JS/CSS/SVG assets in one burst, and a 429 on any plugin chunk breaks
+# plugin loading. It remains behind CrowdSec, geoblock, and forward-auth.
+# Jellyfin is also exempt: its web client loads many /web/* chunks plus startup
+# API calls at once, and legitimate clients were getting 429s. It remains
+# behind CrowdSec and its own app authentication.
 ---
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
@@ -37,14 +44,4 @@ metadata:
 spec:
   rateLimit:
     average: 20
-    burst: 50
----
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: jellyfin-ratelimit
-  namespace: edge
-spec:
-  rateLimit:
-    average: 25
     burst: 50

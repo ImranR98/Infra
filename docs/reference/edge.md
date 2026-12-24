@@ -84,8 +84,12 @@ these names in `edge.routes`.
   chart runs LAPI, agent, AppSec, separate Web UI, long-lived CA, and scoped
   cert-roll CronJob. `crowdsec-bouncer-no-appsec` is used only for the D4TA
   FL0W upload path.
-- **Rate limits:** Authelia API, ntfy, and admin dashboards have per-IP limits;
-  they are defense in depth alongside CrowdSec/Authelia.
+- **Rate limits:** Authelia `/api`, ntfy, and CrowdSec/Traefik admin dashboards
+  have per-IP limits; they are defense in depth alongside CrowdSec/Authelia.
+  Grafana and Jellyfin are exempt because their web UIs fetch many hashed
+  assets and startup API calls in one burst, where a 429 breaks loading; Grafana
+  remains behind CrowdSec, geoblock, and forward-auth, Jellyfin behind
+  CrowdSec and its app authentication.
 
 ## srv0 edge namespace
 

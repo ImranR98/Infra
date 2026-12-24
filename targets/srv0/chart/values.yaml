@@ -171,7 +171,7 @@ edge:
     grafana:
       exposure: public
       service: {name: grafana, namespace: base, port: 80}
-      middlewares: [crowdsec-bouncer, geoblock, forwardauth-authelia, admin-ratelimit]
+      middlewares: [crowdsec-bouncer, geoblock, forwardauth-authelia]
     ha:
       exposure: private
       service: {name: homeassistant-home-assistant, namespace: apps-privileged, port: 8080}
@@ -272,4 +272,4 @@ edge:
     tv:
       exposure: public
       service: {name: jellyfin, namespace: apps, port: 8096}
-      middlewares: [crowdsec-bouncer, jellyfin-ratelimit]
+      middlewares: [crowdsec-bouncer]
