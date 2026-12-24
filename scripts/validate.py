@@ -520,8 +520,6 @@ class Validator:
         emulator = None
         scaler_role = None
         device_plugin = None
-        skills_cm = None
-        opencode_deployment = None
         for doc in rendered:
             if not isinstance(doc, dict):
                 continue
@@ -534,14 +532,10 @@ class Validator:
                 kubeconfig = (doc.get("data") or {}).get("kubeconfig", "")
             elif kind == "Deployment" and name == "android-emulator" and meta.get("namespace") == "apps-privileged":
                 emulator = doc
-            elif kind == "Deployment" and name == "opencode" and meta.get("namespace") == "apps-privileged":
-                opencode_deployment = doc
             elif kind == "Role" and name == "opencode-emulator-scaler":
                 scaler_role = doc
             elif kind == "ConfigMap" and name == "generic-device-plugin":
                 device_plugin = (doc.get("data") or {}).get("config.yaml", "")
-            elif kind == "ConfigMap" and name == "opencode-skills" and meta.get("namespace") == "apps-privileged":
-                skills_cm = doc
         if cluster_role is None:
             self.error("ClusterRole srv0-opencode-reader is missing")
         else:
@@ -582,21 +576,13 @@ class Validator:
                     self.error("opencode emulator scaler Role has disallowed verbs")
         if not device_plugin or "name: kvm" not in device_plugin or "/dev/kvm" not in device_plugin:
             self.error("generic-device-plugin must expose infra.local/kvm via /dev/kvm")
-        if skills_cm is None:
-            self.error("opencode-skills ConfigMap is missing from apps-privileged")
+        skill_path = ROOT / ".agents" / "skills" / "cluster-security-review" / "SKILL.md"
+        if not skill_path.is_file():
+            self.error("missing cluster-security-review skill at .agents/skills/cluster-security-review/SKILL.md")
         else:
-            skill = (skills_cm.get("data") or {}).get("SKILL.md", "")
+            skill = skill_path.read_text(encoding="utf-8")
             if "name: cluster-security-review" not in skill or "since last review" not in skill:
-                self.error("opencode-skills ConfigMap does not contain the cluster-security-review skill")
-        if opencode_deployment is not None:
-            pod = ((opencode_deployment.get("spec") or {}).get("template") or {}).get("spec") or {}
-            init_mounts = [
-                m.get("mountPath")
-                for c in (pod.get("initContainers") or [])
-                for m in (c.get("volumeMounts") or [])
-            ]
-            if "/opt/opencode/skills/cluster-security-review" not in init_mounts:
-                self.error("opencode init container does not mount the skills ConfigMap")
+                self.error("cluster-security-review skill is missing expected frontmatter or since-last behavior")
 
     def check_no_proxy(self, rendered: list) -> None:
         no_proxy = None

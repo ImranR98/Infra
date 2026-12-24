@@ -126,15 +126,16 @@ builds fit alongside OpenCode without reducing the project's checked-in Gradle
 heap. See
 [decision 0021](../decisions/0021-opencode-cluster-access-and-emulator.md).
 
-The init container also configures git's HTTPS credential helper from `gh` and
-installs the container-only `cluster-security-review` skill into
-`~/.config/opencode/skills/`. `gh` is authenticated via `GH_TOKEN` rendered from the gitignored
-`opencode.githubToken`; use a dedicated scoped token and keep it out of git. It defaults
+The init container also configures git's HTTPS credential helper from `gh`.
+`gh` is authenticated via `GH_TOKEN` rendered from the gitignored
+`opencode.githubToken`; use a dedicated scoped token and keep it out of git.
+The `cluster-security-review` skill lives in the repo at
+`.agents/skills/cluster-security-review/SKILL.md` (like the other repo skills),
+so it is available in sandbox sessions opened in an Infra checkout. It defaults
 to reviewing since its last-completed marker
 (`~/.local/state/opencode/cluster-review/last-reviewed`, 24h fallback) and
 correlates Kubernetes events/workloads, pod logs, Loki/Falco, Prometheus, and
-Grafana alerts read-only. Source:
-`chart/files/opencode-skills/cluster-security-review/SKILL.md`.
+Grafana alerts read-only.
 
 Expose it at `oc.<platform.domain>`. Authelia forward-auth protects the web UI,
 while `/api`, `/auth`, and `/openapi.json` bypass it for CLI/mobile pairing;

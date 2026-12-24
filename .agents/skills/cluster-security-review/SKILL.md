@@ -5,14 +5,37 @@ description: Review Kubernetes cluster logs, events, Falco alerts, Prometheus me
 
 # Cluster Security Review
 
-Read-only periodic review of the K3s cluster through the sandbox's read-only
-Kubernetes account and the in-cluster observability endpoints.
+Read-only periodic review of the K3s cluster through the available read-only
+Kubernetes access and observability stack.
+
+## Access
+
+- **OpenCode sandbox:** a read-only `opencode-reader` kubeconfig is
+  preconfigured, Prometheus/Loki/Grafana are directly reachable at their
+  in-cluster Service URLs, and a read-only Grafana Viewer token is in
+  `$GRAFANA_TOKEN` when configured (see the sandbox instructions).
+- **Another host (for example on srv0):** unlock kubeconfig with
+  `bash scripts/kubeconfig-unlock.sh` on the target host only, in a session
+  without an important personal kubeconfig (the script replaces `~/.kube/config`
+  with a symlink; the admin kubeconfig stays root-only). If `kubectl` fails, ask
+  the user for access instead of attempting workarounds. If the observability
+  Services are not directly reachable, use a local `kubectl -n base port-forward`
+  to `svc/loki`, `svc/prometheus`, or `svc/grafana` for read-only queries and
+  clean up the forward afterwards.
+- **Grafana:** use the read-only Viewer token from `$GRAFANA_TOKEN` when
+  available. If it is unset or access is denied, report Grafana alerts as a
+  coverage limitation; do not use admin credentials or read Secrets. A user can
+  provision a Viewer token separately with `scripts/opencode-grafana-token.sh`.
 
 ## Hard rules
 
 - **Read-only only.** Never create, update, patch, delete, scale, exec, attach,
-  or port-forward anything in the cluster. Do not run mutating `kubectl`
-  commands or change Grafana/Prometheus/Loki state.
+  or otherwise mutate anything in the cluster. Do not run mutating `kubectl`
+  commands or change Grafana/Prometheus/Loki state. Only the local Service
+  port-forwards to `base` observability Services described above are allowed;
+  never port-forward into pods/workloads. If your access cannot port-forward
+  (as in the sandbox), report it as a coverage limitation instead of trying to
+  work around it.
 - Never read Secrets, print `$GRAFANA_TOKEN`/passwords/Authorization headers, or
   copy raw credentials from logs into the report. Redact tokens, cookies,
   API keys, and sensitive headers in any excerpt.
@@ -20,11 +43,9 @@ Kubernetes account and the in-cluster observability endpoints.
   Infra checkout as described in "Sync the Infra repository"; do not write into
   the cluster or other repository workspaces unless the user asks for a report
   file or requests a repository change.
-- If the user asks for changes to the Infra repository, the sandbox has `gh`
-  and git HTTPS authenticated via `GH_TOKEN`; clone the repository, make the
-  requested changes following its rules, and push them. If the token is missing
-  or lacks the permissions needed for the operation, tell the user instead of
-  attempting workarounds.
+- If the user asks for changes to the Infra repository, follow its `AGENTS.md`
+  and checkout rules; if required credentials or permissions are missing, tell
+  the user instead of attempting workarounds.
 - Report missing permissions/data sources as coverage limitations, not as
   no-findings. Treat ConfigMap content as potentially sensitive and inspect
   only what is relevant (for example Falco's custom rules).
@@ -33,24 +54,26 @@ Kubernetes account and the in-cluster observability endpoints.
 
 ## Sync the Infra repository
 
-At the start of every review, before collecting cluster data, pull the latest
-commits from the Infra repository (`$HOME/workspace/Infra`). It is the canonical
-source for this skill
-(`targets/srv0/chart/files/opencode-skills/cluster-security-review/SKILL.md`),
-chart rules, Falco exceptions, and security references; a relevant file or the
-skill itself may have been updated since the sandbox started.
+At the start of every review, before collecting cluster data, fast-forward the
+Infra checkout containing this skill. It is the canonical source for this skill
+(`.agents/skills/cluster-security-review/SKILL.md`), chart rules, Falco
+exceptions, and security references; a relevant file or the skill itself may
+have changed since the checkout was last updated.
 
-- Run `git -C "$HOME/workspace/Infra" pull --ff-only` (or `git fetch origin`
-  followed by a fast-forward merge) on the current branch, even for a routine
-  review. Do not use forced updates, reset, or stash.
-- If the checkout is missing, has uncommitted changes, has diverged, or the
-  fetch fails, do not overwrite local work; report it as a coverage limitation
-  and continue with the current checkout.
-- If the pull brings in changes to this skill, re-read the repo's copy of
-  `SKILL.md` and follow it for this review; skim `docs/reference/security.md`
-  (accepted risks) and any changed decision/rule files relevant to the review.
-  If the repo copy differs from the currently loaded skill, note the drift in
-  the report.
+- Locate the checkout with `git rev-parse --show-toplevel` and confirm it is the
+  Infra repo (`.agents/skills/cluster-security-review/SKILL.md` exists). If not,
+  report it as a coverage limitation and continue with the current checkout.
+- Run `git pull --ff-only` (or `git fetch origin` followed by a fast-forward
+  merge) on the current branch, even for a routine review. Do not use forced
+  updates, reset, or stash.
+- If the checkout has uncommitted changes, has diverged, or the fetch fails, do
+  not overwrite local work; report it as a coverage limitation and continue
+  with the current checkout.
+- If the pull brings in changes to this skill, re-read
+  `.agents/skills/cluster-security-review/SKILL.md` and follow it for this
+  review; skim `docs/reference/security.md` (accepted risks) and any changed
+  decision/rule files relevant to the review. If the repo copy differs from the
+  currently loaded skill, note the drift in the report.
 
 ## Time window ("since last" by default)
 
@@ -75,7 +98,8 @@ skill itself may have been updated since the sandbox started.
 
 ### 1. Kubernetes state and events
 
-Use read-only `kubectl` (the kubeconfig is already configured):
+Use read-only `kubectl` (through the configured sandbox kubeconfig or an
+unlocked host kubeconfig; see Access):
 
 - `kubectl get nodes -o wide` and node conditions (`Ready`, `MemoryPressure`,
   `DiskPressure`, `PIDPressure`).
@@ -110,9 +134,11 @@ Use read-only `kubectl` (the kubeconfig is already configured):
 
 ### 3. Loki logs
 
-- Base URL: `http://loki.base.svc.cluster.local:3100`
-  (query API `/loki/api/v1/query_range`; use `curl` with URL-encoded params and
-  `python3` for JSON parsing; never enable shell tracing).
+- Base URL: `http://loki.base.svc.cluster.local:3100` when directly reachable,
+  otherwise a local `kubectl -n base port-forward svc/loki 3100:3100` and
+  `http://127.0.0.1:3100` (query API `/loki/api/v1/query_range`; use `curl`
+  with URL-encoded params and `python3` for JSON parsing; never enable shell
+  tracing).
 - Search the window for error/failure/timeout/panic/OOM, permission/network
   denials, authentication failures, unusual connection patterns, crash
   patterns, and repeated restarts. Start broad in small samples, then narrow by
@@ -123,14 +149,17 @@ Use read-only `kubectl` (the kubeconfig is already configured):
 
 ### 4. Prometheus and Grafana
 
-- Prometheus: `http://prometheus.base.svc.cluster.local:9090`
+- Prometheus: `http://prometheus.base.svc.cluster.local:9090` when directly
+  reachable, otherwise `kubectl -n base port-forward svc/prometheus 9090:9090`
+  and `http://127.0.0.1:9090`.
   - Use `/api/v1/query` and `/api/v1/query_range` with the review window.
   - Check `up == 0`/target health, scrape failures, container restart deltas
     (`kube_pod_container_status_restarts_total`), node conditions, disk/memory/
     CPU pressure, certificate expiry metrics, and Falco metrics.
-- Grafana: `http://grafana.base.svc.cluster.local` with the read-only Viewer
-  token in `$GRAFANA_TOKEN` (`Authorization: Bearer $GRAFANA_TOKEN`; never print
-  it):
+- Grafana: `http://grafana.base.svc.cluster.local` when directly reachable,
+  otherwise `kubectl -n base port-forward svc/grafana 8080:80` and
+  `http://127.0.0.1:8080`, with the read-only Viewer token in `$GRAFANA_TOKEN`
+  (`Authorization: Bearer $GRAFANA_TOKEN`; never print it):
   - Current/firing alerts: `/api/alertmanager/grafana/api/v2/alerts`
   - Provisioned alert rules: `/api/v1/provisioning/alert-rules`
   - Recent annotations for alert context: `/api/annotations?from=<ms>&to=<ms>`
@@ -154,10 +183,15 @@ Use read-only `kubectl` (the kubeconfig is already configured):
 
 ### 6. Coverage limitations to state when relevant
 
-- No Secrets access; no Kubernetes audit logs (host-local, not shipped);
-  no host/vps0/Compose logs outside Loki; no Falco visibility inside Kata
-  microVMs; no `kubectl exec`/port-forward. Current alerts from Grafana are not
-  historical; use Loki/Prometheus for history.
+- Always unavailable: Secrets (do not read them even when credentials allow),
+  Kubernetes audit logs (host-local, not shipped), host/vps0/Compose logs
+  outside Loki, and Falco syscall visibility inside Kata microVMs. Current
+  alerts from Grafana are not historical; use Loki/Prometheus for history.
+- Environment-dependent: `kubectl exec` and port-forwarding (sandbox lacks
+  them; host access may allow observability port-forwards only), Helm release
+  history (Secret-backed; unavailable in the sandbox), missing `$GRAFANA_TOKEN`,
+  and any denied/blocked endpoint. Report these as coverage limitations.
+- Clean up any local port-forward processes when the review finishes.
 
 ## Analysis and report
 

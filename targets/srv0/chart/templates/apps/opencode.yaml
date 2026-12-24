@@ -128,15 +128,6 @@ data:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: opencode-skills
-  namespace: {{ $ns }}
-data:
-  SKILL.md: |
-{{ .Files.Get "files/opencode-skills/cluster-security-review/SKILL.md" | indent 4 }}
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
   name: opencode-system-config
   namespace: {{ $ns }}
 data:
@@ -194,7 +185,7 @@ spec:
         egress-proxy: "true"
       annotations:
         checksum/opencode-script: {{ printf "%s|%s" (.Files.Get "files/opencode-start.sh") (.Files.Get "files/opencode-tools-init.sh") | sha256sum }}
-        checksum/opencode-system-config: {{ printf "%s|%s|%s|%s" (.Files.Get "files/opencode-sandbox-instructions.md") $systemConfig $kubeconfig (.Files.Get "files/opencode-skills/cluster-security-review/SKILL.md") | sha256sum }}
+        checksum/opencode-system-config: {{ printf "%s|%s|%s" (.Files.Get "files/opencode-sandbox-instructions.md") $systemConfig $kubeconfig | sha256sum }}
         checksum/android-emulator-script: {{ .Files.Get "files/android-emulator.sh" | sha256sum }}
         checksum/opencode-github-secret: {{ $githubToken | sha256sum }}
         checksum/egress-proxy-config: {{ include "egress-proxy.config" . | sha256sum }}
@@ -275,9 +266,6 @@ spec:
             - name: script
               mountPath: /opt/opencode/tools-init.sh
               subPath: tools-init.sh
-              readOnly: true
-            - name: skills
-              mountPath: /opt/opencode/skills/cluster-security-review
               readOnly: true
           {{- include "infra.resources" (dict "tier" "xlarge") | nindent 10 }}
       containers:
@@ -407,10 +395,6 @@ spec:
           configMap:
             name: android-emulator-script
             defaultMode: 0755
-        - name: skills
-          configMap:
-            name: opencode-skills
-            defaultMode: 0444
         - name: system-config
           configMap:
             name: opencode-system-config

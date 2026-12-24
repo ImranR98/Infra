@@ -145,11 +145,4 @@ if [ -n "${GH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
     fi
 fi
 
-if [ -f /opt/opencode/skills/cluster-security-review/SKILL.md ]; then
-    mkdir -p "$HOME/.config/opencode/skills/cluster-security-review"
-    cp -f /opt/opencode/skills/cluster-security-review/SKILL.md \
-        "$HOME/.config/opencode/skills/cluster-security-review/SKILL.md"
-    chmod 0644 "$HOME/.config/opencode/skills/cluster-security-review/SKILL.md"
-fi
-
 git config --global --add safe.directory '*' 2>/dev/null || log "warning: could not configure git safe.directory"
