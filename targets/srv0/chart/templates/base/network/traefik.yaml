@@ -14,7 +14,7 @@ metadata:
 spec:
   chart: traefik
   repo: https://traefik.github.io/charts
-  version: "43.3.1"
+  version: "43.4.0"
   targetNamespace: edge
   createNamespace: false
   failurePolicy: abort
