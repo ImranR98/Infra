@@ -53,9 +53,7 @@ script looks at `k8s.ns.name`, `k8s.pod.name`, `container.name`,
 `container.image.repository`, `proc.name`, `proc.exename`, `proc.pname`,
 `proc.cmdline`, `fd.name`, and `user.name`.
 
-Command lines are redacted before printing. Never dump raw `output_fields`:
-the pre-fix logtfy event still contains its service-account token in
-`proc.cmdline`. If Loki read access is a boundary, rotate the logtfy SA token.
+Command lines are redacted before printing.
 
 ## True-positive tests
 

@@ -19,7 +19,7 @@ DB engines (authelia DB, immich-postgres, clickhouse, nextcloud DB).
 **Elevated**: immich, nextcloud, jellyfin, homeassistant, frigate, mosquitto,
 open-webui, headlamp, navidrome, linkwarden, freshrss, opencanary; user-facing
 first-party apps (`APP_REPOS`) with data/auth. **Standard**: self-contained tools
-(dozzle, metube, uptime-kuma, plausible, shlink, logtfy, opodsync, syncthing,
+(dozzle, metube, uptime-kuma, plausible, shlink, opodsync, syncthing,
 socket proxies); small first-party tools.
 
 Tier rules: **A** merge autonomously (digest/patch standard/elevated; minor
