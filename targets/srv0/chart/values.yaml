@@ -49,23 +49,23 @@ d4ta:
     home:
       repository: ghcr.io/imranr98/d4ta-home
       tag: latest
-      digest: "sha256:b1e4981e2a765a8e43842a03925bdc5cd75aadf9c7c349e9564aa6ff7431cd04"
+      digest: "sha256:f4388850f897bef6f5dadebc7f1470469a5145eb525cad724e7aa44c71604ca4"
     dscpln:
       repository: ghcr.io/imranr98/d4ta-dscpln
       tag: latest
-      digest: "sha256:294bf99a4351274ba50937df8299cbaf1b65848fd35b695d73a0d89e938fa788"
+      digest: "sha256:83d9120940db0c829db13212bcbbac2f28289caf009241a608d36fe475560671"
     watxt:
       repository: ghcr.io/imranr98/d4ta-watxt
       tag: latest
-      digest: "sha256:e27d5809871926f4982ea7f64fd3cede83a40276accca4a351c21610fe1c3f63"
+      digest: "sha256:d53e73be33f0df6a027bda04a5d22abf2bb2775ced5d2fc69c95cf898c5b73ef"
     flow:
       repository: ghcr.io/imranr98/d4ta-flow
       tag: latest
-      digest: "sha256:3f4be962be28899d1d4af92d80a1706f167dc8f35091c81fa9d380cc46cf4ecb"
+      digest: "sha256:a6d8e154aa2cc8227f98f91e2afe4a2211d0143af4b8943a291f7e9820c58905"
     tags:
       repository: ghcr.io/imranr98/d4ta-tags
       tag: latest
-      digest: "sha256:a49f568b1d70b68ec4025a59bcac0e3052ea54c2a3c851ffdf558c109de96d62"
+      digest: "sha256:601ea23a6f391d531bf82cd822cc33b40b071f554416b887c5e59b5b7acb8672"
   resources:
     home:
       tier: small

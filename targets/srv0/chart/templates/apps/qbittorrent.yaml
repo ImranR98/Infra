@@ -153,7 +153,7 @@ spec:
         # WAN. The interface/routes persist for the pod's lifetime; the kernel
         # handles re-handshaking.
         - name: qbittorrent-wg
-          image: lscr.io/linuxserver/wireguard:latest@sha256:8788ed1dbd7987b8bd2bf099bc0b5fe575d6ed3182001ffd9f8bd04b99911f0b
+          image: lscr.io/linuxserver/wireguard:latest@sha256:86067540fddbd991baa16ddb21ece0f51af2fad829ab2221c443d3e6b243bff3
           command:
             - /bin/bash
             - -c
