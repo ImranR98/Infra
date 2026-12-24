@@ -14,7 +14,9 @@ dependency release → Renovate app PR → app test → auto-merge
   hookup. Details: [onboarding](references/onboarding.md),
   [infra-hookup](references/infra-hookup.md).
 - **PR operations (Mode B):** inventory/merge/validate, human Infra gate,
-  deploy on consent. Details: [pr-ops](references/pr-ops.md).
+  deploy on consent when the agent has target access, otherwise complete the
+  accessible work and hand off manual deploy steps. Details:
+  [pr-ops](references/pr-ops.md).
 
 ## Non-negotiables
 
@@ -29,12 +31,20 @@ dependency release → Renovate app PR → app test → auto-merge
   `renovate/stability-days`; never enable major auto-merge without a required,
   meaningful `test` gate.
 - Never commit the user's WIP Infra changes; stash and restore.
-- Deploy only where this checkout has access (srv0 locally, vps0 over SSH);
-  print commands for pc/bigpc/rpi. For routine Compose updates, apply with the
-  target's direct `sudo docker compose ... up -d <changed-service>` command
-  (using the flags embedded in `infra-compose.service`), not `systemctl restart
+- Deploy only when you actually have the ability/access to do so for that
+  target (srv0 cluster access via the unlocked kubeconfig, SSH access to vps0,
+  or local/sudo Compose access on pc/bigpc/rpi) and the user approved the
+  deploy. If you lack access or permissions, do not try to obtain or bypass
+  them: complete all work you can (merges, validation, PR updates), then
+  present your findings plus the exact manual deployment commands and
+  verification steps the user still needs to run. Never claim a target was
+  deployed or verified if you could not access it.
+- For routine Compose updates, apply with the target's direct
+  `sudo docker compose ... up -d <changed-service>` command (using the flags
+  embedded in `infra-compose.service`), not `systemctl restart
   infra-compose.service`; use systemd only when the unit, env/overlay,
   machine-facts/prereqs changed, or a full-stack restart is explicitly needed.
+  Print the same direct apply commands for targets you cannot access.
 - Always mention the Compose cleanup step `sudo docker image prune -af --filter
   until=336h` whenever an update replaces an image, including in printed
   pending commands for pc/bigpc/rpi; run it where access exists when
@@ -72,7 +82,7 @@ majors wait on the dashboard; Infra is never auto-merged. On-demand Infra run:
 |---|---|---|---|---|
 | Research | quick skim | required, evidence | required | required |
 | Merge | autonomous when checks green | user consent | user approval | — |
-| Deploy | — | — | — | user consent |
+| Deploy | — | — | — | user consent + access; else hand off manual steps |
 
 Tier assignments/research recipes: [pr-ops.md](references/pr-ops.md).
 
@@ -101,25 +111,32 @@ Tier assignments/research recipes: [pr-ops.md](references/pr-ops.md).
    fetch/checkout/validate/merge with `--no-ff` and push `master`. `HELM_VERSION`
    is inert until `prereqs.sh` runs. Never edit digests by hand; trigger
    `scripts/renovate.sh infra` for a missing digest PR.
-6. **Deploy only on consent** — push `master` first; present one consolidated
-   ask with exact commands/verification. Follow
-   [deploy & verify](references/pr-ops.md#deploy--verify) and
+6. **Deploy only on consent and only if capable** — push `master` first.
+   Check which targets you actually have access to (srv0 kubeconfig/cluster
+   access, vps0 SSH, local Compose/sudo) and present one consolidated ask with
+   exact commands/verification. Where access exists and the user consents,
+   follow [deploy & verify](references/pr-ops.md#deploy--verify) and
    [docs/how-to/deploy.md](../../../docs/how-to/deploy.md). srv0: validate,
    apply Traefik CRDs only before a Traefik bump, Helm upgrade, cleanup
    helm-controller installer identities, verify HelmCharts/rollouts/pods/
    `/readyz`/warnings. vps0: pull/validate, render Authelia if rules changed,
    apply changed services with the direct `docker compose ... up -d <services>`
    command using unit flags (restart `infra-compose.service` only if the unit,
-   env/overlay, or prereqs changed), verify, prune. pc/bigpc/rpi: print the
-   direct Compose apply command for changed services plus the image-prune
-   cleanup command. Kata/SUC/K3s/nfs-server special steps are in
-   [pr-ops.md](references/pr-ops.md) and
+   env/overlay, or prereqs changed), verify, prune. pc/bigpc/rpi: if you have
+   local access and consent, run the direct Compose apply command for changed
+   services plus the image-prune cleanup; if not, print both commands. If you
+   lack access or permissions for any target, do not attempt workarounds or
+   privilege escalation: stop deploying, and include the unrun apply,
+   verification, and cleanup commands in your handoff report. Kata/SUC/K3s/
+   nfs-server special steps are in [pr-ops.md](references/pr-ops.md) and
    [docs/how-to/update-and-maintain.md](../../../docs/how-to/update-and-maintain.md).
-7. **Verify/report** — verify from cluster state, never from `helm upgrade`
-   output alone. Report runner verdict/errors, merges and approvals, Infra
-   merges, deployed targets + verification + prune, held items/reasons, majors,
-   pending commands (always including the Compose image-prune cleanup), and
-   failed CI/alerts.
+7. **Verify/report** — verify from cluster/host state only for targets you
+   actually deployed, never from `helm upgrade` output alone. Report runner
+   verdict/errors, merges and approvals, Infra merges, deployed targets +
+   verification + prune, targets not deployed with exact manual instructions +
+   verification + cleanup (clearly marked as not yet deployed), held
+   items/reasons, majors, pending commands (always including the Compose
+   image-prune cleanup), and failed CI/alerts.
 
 ## Helpers and references
 

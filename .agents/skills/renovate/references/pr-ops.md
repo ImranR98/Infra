@@ -108,7 +108,8 @@ Job. App PR failures:
 
 Repair policy: autonomous = health/inventory/log reading, merge green app PRs via
 API, refresh Infra on demand, diagnose missing updates, validate touched targets,
-report blockers. Ask first = Infra merge/deploy, rotate token/credentials/secret,
+report blockers. Ask first = Infra merge/deploy (deploy only if you have target
+access; otherwise report manual commands), rotate token/credentials/secret,
 edit shared preset/app CI/runner/skill, add channel-only allowlist package,
 suspend/delete Jobs, raise limits, force-push, change protection. Never merge
 red/stability-held/unapproved Infra PR, hand-edit digest, bypass check/protection,
@@ -121,8 +122,13 @@ then logs; runner is CronJob image with env/Secret inputs only.
 ## Deploy & verify
 
 Preconditions: `master` pushed; `validate.sh <target>` clean; Infra PR approved
-and merged locally; srv0 unlock active (`kubeconfig-unlock.sh`); no uncommitted
-changes that helm would render; remote checkouts `git pull` first.
+and merged locally; you actually have access to the target (srv0 unlock active
+via `kubeconfig-unlock.sh`, vps0 over SSH, or local/sudo Compose access on
+pc/bigpc/rpi); no uncommitted changes that helm would render; remote checkouts
+`git pull` first. If you lack access or permissions, do not deploy or try to
+work around the restriction: complete all accessible work, then present your
+findings and the exact manual deployment/verification/cleanup commands the user
+still needs to run.
 
 App image → Infra pin order: app PR merged (squash; never while stability
 pending) → publish verifies `:sha` promotes `:latest` → next Renovate run opens
