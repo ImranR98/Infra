@@ -41,7 +41,7 @@ services:
     # (files/public-exposure/forwards.conf). Host effects are lifecycle-bound:
     # stopping the container removes the interface, DNAT and firewall rules.
   public-exposure-server-wg:
-    image: lscr.io/linuxserver/wireguard:latest@sha256:8788ed1dbd7987b8bd2bf099bc0b5fe575d6ed3182001ffd9f8bd04b99911f0b
+    image: lscr.io/linuxserver/wireguard:latest@sha256:86067540fddbd991baa16ddb21ece0f51af2fad829ab2221c443d3e6b243bff3
     container_name: public-exposure-server-wg
     <<: *hardening
     restart: always
@@ -69,7 +69,7 @@ services:
     # Prints one line per preboot-client handshake so Vector can alert on it.
 
   public-exposure-watch:
-    image: lscr.io/linuxserver/wireguard:latest@sha256:8788ed1dbd7987b8bd2bf099bc0b5fe575d6ed3182001ffd9f8bd04b99911f0b
+    image: lscr.io/linuxserver/wireguard:latest@sha256:86067540fddbd991baa16ddb21ece0f51af2fad829ab2221c443d3e6b243bff3
     container_name: public-exposure-watch
     <<: *hardening
     restart: unless-stopped
