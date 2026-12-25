@@ -46,8 +46,12 @@ upgrades. See [decision 0023](../decisions/0023-operator-observability-stack.md)
 - **Loki** runs SingleBinary with filesystem storage on `nfs-apps`, 180-day
   retention, bounded query limits, and a local ruler for Falco log alerts.
 - **Grafana** is managed by the chart with an Authelia OIDC-only UI, persisted
-  on `local-apps`, and provisioned Prometheus/Loki datasources and sidecar
-  dashboards. Break-glass local admin remains possible with `grafana-cli`.
+  on `local-apps`, and provisioned Prometheus/Loki datasources. Its sidecar
+  loads only the three node/pod resource dashboards and the repo-owned
+  `Kubernetes / Logs` dashboard (`chart/files/dashboards/kubernetes-logs.json`);
+  Loki metric dashboards are disabled. The logs dashboard filters by
+  namespace/pod/container and regex search, with log-volume and log-line panels.
+  Break-glass local admin remains possible with `grafana-cli`.
 - **Alloy logs** (`k8s-monitoring` chart) collects pod logs through the
   Kubernetes API and writes them to Loki; it has no host mounts and does not
   collect metrics or send notifications.

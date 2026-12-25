@@ -142,19 +142,6 @@ spec:
       alerts:
         enabled: true
       dashboards:
-        enabled: true
-        # Dashboards for components/object stores not used by this
-        # single-binary filesystem deployment would show empty panels.
-        loki-bloom-build:
-          enabled: false
-        loki-bloom-gateway:
-          enabled: false
-        loki-thanos-object-storage:
-          enabled: false
-        # These expect Promtail and a distributed/object-store Loki layout.
-        loki-logs:
-          enabled: false
-        loki-operational:
-          enabled: false
-        loki-mixin-recording-rules:
-          enabled: false
+        # Grafana loads the repo-owned Kubernetes / Logs dashboard instead of
+        # the chart's Loki metric dashboards.
+        enabled: false

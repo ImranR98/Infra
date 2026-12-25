@@ -29,10 +29,13 @@ not provide reliably.
   evaluates Falco log rules from `chart/files/alerting/loki-rules.yaml` and
   notifies the same Alertmanager.
 - Deploy the `loki` chart as SingleBinary on `nfs-apps`, enable its
-  ServiceMonitor/recording rules/alerts/dashboards and local ruler, and prune
-  dashboards for distributed/object-store or Promtail-only layouts. Grafana has
-  Datasources Prometheus and Loki (Authelia OIDC-only, chart-managed dashboard
-  sidecars) and keeps the `grafana` Service on port 80 for the edge route.
+  ServiceMonitor/recording rules/alerts and local ruler, and disable the chart's
+  Loki metric dashboards. Grafana has Datasources Prometheus and Loki (Authelia
+  OIDC-only) and keeps the `grafana` Service on port 80 for the edge route. Its
+  dashboard sidecar allowlist loads only the three upstream node/pod resource
+  dashboards (`kube-prometheus-stack-nodes`, `kube-prometheus-stack-k8s-resources-node`,
+  `kube-prometheus-stack-k8s-resources-pod`) plus the repo-owned
+  `kubernetes-logs` dashboard (`chart/files/dashboards/kubernetes-logs.json`).
 - Ship pod logs with `k8s-monitoring` (Alloy logs-only, Kubernetes API gathering,
   no hostPath) to Loki. Keep the narrow Vector DaemonSet on srv0 and Vector in
   vps0 Compose for per-event ntfy notifications only; Alloy never sends ntfy.
@@ -56,9 +59,12 @@ RBAC, accepted for maintainability and documented in Security AR-7.
 - Prometheus uses a local-apps PVC; old Prometheus/Loki historical data is not
   preserved. Alertmanager and Loki ruler are the single notification path for
   alerts; Vector still owns per-event log notifications.
-- Grafana dashboards: upstream panels that depend on zero-anomaly filters,
-  30d history, or metrics absent from K3s/Grafana 13 may show no data by
-  design; Loki Logs/Operational/Recording Rules dashboards are disabled.
+- Grafana dashboards: only three upstream node/pod resource dashboards and the
+  repo-owned logs dashboard load; the rest of the upstream and Loki chart
+  dashboards are ignored/disabled. The `Node (Pods)` memory-compaction panel is
+  empty because this kernel/node-exporter lacks `node_vmstat_compact_stall`.
+  Chart upgrades that rename the allowlisted dashboard ConfigMaps require an
+  allowlist update.
 - Operators have cluster-scoped RBAC (including RBAC escalation for Alloy
   Operator); KSM still excludes Secrets. Review ClusterRoles on upgrades.
 

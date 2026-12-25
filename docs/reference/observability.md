@@ -7,8 +7,9 @@ the walkthrough, read [Observability and alerting](../guide/07-observability-and
 
 | Component | Location | Key contracts |
 |---|---|---|
-| `kube-prometheus-stack` HelmChart | `chart/templates/base/observability/kube-prometheus-stack.yaml` | Official prometheus-community chart in `base`: Prometheus Operator, Prometheus (30s scrape, 90d retention on local-apps), Alertmanager, Grafana, dashboards/default rules. KSM and node-exporter stay in `platform` with Secret collector excluded and pod-network/root/`spc_t`/`SYS_PTRACE` hardening. K3s control-plane scrapes/dashboards for etcd/controller-manager/scheduler/kube-proxy are disabled. |
-| `loki` HelmChart | `chart/templates/base/observability/loki.yaml` | Official grafana-community chart in `base`; SingleBinary filesystem on `nfs-apps`; 180d retention; local ruler rules from ConfigMap `loki-rules`; ServiceMonitor/rules/alerts/dashboards enabled (Promtail/distributed-only dashboards pruned). |
+| `kube-prometheus-stack` HelmChart | `chart/templates/base/observability/kube-prometheus-stack.yaml` | Official prometheus-community chart in `base`: Prometheus Operator, Prometheus (30s scrape, 90d retention on local-apps), Alertmanager, Grafana, upstream dashboard ConfigMaps/default rules. Grafana's dashboard sidecar is restricted by ConfigMap allowlist to the three node/pod resource dashboards plus `kubernetes-logs`. KSM and node-exporter stay in `platform` with Secret collector excluded and pod-network/root/`spc_t`/`SYS_PTRACE` hardening. K3s control-plane scrapes/dashboards for etcd/controller-manager/scheduler/kube-proxy are disabled. |
+| `loki` HelmChart | `chart/templates/base/observability/loki.yaml` | Official grafana-community chart in `base`; SingleBinary filesystem on `nfs-apps`; 180d retention; local ruler rules from ConfigMap `loki-rules`; ServiceMonitor/rules/alerts enabled; chart dashboards disabled. |
+| `kubernetes-logs` ConfigMap | `chart/templates/base/observability/grafana-dashboards.yaml` + `chart/files/dashboards/kubernetes-logs.json` | Repo-owned Grafana dashboard using Loki datasource `loki`: namespace/pod/container selectors, regex line search, log volume and logs panels. Default range 1h, picker capped at 24h (Loki query limit). |
 | `k8s-monitoring` HelmChart | `chart/templates/base/observability/k8s-monitoring.yaml` | Grafana chart in `platform`; Alloy logs-only via Kubernetes API gathering (no hostPath), Loki destination `http://loki.base.svc.cluster.local:3100/loki/api/v1/push`; metrics/self-reporting/telemetry services disabled. |
 | Vector | `chart/templates/base/observability/vector.yaml` | Native DaemonSet in `platform`; `kubernetes_logs` for Authelia/Traefik with metadata-only ClusterRole (pods/namespaces/nodes list/watch, no Secrets) plus host `journald` for SSH; HTTP sinks post one event per request to ntfy; `spc_t` and read-only `/var/log` + journal mounts. |
 | `prometheus-node-exporter` / `kube-state-metrics` | deployed by `kube-prometheus-stack` into `platform` | Node host metrics and Kubernetes object metrics; Prometheus discovers both via ServiceMonitors. |
@@ -39,12 +40,16 @@ per-event log notifications.
 
 Grafana is the dashboard/explore UI only. It is managed by
 `kube-prometheus-stack` (Authelia OIDC-only using Secret `grafana-oidc-secret`,
-admin Secret `grafana-admin-secret`, persistence on local-apps) and loads
-chart dashboards via sidecar. Datasource UIDs are `prometheus` and `loki`.
-Default dashboards are upstream; a few upstream panels intentionally show no
-data on this cluster (zero-anomaly filters, 30d history, or metrics absent from
-K3s/Grafana 13). Loki Logs/Operational/Recording Rules dashboards are disabled
-because they assume Promtail or distributed/object-store components.
+admin Secret `grafana-admin-secret`, persistence on local-apps). Datasource UIDs
+are `prometheus` and `loki`. The dashboard sidecar allowlist loads only:
+`kube-prometheus-stack-nodes`, `kube-prometheus-stack-k8s-resources-node`,
+`kube-prometheus-stack-k8s-resources-pod`, and `kubernetes-logs`; all other
+upstream dashboard ConfigMaps stay rendered but ignored, and all Loki chart
+dashboards are disabled. An upstream chart bump that renames one of those
+ConfigMaps requires updating `grafana.sidecar.dashboards.resourceName`. The
+upstream `Node (Pods)` dashboard has one intentionally empty panel
+(`Memory Compaction Re-pack Rate`) because `node_vmstat_compact_stall` is not
+exported here.
 
 ## ntfy and notifications
 

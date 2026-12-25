@@ -274,6 +274,11 @@ spec:
         existingSecret: grafana-admin-secret
       envFromSecret: grafana-oidc-secret
       sidecar:
+        dashboards:
+          # Load only node/pod resource dashboards plus the repo-owned logs
+          # dashboard; ignore the rest of the upstream dashboard ConfigMaps.
+          resource: configmap
+          resourceName: "configmap/kube-prometheus-stack-nodes,configmap/kube-prometheus-stack-k8s-resources-node,configmap/kube-prometheus-stack-k8s-resources-pod,configmap/kubernetes-logs"
         datasources:
           alertmanager:
             enabled: false
