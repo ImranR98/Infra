@@ -142,7 +142,7 @@ spec:
       service:
         port: 9090
       prometheusSpec:
-        retention: 180d
+        retention: 90d
         scrapeInterval: 60s
         evaluationInterval: 30s
         podMetadata:
@@ -187,15 +187,17 @@ spec:
                 action: replace
         resources:
 {{ toYaml $promResources.resources | indent 10 }}
+        # Single-node Prometheus: local-path avoids the root_squash NFS
+        # provisioner path and has ample local disk headroom.
         storageSpec:
           volumeClaimTemplate:
             spec:
-              storageClassName: nfs-apps
+              storageClassName: local-apps
               accessModes:
-                - ReadWriteMany
+                - ReadWriteOnce
               resources:
                 requests:
-                  storage: 100Gi
+                  storage: 50Gi
 
     alertmanager:
       enabled: true
@@ -245,6 +247,10 @@ spec:
       admin:
         existingSecret: grafana-admin-secret
       envFromSecret: grafana-oidc-secret
+      sidecar:
+        datasources:
+          alertmanager:
+            enabled: false
       service:
         type: ClusterIP
         port: 80
