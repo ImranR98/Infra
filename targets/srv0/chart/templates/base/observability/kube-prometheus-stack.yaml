@@ -49,7 +49,7 @@ spec:
   failurePolicy: abort
   targetNamespace: base
   createNamespace: false
-  version: 96.9.5
+  version: 96.10.0
   valuesContent: |-
     crds:
       enabled: true
