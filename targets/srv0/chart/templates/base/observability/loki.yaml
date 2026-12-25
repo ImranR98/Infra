@@ -20,7 +20,7 @@ spec:
   failurePolicy: abort
   targetNamespace: base
   createNamespace: false
-  version: 22.6.1
+  version: 22.7.0
   valuesContent: |-
     deploymentMode: SingleBinary
     # Loki is not a Kubernetes client; the ruler uses local files mounted from
