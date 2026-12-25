@@ -41,8 +41,9 @@ per-event log notifications.
 Grafana is the dashboard/explore UI only. It is managed by
 `kube-prometheus-stack` (Authelia OIDC-only using Secret `grafana-oidc-secret`,
 admin Secret `grafana-admin-secret`, persistence on local-apps). Datasource UIDs
-are `prometheus` and `loki`. The dashboard sidecar allowlist loads only:
-`kube-prometheus-stack-nodes`, `kube-prometheus-stack-k8s-resources-node`,
+are `prometheus` and `loki`. The dashboard sidecar searches only `base` and
+its allowlist loads only: `kube-prometheus-stack-nodes`,
+`kube-prometheus-stack-k8s-resources-node`,
 `kube-prometheus-stack-k8s-resources-pod`, and `kubernetes-logs`; all other
 upstream dashboard ConfigMaps stay rendered but ignored, and all Loki chart
 dashboards are disabled. An upstream chart bump that renames one of those

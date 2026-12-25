@@ -32,8 +32,9 @@ not provide reliably.
   ServiceMonitor/recording rules/alerts and local ruler, and disable the chart's
   Loki metric dashboards. Grafana has Datasources Prometheus and Loki (Authelia
   OIDC-only) and keeps the `grafana` Service on port 80 for the edge route. Its
-  dashboard sidecar allowlist loads only the three upstream node/pod resource
-  dashboards (`kube-prometheus-stack-nodes`, `kube-prometheus-stack-k8s-resources-node`,
+  dashboard sidecar searches only `base` and its allowlist loads only the three
+  upstream node/pod resource dashboards (`kube-prometheus-stack-nodes`,
+  `kube-prometheus-stack-k8s-resources-node`,
   `kube-prometheus-stack-k8s-resources-pod`) plus the repo-owned
   `kubernetes-logs` dashboard (`chart/files/dashboards/kubernetes-logs.json`).
 - Ship pod logs with `k8s-monitoring` (Alloy logs-only, Kubernetes API gathering,

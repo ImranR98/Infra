@@ -275,6 +275,9 @@ spec:
       envFromSecret: grafana-oidc-secret
       sidecar:
         dashboards:
+          # resourceName filtering only applies when the sidecar does not
+          # search ALL namespaces; every dashboard ConfigMap lives in base.
+          searchNamespace: [base]
           # Load only node/pod resource dashboards plus the repo-owned logs
           # dashboard; ignore the rest of the upstream dashboard ConfigMaps.
           resource: configmap
