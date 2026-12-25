@@ -151,3 +151,10 @@ spec:
           enabled: false
         loki-thanos-object-storage:
           enabled: false
+        # These expect Promtail and a distributed/object-store Loki layout.
+        loki-logs:
+          enabled: false
+        loki-operational:
+          enabled: false
+        loki-mixin-recording-rules:
+          enabled: false
