@@ -101,8 +101,15 @@ spec:
           enabled: true
           jobLabel: jobLabel
           # dotdc's Nodes dashboard matches node_uname_info.nodename against
-          # the kube_node_info node label; the pod-network exporter hostname
-          # is the pod name, so rewrite nodename from the node label.
+          # the kube_node_info node label and uses instance as the node name;
+          # the pod-network exporter otherwise exposes pod IP/pod hostname.
+          relabelings:
+            - sourceLabels: [__meta_kubernetes_pod_node_name]
+              targetLabel: node
+              action: replace
+            - sourceLabels: [__meta_kubernetes_pod_node_name]
+              targetLabel: instance
+              action: replace
           metricRelabelings:
             - sourceLabels: [__name__, node]
               separator: ";"
