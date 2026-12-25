@@ -103,6 +103,10 @@ spec:
             # Clear it when using the explicit --config/--data split.
             - name: STHOMEDIR
               value: ""
+            # Soft Go memory target; Syncthing's own tuning docs recommend
+            # GOMEMLIMIT so idle heap after sync churn is reclaimed sooner.
+            - name: GOMEMLIMIT
+              value: 1GiB
           # No hostPorts: hostNetwork binds 22000/tcp and 21027/udp on the node
           # directly, and the GUI stays loopback-only via STGUIADDRESS.
           # CPU is 500m because it runs a steady ~0.34 cores; the memory tier

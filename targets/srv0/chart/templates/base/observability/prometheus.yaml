@@ -205,6 +205,9 @@ spec:
         - web.enable-remote-write-receiver
       service:
         servicePort: 9090
+      env:
+        - name: GOMEMLIMIT
+          value: 512MiB
       resources:
 {{ toYaml $promResources.resources | indent 10 }}
       securityContext:

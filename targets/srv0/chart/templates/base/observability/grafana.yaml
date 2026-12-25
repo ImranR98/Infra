@@ -303,7 +303,7 @@ spec:
             - {name: GF_PATHS_PLUGINS, value: /var/lib/grafana/plugins}
             - {name: GF_PATHS_PROVISIONING, value: /etc/grafana/provisioning}
             - {name: GF_UNIFIED_STORAGE_INDEX_PATH, value: /var/lib/grafana-search/bleve}
-            - {name: GOMEMLIMIT, value: 1843MiB}
+            - {name: GOMEMLIMIT, value: 512MiB}
           envFrom:
             - secretRef:
                 name: grafana-oidc-secret

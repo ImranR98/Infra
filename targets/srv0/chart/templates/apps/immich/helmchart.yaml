@@ -92,6 +92,7 @@ spec:
                     name: egress-proxy-env
               env:
                 NODE_USE_ENV_PROXY: "1"
+                NODE_OPTIONS: "--max-old-space-size=320 --max-semi-space-size=16"
                 IMMICH_WORKERS_INCLUDE: api
                 # Some external-library JPEGs are truncated at the tail but
                 # still decodable leniently. Without this, vips rejects the

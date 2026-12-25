@@ -156,6 +156,10 @@ spec:
           env:
             - name: NODE_USE_ENV_PROXY
               value: "1"
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size=256 --max-semi-space-size=16"
+            - name: NEXT_TELEMETRY_DISABLED
+              value: "1"
             - name: PROXY
               valueFrom:
                 configMapKeyRef:

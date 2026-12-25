@@ -221,6 +221,11 @@ spec:
           envFrom:
             - configMapRef:
                 name: egress-proxy-env
+          env:
+            # Trade CPU/GC time for a smaller idle .NET heap; no hard heap cap.
+            - {name: DOTNET_GCConserveMemory, value: "5"}
+            - {name: MALLOC_ARENA_MAX, value: "2"}
+            - {name: MALLOC_TRIM_THRESHOLD_, value: "131072"}
           ports:
             - name: http
               containerPort: 8096
@@ -312,15 +317,12 @@ spec:
       app.kubernetes.io/instance: jellyfin
   ingress:
     - from:
+        # Seerr, Radarr and Sonarr share the arr-stack Kata pod. Policy applies
+        # at pod granularity, so allow the pod rather than stale per-container
+        # labels (Seerr discovers/syncs Jellyfin through this policy).
         - podSelector:
             matchLabels:
-              app.kubernetes.io/instance: seerr
-        - podSelector:
-            matchLabels:
-              app: radarr
-        - podSelector:
-            matchLabels:
-              app: sonarr
+              app: arr-stack
         - podSelector:
             matchLabels:
               app: tvtrack

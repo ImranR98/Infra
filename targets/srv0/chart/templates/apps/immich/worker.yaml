@@ -56,6 +56,8 @@ spec:
           env:
             - name: NODE_USE_ENV_PROXY
               value: "1"
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size=384 --max-semi-space-size=16"
             - name: IMMICH_CONFIG_FILE
               value: /config/immich-config.yaml
             - name: DB_HOSTNAME

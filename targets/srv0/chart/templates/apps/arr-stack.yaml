@@ -134,6 +134,10 @@ spec:
             - {name: PUID, value: "{{ .Values.platform.uid }}"}
             - {name: PGID, value: "{{ .Values.platform.uid }}"}
             - {name: TZ, value: "{{ .Values.platform.timezone }}"}
+            # Trade CPU/GC time for a smaller idle .NET heap; no hard heap cap.
+            - {name: DOTNET_GCConserveMemory, value: "5"}
+            - {name: MALLOC_ARENA_MAX, value: "2"}
+            - {name: MALLOC_TRIM_THRESHOLD_, value: "131072"}
             - name: RADARR__AUTH__APIKEY
               valueFrom:
                 secretKeyRef:
@@ -164,6 +168,10 @@ spec:
             - {name: PUID, value: "{{ .Values.platform.uid }}"}
             - {name: PGID, value: "{{ .Values.platform.uid }}"}
             - {name: TZ, value: "{{ .Values.platform.timezone }}"}
+            # Trade CPU/GC time for a smaller idle .NET heap; no hard heap cap.
+            - {name: DOTNET_GCConserveMemory, value: "5"}
+            - {name: MALLOC_ARENA_MAX, value: "2"}
+            - {name: MALLOC_TRIM_THRESHOLD_, value: "131072"}
             - name: SONARR__AUTH__APIKEY
               valueFrom:
                 secretKeyRef:
@@ -194,6 +202,10 @@ spec:
             - {name: PUID, value: "{{ .Values.platform.uid }}"}
             - {name: PGID, value: "{{ .Values.platform.uid }}"}
             - {name: TZ, value: "{{ .Values.platform.timezone }}"}
+            # Trade CPU/GC time for a smaller idle .NET heap; no hard heap cap.
+            - {name: DOTNET_GCConserveMemory, value: "5"}
+            - {name: MALLOC_ARENA_MAX, value: "2"}
+            - {name: MALLOC_TRIM_THRESHOLD_, value: "131072"}
             - name: PROWLARR__AUTH__APIKEY
               valueFrom:
                 secretKeyRef:
@@ -212,6 +224,9 @@ spec:
           {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
         - name: seerr
           image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
+          # Bypass the npm wrapper (saves its ~38MiB resident process); the image's
+          # start script is just `NODE_ENV=production node dist/index.js`.
+          command: ["/usr/local/bin/node", "dist/index.js"]
           securityContext:
             runAsUser: {{ .Values.platform.uid }}
             runAsGroup: {{ .Values.platform.uid }}
@@ -227,7 +242,9 @@ spec:
             - configMapRef:
                 name: egress-proxy-env
           env:
+            - {name: NODE_ENV, value: "production"}
             - {name: NODE_USE_ENV_PROXY, value: "1"}
+            - {name: NODE_OPTIONS, value: "--max-old-space-size=192 --max-semi-space-size=16"}
             - {name: TZ, value: "{{ .Values.platform.timezone }}"}
           readinessProbe:
             httpGet: {path: /api/v1/settings/public, port: http}
