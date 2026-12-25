@@ -21,7 +21,7 @@ spec:
               kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
           podSelector:
             matchLabels:
-              app.kubernetes.io/name: node-exporter
+              app.kubernetes.io/name: prometheus-node-exporter
       ports:
         - protocol: TCP
           port: 9100
