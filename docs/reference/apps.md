@@ -28,6 +28,32 @@ for backups, add an `edge.routes` entry, pin images, validate, deploy, verify.
 
 ## Special contracts
 
+### Arr stack
+
+Radarr, Sonarr, Prowlarr, Seerr, and FlareSolverr share the `arr-stack`
+Deployment in `apps`; qBittorrent runs in `apps-privileged`, and the arr apps'
+download client must point at
+`qbittorrent.apps-privileged.svc.cluster.local:8080`.
+
+`targets/srv0/chart/files/arr-config-sync.sh` is the source of truth for arr
+stack tuning. The chart runs it through the `arr-config-sync` hook Job on
+install/upgrade and hourly via CronJob (scoped `pods/exec` RBAC in `apps` and
+`apps-privileged`). It reconciles:
+
+- Prowlarr sync profile minimum seeders and equal indexer priorities, removes
+  indexers that cannot pass Cloudflare with FlareSolverr, and keeps
+  TorrentDownload off FlareSolverr.
+- Radarr/Sonarr quality profile `6`: a preferred merged WEB 720p/1080p tier
+  (so seeders and size decide within it), ordered Bluray/HDTV and SD/DVD
+  fallbacks, upgrades cut off at the preferred tier, and full exclusion of
+  CAM-like, 2160p, and Remux releases (including a negative `CAM-like reject`
+  custom format).
+- Quality Definition per-minute size caps and the qBittorrent share-ratio
+  action (`Pause them`) needed by Completed Download Handling.
+
+UI changes to these settings are overwritten by the next sync; update the
+script and deploy instead.
+
 ### Nextcloud OIDC
 
 Nextcloud uses Authelia as its OIDC provider through `user_oidc`; it is **not**
