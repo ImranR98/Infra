@@ -37,6 +37,7 @@ stringData:
 {{- $reloaderResources := include "infra.resources" (dict "tier" "tiny") | fromYaml }}
 {{- $ksmResources := include "infra.resources" (dict "tier" "small") | fromYaml }}
 {{- $nodeExporterResources := include "infra.resources" (dict "tier" "small") | fromYaml }}
+{{- $dotdcDashboardsVersion := "3.3.0" }}
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
@@ -269,19 +270,62 @@ spec:
     grafana:
       enabled: true
       fullnameOverride: grafana
-      defaultDashboardsEnabled: true
+      # Keep the old dotdc/Loki/Falco dashboards instead of the upstream set;
+      # the chart's generated init container downloads them into Grafana's PVC.
+      defaultDashboardsEnabled: false
       admin:
         existingSecret: grafana-admin-secret
       envFromSecret: grafana-oidc-secret
+      dashboardProviders:
+        dashboardproviders.yaml:
+          apiVersion: 1
+          providers:
+            - name: kubernetes
+              orgId: 1
+              folder: ""
+              type: file
+              disableDeletion: true
+              editable: true
+              options:
+                path: /var/lib/grafana/dashboards/kubernetes
+            - name: falco
+              orgId: 1
+              folder: "Falco"
+              type: file
+              disableDeletion: false
+              editable: true
+              options:
+                path: /var/lib/grafana/dashboards/falco
+      dashboards:
+        kubernetes:
+          k8s-system-api-server:
+            url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-system-api-server.json
+          k8s-system-coredns:
+            url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-system-coredns.json
+          k8s-views-global:
+            url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-views-global.json
+          k8s-views-namespaces:
+            url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-views-namespaces.json
+          k8s-views-nodes:
+            url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-views-nodes.json
+          k8s-views-pods:
+            url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-views-pods.json
+          loki-kubernetes-logs:
+            url: https://grafana.com/api/dashboards/15141/revisions/1/download
+            datasource:
+              - name: DS_LOKI
+                value: Loki
+        falco:
+          falco-drilldown:
+            url: https://grafana.com/api/dashboards/24355/revisions/1/download
+            datasource:
+              - name: DS_PROMETHEUS
+                value: prometheus
+              - name: PROMETHEUS-DATA-SOURCE
+                value: prometheus
       sidecar:
         dashboards:
-          # resourceName filtering only applies when the sidecar does not
-          # search ALL namespaces; every dashboard ConfigMap lives in base.
-          searchNamespace: [base]
-          # Load only node/pod resource dashboards plus the repo-owned logs
-          # dashboard; ignore the rest of the upstream dashboard ConfigMaps.
-          resource: configmap
-          resourceName: "configmap/kube-prometheus-stack-nodes,configmap/kube-prometheus-stack-k8s-resources-node,configmap/kube-prometheus-stack-k8s-resources-pod,configmap/kubernetes-logs"
+          enabled: false
         datasources:
           alertmanager:
             enabled: false

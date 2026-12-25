@@ -85,12 +85,13 @@ Do not re-enable the K3s Traefik addon or add a ClusterRole.
   and check rule/alert health in Prometheus/Alertmanager. Run
   `bash scripts/apply-observability-crds.sh` before an observability chart bump
   that changes operator CRDs. See [Observability reference](../reference/observability.md).
-- **Grafana dashboards:** the sidecar allowlist in
-  `kube-prometheus-stack.yaml` loads only three upstream node/pod resource
-  dashboards and the repo-owned `chart/files/dashboards/kubernetes-logs.json`
-  (`kubernetes-logs` ConfigMap). After a kube-prometheus-stack bump, confirm
-  the allowlisted ConfigMap names still exist and update them if upstream
-  renamed any. All Loki chart dashboards are disabled.
+- **Grafana dashboards:** edit `grafana.dashboardProviders`/`grafana.dashboards`
+  in `kube-prometheus-stack.yaml`; the chart-generated init container downloads
+  the pinned dotdc, Loki logs and Falco dashboards on Grafana pod start.
+  Renovate tracks `dotdcDashboardsVersion` and the Grafana.com revision URLs
+  under the existing custom managers. Removing an entry can leave its old JSON
+  in `/var/lib/grafana/dashboards/{kubernetes,falco}` on the Grafana PVC; clean
+  it if needed. All upstream and Loki chart dashboards remain disabled.
 - **Falco exceptions:** use the `falco-exception-triage` skill/playbook; keep
   exceptions narrow and path/target-scoped.
 - **Docker cleanup:** keep `targets/vps0/docker-prune` installed on vps0;
