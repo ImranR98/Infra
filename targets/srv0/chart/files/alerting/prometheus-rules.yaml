@@ -86,8 +86,8 @@ groups:
     rules:
       - alert: FalcoDetectionDegraded
         expr: >-
-          absent(up{job="falco"})
-          or (up{job="falco"} == 0)
+          absent(up{job="falco-metrics"})
+          or (up{job="falco-metrics"} == 0)
           or (sum by (namespace, pod) (rate(falcosecurity_scap_n_drops_total[10m])) > 0)
         for: 15m
         labels:
