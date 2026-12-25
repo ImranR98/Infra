@@ -147,8 +147,6 @@ spec:
     - port: metrics
       path: /metrics
       interval: 30s
-      # busybox httpd omits Content-Type; Prometheus 3 needs a fallback.
-      fallbackScrapeProtocol: PrometheusText0.0.4
 ---
 # Allow Prometheus (base) to scrape :9101.
 apiVersion: networking.k8s.io/v1

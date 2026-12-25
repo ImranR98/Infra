@@ -175,6 +175,9 @@ spec:
         scrapeClasses:
           - name: cluster-labels
             default: true
+            # busybox httpd (infra-health-exporter) omits Content-Type;
+            # Prometheus 3 needs a text fallback for that scrape.
+            fallbackScrapeProtocol: PrometheusText0.0.4
             relabelings:
               - targetLabel: cluster
                 replacement: k3s
