@@ -100,10 +100,9 @@ spec:
       rulesCountersEnabled: true
       kernelEventCountersEnabled: true
 
-    # Prometheus scrapes the falco-metrics Service via a static job; no
-    # ServiceMonitor/Prometheus Operator.
+    # Prometheus Operator discovers the falco-metrics Service.
     serviceMonitor:
-      create: false
+      create: true
 
     {{- include "infra.resources" (dict "tier" "large" "cpuLimit" "1") | nindent 4 }}
 ---

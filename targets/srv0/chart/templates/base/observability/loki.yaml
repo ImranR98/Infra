@@ -1,4 +1,13 @@
-# Loki chart CR and storage.
+# Loki chart CR, storage, monitoring integration and local ruler rules.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-rules
+  namespace: base
+data:
+  falco.yaml: |
+{{ .Files.Get "files/alerting/loki-rules.yaml" | indent 4 }}
 ---
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
@@ -14,8 +23,8 @@ spec:
   version: 22.6.1
   valuesContent: |-
     deploymentMode: SingleBinary
-    # Loki only needs configmap/secret access for the optional rules sidecar.
-    # No Loki rules are used here, so disable that sidecar and all API access.
+    # Loki is not a Kubernetes client; the ruler uses local files mounted from
+    # the loki-rules ConfigMap.
     rbac:
       namespaced: true
     serviceAccount:
@@ -41,6 +50,17 @@ spec:
         storageClass: nfs-apps
         accessModes:
           - ReadWriteMany
+      extraVolumes:
+        - name: loki-rules
+          configMap:
+            name: loki-rules
+            items:
+              - key: falco.yaml
+                path: fake/falco.yaml
+      extraVolumeMounts:
+        - name: loki-rules
+          mountPath: /etc/loki/rules
+          readOnly: true
     # Chart validation: scalable targets must stay at 0 replicas while
     # singleBinary.replicas > 0 (the defaults are non-zero).
     backend:
@@ -49,8 +69,7 @@ spec:
       replicas: 0
     write:
       replicas: 0
-    # No canary/gateway: Fluent Bit and Grafana talk to
-    # the loki Service directly.
+    # No canary/gateway: Alloy and Grafana talk to the loki Service directly.
     lokiCanary:
       enabled: false
     test:
@@ -87,6 +106,14 @@ spec:
         retention_enabled: true
         retention_delete_delay: 2h
         delete_request_store: filesystem
+      rulerConfig:
+        storage:
+          type: local
+          local:
+            directory: /etc/loki/rules
+        rule_path: /var/loki/ruler-tmp
+        alertmanager_url: http://kube-prometheus-stack-alertmanager.base.svc.cluster.local:9093
+        enable_alertmanager_v2: true
       limits_config:
         # 180 days of logs, matching Prometheus; the compactor enforces this
         # against the object store. The 10Gi volume holds ~4GiB at this rate.
@@ -107,13 +134,20 @@ spec:
       enabled: false
     resultsCache:
       enabled: false
-    # Chart-bundled mixin dashboards/SM/PrometheusRules are disabled: the
-    # minimal stack keeps no ServiceMonitor/PrometheusRule CRs anywhere, logs
-    # are browsed in Grafana Explore and the kubernetes-logs dashboard.
     monitoring:
-      dashboards:
-        enabled: false
       serviceMonitor:
-        enabled: false
+        enabled: true
       rules:
-        enabled: false
+        enabled: true
+      alerts:
+        enabled: true
+      dashboards:
+        enabled: true
+        # Dashboards for components/object stores not used by this
+        # single-binary filesystem deployment would show empty panels.
+        loki-bloom-build:
+          enabled: false
+        loki-bloom-gateway:
+          enabled: false
+        loki-thanos-object-storage:
+          enabled: false

@@ -1,0 +1,55 @@
+# Alloy log collection via the upstream Kubernetes Monitoring chart.
+# Only pod logs are collected; metrics stay native in kube-prometheus-stack
+# and per-event notifications stay in the dedicated Vector pipeline.
+---
+{{- $alloyResources := include "infra.resources" (dict "tier" "medium") | fromYaml }}
+{{- $alloyOperatorResources := include "infra.resources" (dict "tier" "small") | fromYaml }}
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: k8s-monitoring
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  chart: k8s-monitoring
+  repo: https://grafana.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: {{ .Values.platform.network.namespaces.platform }}
+  createNamespace: false
+  version: 4.6.4
+  valuesContent: |-
+    cluster:
+      name: k3s
+
+    destinations:
+      loki:
+        type: loki
+        url: http://loki.base.svc.cluster.local:3100/loki/api/v1/push
+
+    # Only logs are in scope. Metrics are scraped natively by Prometheus,
+    # exporters are owned by kube-prometheus-stack, and Vector handles
+    # per-event notifications.
+    selfReporting:
+      enabled: false
+    clusterMetrics:
+      enabled: false
+    hostMetrics:
+      enabled: false
+    clusterEvents:
+      enabled: false
+    nodeLogs:
+      enabled: false
+    podLogsViaKubernetesApi:
+      enabled: true
+      collector: alloy-logs
+      labels:
+        app: app.kubernetes.io/name
+      discoveryMethod: all
+    collectors:
+      alloy-logs:
+        presets: [clustered, deployment]
+        alloy:
+          resources:
+{{ toYaml $alloyResources.resources | indent 12 }}
+    alloy-operator:
+      resources:
+{{ toYaml $alloyOperatorResources.resources | indent 8 }}

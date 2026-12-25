@@ -42,7 +42,7 @@ restarts.
   (`helm list`/`helm get`) is also unavailable because Helm stores releases in
   Secrets; local `helm template`/lint still works.
 - Read-only observability endpoints are available inside the cluster:
-  - Prometheus: `http://prometheus.base.svc.cluster.local:9090`
+  - Prometheus: `http://kube-prometheus-stack-prometheus.base.svc.cluster.local:9090`
   - Loki: `http://loki.base.svc.cluster.local:3100`
   - Grafana: `http://grafana.base.svc.cluster.local` using the read-only
     Viewer token in `$GRAFANA_TOKEN` (`Authorization: Bearer $GRAFANA_TOKEN`).

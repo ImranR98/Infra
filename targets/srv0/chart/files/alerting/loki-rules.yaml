@@ -1,0 +1,32 @@
+groups:
+  - name: falco
+    interval: 1m
+    rules:
+      - alert: FalcoCriticalEvent
+        expr: |
+          sum by (namespace, pod, rule_name, proc_name) (
+            count_over_time({namespace="platform", app="falco", container="falco"}
+              | json
+              | priority=~"Emergency|Alert|Critical|Error"
+              | label_format namespace=output_fields_k8s_ns_name, pod=output_fields_k8s_pod_name, rule_name=rule, proc_name=output_fields_proc_name
+              [5m])
+          )
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Falco {{ $labels.rule_name }} in {{ $labels.namespace }}/{{ $labels.pod }}{{ if $labels.proc_name }} ({{ $labels.proc_name }}){{ end }}'
+      - alert: FalcoWarningEvent
+        expr: |
+          sum by (namespace, pod, rule_name, proc_name) (
+            count_over_time({namespace="platform", app="falco", container="falco"}
+              | json
+              | priority="Warning"
+              | label_format namespace=output_fields_k8s_ns_name, pod=output_fields_k8s_pod_name, rule_name=rule, proc_name=output_fields_proc_name
+              [5m])
+          )
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Falco warning {{ $labels.rule_name }} in {{ $labels.namespace }}/{{ $labels.pod }}{{ if $labels.proc_name }} ({{ $labels.proc_name }}){{ end }}'

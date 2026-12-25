@@ -1,0 +1,159 @@
+groups:
+  - name: infra-node
+    rules:
+      - alert: NodeIoPressure
+        expr: rate(node_pressure_io_waiting_seconds_total[5m]) > bool 0.2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Node {{ $labels.node }} is waiting on I/O more than 20% of the time'
+      - alert: FilesystemSpaceLow
+        expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < bool 15
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Root filesystem on {{ $labels.node }} is under 15% free'
+      - alert: NodeUnhealthy
+        expr: >-
+          (kube_node_status_condition{condition="Ready",status="true"} < bool 1)
+          or (kube_node_status_condition{condition=~"MemoryPressure|DiskPressure|PIDPressure",status="true"} == bool 1)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Node {{ $labels.node }} is NotReady or under memory/disk/PID pressure'
+  - name: infra-storage
+    rules:
+      - alert: PVCProblem
+        expr: >-
+          (kube_persistentvolumeclaim_status_phase{phase="Lost"} == bool 1)
+          or (kube_persistentvolumeclaim_status_phase{phase="Pending"} == bool 1)
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is Lost or Pending'
+  - name: infra-certs
+    rules:
+      - alert: CertificateUnhealthy
+        expr: >-
+          (certmanager_certificate_ready_status{condition="False"} > bool 0)
+          or ((certmanager_certificate_expiration_timestamp_seconds - time()) < bool 1814400)
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Certificate {{ $labels.namespace }}/{{ $labels.name }} is not Ready or expires within 21 days'
+  - name: infra-jobs
+    rules:
+      - alert: RenovateDailyJobUnhealthy
+        expr: |
+          (
+            (kube_job_status_failed{namespace="base",job_name=~"renovate-.*"} > bool 0)
+            and on(namespace, job_name)
+              (kube_job_status_active{namespace="base",job_name=~"renovate-.*"} == bool 0)
+            unless on(namespace, job_name)
+              (kube_job_status_completion_time{namespace="base",job_name=~"renovate-.*"} > bool 0)
+          )
+          or (time() - kube_cronjob_status_last_successful_time{cronjob="renovate"} > bool 93600)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Renovate job {{ $labels.namespace }}/{{ if $labels.job_name }}{{ $labels.job_name }}{{ else }}{{ $labels.cronjob }}{{ end }} failed or has not succeeded in 26 hours'
+      - alert: D4TAScheduledTaskFailed
+        expr: >-
+          absent(d4ta_jobs_task_last_run_ok{task=~"State Backups|YTMusic.*|Wine Game Saves"})
+          or d4ta_jobs_task_last_run_ok{task=~"State Backups|YTMusic.*|Wine Game Saves"} < bool 1
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'D4TA task {{ if $labels.task }}{{ $labels.task }}{{ else }}(unknown){{ end }} reported a failed last run'
+      - alert: D4TATaskStale
+        expr: >-
+          (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="State Backups"} > bool 172800)
+          or (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="YTMusic Downloads"} > bool 172800)
+          or (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="Wine Game Saves"} > bool 691200)
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'D4TA task {{ if $labels.task }}{{ $labels.task }}{{ else }}(unknown){{ end }} has not completed within its expected window'
+  - name: infra-security
+    rules:
+      - alert: FalcoDetectionDegraded
+        expr: >-
+          absent(up{job="falco"})
+          or ((1 - up{job="falco"}) > bool 0)
+          or (sum by (namespace, pod) (rate(falcosecurity_scap_n_drops_total[10m])) > bool 0)
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Falco detection is degraded on {{ if $labels.pod }}{{ $labels.pod }}{{ else }}falco{{ end }} (metrics missing, scrape down, or event drops)'
+  - name: infra-workloads
+    rules:
+      - alert: WorkloadUnavailable
+        expr: |
+          (
+            (kube_deployment_status_replicas_available{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
+             /
+             kube_deployment_spec_replicas{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}) < bool 1
+          )
+          and on(namespace, deployment)
+            (kube_deployment_spec_replicas{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} > bool 0)
+          unless on(namespace, deployment)
+            kube_deployment_spec_paused{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == 1
+          or
+          (
+            (kube_statefulset_status_replicas_ready{namespace=~"apps|apps-privileged|base|platform"}
+             /
+             kube_statefulset_replicas{namespace=~"apps|apps-privileged|base|platform"}) < bool 1
+          )
+          and on(namespace, statefulset)
+            (kube_statefulset_replicas{namespace=~"apps|apps-privileged|base|platform"} > bool 0)
+          or
+          (
+            (kube_daemonset_status_number_ready{namespace=~"apps|apps-privileged|base|kube-system|platform"}
+             /
+             kube_daemonset_status_desired_number_scheduled{namespace=~"apps|apps-privileged|base|kube-system|platform"}) < bool 1
+          )
+          and on(namespace, daemonset)
+            (kube_daemonset_status_desired_number_scheduled{namespace=~"apps|apps-privileged|base|kube-system|platform"} > bool 0)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ if $labels.deployment }}Deployment {{ $labels.namespace }}/{{ $labels.deployment }}{{ else if $labels.statefulset }}StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }}{{ else }}DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }}{{ end }} has fewer ready replicas/pods than desired'
+      - alert: KubeContainerProblem
+        expr: |
+          (
+            kube_pod_container_status_waiting_reason{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade",reason=~"CrashLoopBackOff|ImagePullBackOff|ErrImagePull|InvalidImageName|CreateContainerConfigError|CreateContainerError"} == bool 1
+            unless on(namespace, pod)
+              kube_pod_owner{owner_kind="Job",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
+          )
+          or (
+            increase(kube_pod_container_status_restarts_total{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}[15m]) > bool 3
+            unless on(namespace, pod)
+              kube_pod_owner{owner_kind="Job",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
+          )
+          or (
+            kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == bool 1
+            and on(namespace, pod, container)
+              (time() - kube_pod_container_status_last_terminated_timestamp{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} < bool 3600)
+          )
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Container {{ $labels.namespace }}/{{ $labels.pod }}/{{ $labels.container }} is crash-looping, restarting repeatedly, or was OOM-killed'
+      - alert: KubePodUnschedulable
+        expr: kube_pod_status_unschedulable{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == bool 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Pod {{ $labels.namespace }}/{{ $labels.pod }} is unschedulable; check node resources, affinity, and taints'

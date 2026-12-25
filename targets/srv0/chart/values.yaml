@@ -22,9 +22,9 @@ frigate:
 # them; machine-specific paths, claims and the ingress host live in the
 # gitignored config file (see the D4TA section there).
 d4ta:
-  # Prometheus scrapes FL0W directly via a static job (no Prometheus Operator).
+  # Prometheus Operator discovers FL0W via its PodMonitor.
   podMonitor:
-    enabled: false
+    enabled: true
   # FL0W mounts host app-data paths for backups. Some backing PVC directories
   # (microVM/local-apps) carry SELinux MCS categories, so the root backup pod
   # needs the full category range to read them (see AR-12).

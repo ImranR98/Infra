@@ -40,12 +40,12 @@ spec:
       image:
         repository: quay.io/jetstack/cert-manager-acmesolver
         tag: v1.22.0
-    # Expose controller metrics; Prometheus scrapes the three metrics
-    # Services via a static job (no ServiceMonitor/Operator needed).
+    # Expose controller metrics and let Prometheus Operator discover the
+    # controller, cainjector and webhook Services.
     prometheus:
       enabled: true
       servicemonitor:
-        enabled: false
+        enabled: true
 ---
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer

@@ -40,7 +40,11 @@ spec:
           podSelector:
             matchLabels:
               app: d4ta-home
-        # Grafana alert notifications (webhook contact point).
+        # Alertmanager webhook notifications (?template=alertmanager).
+        - podSelector:
+            matchLabels:
+              app: alertmanager
+        # Grafana alert notifications (legacy contact point, if enabled).
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: grafana

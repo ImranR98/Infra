@@ -102,16 +102,43 @@ spec:
         - protocol: TCP
           port: 6443
 ---
-# Fluent Bit (platform) pushes pod logs to the base Loki store.
+# Alloy logs (platform) pushes pod logs to the base Loki store.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-fluent-bit-to-loki-egress
+  name: allow-alloy-logs-to-loki-egress
   namespace: {{ .Values.platform.network.namespaces.platform }}
 spec:
   podSelector:
-    matchLabels:
-      app.kubernetes.io/name: fluent-bit
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [alloy, alloy-logs]
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: loki
+      ports:
+        - protocol: TCP
+          port: 3100
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-alloy-instance-to-loki-egress
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/instance
+        operator: In
+        values: [k8s-monitoring-alloy-logs, alloy-logs]
   policyTypes:
     - Egress
   egress:

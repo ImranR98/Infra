@@ -124,6 +124,8 @@ kind: Service
 metadata:
   name: infra-health-exporter
   namespace: {{ .Values.platform.network.namespaces.platform }}
+  labels:
+    app: infra-health-exporter
 spec:
   selector:
     app: infra-health-exporter
@@ -131,6 +133,22 @@ spec:
     - name: metrics
       port: 9101
       targetPort: metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: infra-health-exporter
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  selector:
+    matchLabels:
+      app: infra-health-exporter
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      # busybox httpd omits Content-Type; Prometheus 3 needs a fallback.
+      fallbackScrapeProtocol: PrometheusText0.0.4
 ---
 # Allow Prometheus (base) to scrape :9101.
 apiVersion: networking.k8s.io/v1

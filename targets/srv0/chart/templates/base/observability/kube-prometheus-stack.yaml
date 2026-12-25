@@ -1,0 +1,303 @@
+# kube-prometheus-stack: Prometheus Operator, Prometheus, Alertmanager,
+# Grafana, kube-state-metrics, node-exporter and the upstream Kubernetes
+# dashboards/rules.
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-admin-secret
+  namespace: base
+type: Opaque
+stringData:
+  admin-user: admin
+  admin-password: {{ .Values.grafana.adminPassword | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-oidc-secret
+  namespace: base
+type: Opaque
+stringData:
+  GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: {{ .Values.authelia.oidcClients.grafana.clientSecret | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: alertmanager-ntfy
+  namespace: base
+type: Opaque
+stringData:
+  token: {{ .Values.ntfy.writeOnlyAccountToken | quote }}
+---
+{{- $promResources := include "infra.resources" (dict "tier" "xlarge" "cpuLimit" "1") | fromYaml }}
+{{- $grafanaResources := include "infra.resources" (dict "tier" "large") | fromYaml }}
+{{- $alertmanagerResources := include "infra.resources" (dict "tier" "small") | fromYaml }}
+{{- $operatorResources := include "infra.resources" (dict "tier" "small") | fromYaml }}
+{{- $reloaderResources := include "infra.resources" (dict "tier" "tiny") | fromYaml }}
+{{- $ksmResources := include "infra.resources" (dict "tier" "small") | fromYaml }}
+{{- $nodeExporterResources := include "infra.resources" (dict "tier" "small") | fromYaml }}
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: kube-prometheus-stack
+  namespace: base
+spec:
+  chart: kube-prometheus-stack
+  repo: https://prometheus-community.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: base
+  createNamespace: false
+  version: 96.9.5
+  valuesContent: |-
+    crds:
+      enabled: true
+
+    # K3s runs these control-plane components inside the k3s server process,
+    # without the standard in-cluster scrape endpoints. Disable both their
+    # ServiceMonitors and their bundled dashboards/rules.
+    kubeEtcd:
+      enabled: false
+    kubeControllerManager:
+      enabled: false
+    kubeScheduler:
+      enabled: false
+    kubeProxy:
+      enabled: false
+    nodeExporter:
+      operatingSystems:
+        aix:
+          enabled: false
+        darwin:
+          enabled: false
+        linux:
+          enabled: true
+    windowsMonitoring:
+      enabled: false
+
+    # KSM and node-exporter stay in platform (where the privileged node
+    # exporter security context is allowed) and keep their existing names.
+    kube-state-metrics:
+      fullnameOverride: kube-state-metrics
+      namespaceOverride: {{ .Values.platform.network.namespaces.platform }}
+      collectorsExclude:
+        - secrets
+      prometheus:
+        monitor:
+          enabled: true
+      resources:
+{{ toYaml $ksmResources.resources | indent 8 }}
+
+    prometheus-node-exporter:
+      fullnameOverride: node-exporter
+      namespaceOverride: {{ .Values.platform.network.namespaces.platform }}
+      prometheusScrape: false
+      service:
+        annotations:
+          prometheus.io/scrape: "false"
+      prometheus:
+        monitor:
+          enabled: true
+          jobLabel: jobLabel
+      tolerations:
+        - operator: Exists
+      # Match the existing pod-network exporter hardening: root + spc_t +
+      # SYS_PTRACE are needed to read host filesystem metrics under SELinux.
+      hostNetwork: false
+      securityContext:
+        runAsNonRoot: false
+        runAsUser: 0
+        runAsGroup: 0
+        fsGroup: 0
+        seLinuxOptions:
+          type: spc_t
+      containerSecurityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+          add: [SYS_PTRACE]
+        seccompProfile:
+          type: RuntimeDefault
+      resources:
+{{ toYaml $nodeExporterResources.resources | indent 8 }}
+
+    prometheusOperator:
+      # Base has deny-all ingress and no explicit apiserver -> operator
+      # webhook rule; skip the admission webhook (PrometheusRule CRs are
+      # validated by kubeconform/local checks). Keep operator TLS off so no
+      # certgen job/secret is required.
+      tls:
+        enabled: false
+      admissionWebhooks:
+        enabled: false
+      resources:
+{{ toYaml $operatorResources.resources | indent 8 }}
+      prometheusConfigReloader:
+        resources:
+{{ toYaml $reloaderResources.resources | indent 10 }}
+
+    prometheus:
+      enabled: true
+      service:
+        port: 9090
+      prometheusSpec:
+        retention: 180d
+        scrapeInterval: 60s
+        evaluationInterval: 30s
+        podMetadata:
+          labels:
+            app: prometheus
+        # Discover ServiceMonitors/PodMonitors/PrometheusRules in the namespaces
+        # that hold this stack and the platform/app exporters.
+        serviceMonitorSelectorNilUsesHelmValues: false
+        podMonitorSelectorNilUsesHelmValues: false
+        probeSelectorNilUsesHelmValues: false
+        ruleSelectorNilUsesHelmValues: false
+        scrapeConfigSelectorNilUsesHelmValues: false
+        serviceMonitorNamespaceSelector:
+          matchExpressions:
+            - key: kubernetes.io/metadata.name
+              operator: In
+              values: [base, platform, apps-privileged, apps]
+        podMonitorNamespaceSelector:
+          matchExpressions:
+            - key: kubernetes.io/metadata.name
+              operator: In
+              values: [base, platform, apps-privileged, apps]
+        ruleNamespaceSelector:
+          matchExpressions:
+            - key: kubernetes.io/metadata.name
+              operator: In
+              values: [base, platform]
+        # Upstream dashboards/rules key on cluster; apply it to every scrape
+        # target so all panels and recording rules share the same series.
+        scrapeClasses:
+          - name: cluster-labels
+            default: true
+            relabelings:
+              - targetLabel: cluster
+                replacement: k3s
+                action: replace
+              - targetLabel: k8s_cluster_name
+                replacement: k3s
+                action: replace
+        resources:
+{{ toYaml $promResources.resources | indent 10 }}
+        storageSpec:
+          volumeClaimTemplate:
+            spec:
+              storageClassName: nfs-apps
+              accessModes:
+                - ReadWriteMany
+              resources:
+                requests:
+                  storage: 100Gi
+
+    alertmanager:
+      enabled: true
+      alertmanagerSpec:
+        replicas: 1
+        retention: 120h
+        podMetadata:
+          labels:
+            app: alertmanager
+        resources:
+{{ toYaml $alertmanagerResources.resources | indent 10 }}
+        secrets:
+          - alertmanager-ntfy
+        storage:
+          volumeClaimTemplate:
+            spec:
+              storageClassName: local-apps
+              accessModes:
+                - ReadWriteOnce
+              resources:
+                requests:
+                  storage: 1Gi
+      tplConfig: true
+      stringConfig: |
+        global:
+          resolve_timeout: 5m
+        route:
+          receiver: ntfy
+          group_by: [alertname, namespace]
+          group_wait: 30s
+          group_interval: 5m
+          repeat_interval: 4h
+        receivers:
+          - name: ntfy
+            webhook_configs:
+              - url: "http://ntfy.base.svc.cluster.local:3000/{{ .Values.platform.target }}_services_notifications?template=alertmanager"
+                send_resolved: true
+                http_config:
+                  authorization:
+                    type: Bearer
+                    credentials_file: /etc/alertmanager/secrets/alertmanager-ntfy/token
+
+    grafana:
+      enabled: true
+      fullnameOverride: grafana
+      defaultDashboardsEnabled: true
+      admin:
+        existingSecret: grafana-admin-secret
+      envFromSecret: grafana-oidc-secret
+      service:
+        type: ClusterIP
+        port: 80
+        targetPort: 3000
+      serviceMonitor:
+        enabled: true
+      persistence:
+        enabled: true
+        type: pvc
+        storageClassName: local-apps
+        accessModes:
+          - ReadWriteOnce
+        size: 5Gi
+      resources:
+{{ toYaml $grafanaResources.resources | indent 8 }}
+      grafana.ini:
+        analytics:
+          check_for_updates: true
+        auth:
+          disable_login_form: true
+        auth.generic_oauth:
+          enabled: true
+          name: Authelia
+          client_id: grafana
+          scopes: openid profile email groups
+          auth_url: https://auth.{{ .Values.platform.domain }}/api/oidc/authorization
+          token_url: https://auth.{{ .Values.platform.domain }}/api/oidc/token
+          api_url: https://auth.{{ .Values.platform.domain }}/api/oidc/userinfo
+          use_pkce: true
+          allow_sign_up: true
+          # Roles are assigned once in Grafana; login never overwrites them.
+          skip_org_role_sync: true
+        log:
+          mode: console
+        paths:
+          data: /var/lib/grafana/
+          logs: /var/log/grafana
+          plugins: /var/lib/grafana/plugins
+          provisioning: /etc/grafana/provisioning
+        plugins:
+          preinstall_auto_update: "false"
+        server:
+          domain: ""
+          http_addr: 0.0.0.0
+          root_url: https://grafana.{{ .Values.platform.domain }}
+        unified_alerting:
+          enabled: true
+        unified_storage:
+          index_path: /var/lib/grafana-search/bleve
+      additionalDataSources:
+        - name: Loki
+          type: loki
+          uid: loki
+          url: http://loki.base.svc.cluster.local:3100
+          access: proxy
+          isDefault: false
+          editable: false
+          jsonData:
+            maxLines: 1000

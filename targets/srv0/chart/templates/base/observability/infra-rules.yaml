@@ -1,0 +1,9 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: infra-custom-alerts
+  namespace: base
+  labels:
+    release: kube-prometheus-stack
+spec:
+{{ .Files.Get "files/alerting/prometheus-rules.yaml" | indent 2 }}
