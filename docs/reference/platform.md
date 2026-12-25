@@ -73,7 +73,7 @@ CRs, so an outer Helm release completing is not the end of the rollout.
 |---|---|---|
 | `base` | `baseline` | cert-manager, Authelia, Grafana, Prometheus, Loki, ntfy, egress-proxy, Renovate |
 | `apps` | `baseline` | baseline-compliant app workloads |
-| `platform` | `privileged` | nfs-server, Falco, generic device plugin, remote-access VPN, infra-health-exporter, CrowdSec, KSM/node-exporter/Fluent Bit, local-path provisioner |
+| `platform` | `privileged` | nfs-server, Falco, generic device plugin, remote-access VPN, infra-health-exporter, CrowdSec, KSM/node-exporter/Alloy logs/Vector, local-path provisioner |
 | `apps-privileged` | `privileged` | D4TA, Home Assistant, FileBrowser, Frigate, Mosquitto, OpenCanary, OpenCode sandbox, qBittorrent, Syncthing |
 | `edge` | `privileged` | Traefik (hostPorts), edge TLS certificate, routes, middlewares, rate limits |
 | `kube-system`, `system-upgrade` | `privileged` | system workloads and upgrade Jobs |
@@ -178,9 +178,11 @@ and [vps0 Compose README](../../targets/vps0/compose/README.md).
 
 ## Observability stack
 
-KSM and node-exporter run from their official prometheus-community charts and
-Fluent Bit ships pod logs in `platform`; Prometheus scrapes natively with a
-discovery-only ClusterRole. Prometheus/Loki keep 180 days on `nfs-apps`; Grafana
-evaluates alert rules; Falco/OpenCanary are separate detection systems. See
-[Observability reference](observability.md) and
-[decision 0018](../decisions/0018-native-prometheus-and-fluent-bit.md).
+`kube-prometheus-stack` runs the Prometheus Operator, Prometheus, Alertmanager,
+Grafana, KSM and node-exporter; Alloy logs (`k8s-monitoring`) ships pod logs to
+Loki; Vector handles per-event ntfy notifications. Prometheus keeps 90 days on
+local-apps and Loki 180 days on `nfs-apps`; Alertmanager and Loki ruler route
+alerts to ntfy; Falco/OpenCanary are separate detection systems. See
+[Observability reference](observability.md),
+[decision 0023](../decisions/0023-operator-observability-stack.md), and
+[decision 0022](../decisions/0022-vector-log-notifications.md).

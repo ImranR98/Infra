@@ -57,10 +57,10 @@ Key boundaries:
 
 - `edge` Traefik is allowed into app/base/platform Services; app namespaces
   allow only Traefik (plus specific in-cluster callers).
-- `base/ntfy` explicitly allows the internal publishers (Grafana, Vector, D4TA
-  home, Renovate, VPN notifier); a selector without a namespace selector only
-  matches the policy's own namespace.
-- Platform services (Prometheus/Loki, KSM, node-exporter, Fluent Bit, Falco
+- `base/ntfy` explicitly allows the internal publishers (Alertmanager, Vector,
+  Grafana, D4TA home, Renovate, VPN notifier); a selector without a namespace
+  selector only matches the policy's own namespace.
+- Platform services (Prometheus/Loki, KSM, node-exporter, Alloy logs, Falco
   metrics, VPN DNS) have narrow source selectors.
 - HostNetwork apps and OpenCanary are outside CNI policy and rely on host
   firewall/explicit rules.
@@ -80,7 +80,7 @@ only named allows.
   or proxy), apiserver, and `base/ntfy`; app-to-app acceptance is decided by
   the destination ingress policy. Do **not** restore broad `10.42/10.43` egress.
 - **`platform`:** the monitoring/infrastructure paths needed by NFS, DNS,
-  CrowdSec, Fluent Bit, Vector, and health probes.
+  CrowdSec, Alloy logs, Vector, and health probes.
 - Exceptions are explicit and narrow: hostNetwork Syncthing, OpenCanary,
   Linkwarden's monolith fallback, D4TA blocker/agents, and similar entries each
   have their own policy. See the table in the reference.

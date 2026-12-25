@@ -23,11 +23,12 @@ the [guided tour](../guide/00-start-here.md).
 | [0015](0015-least-privilege-secret-readers.md) | No broad Secret-reading controllers | [Observability](../guide/07-observability-and-alerting.md) |
 | [0016](0016-renovate-and-image-policy.md) | App updates can auto-merge; Infra updates stay manual | [Repo and deploy](../guide/01-repo-config-and-deploy.md) |
 | [0017](0017-public-exposure-mtu-and-notifications.md) | Static 1280 MTU and deliberate VPN/tunnel notifications | [Tunnels and VPN](../guide/05-tunnels-and-remote-access.md) |
-| [0018](0018-native-prometheus-and-fluent-bit.md) | Native Prometheus scraping and Fluent Bit replace Alloy | [Observability](../guide/07-observability-and-alerting.md) |
+| [0018](0018-native-prometheus-and-fluent-bit.md) | Superseded by 0023; native Prometheus/Fluent Bit | [Observability](../guide/07-observability-and-alerting.md) |
 | [0019](0019-open-webui-on-bigpc.md) | Open WebUI runs on bigpc beside llama.cpp | [Apps](../reference/apps.md) |
 | [0020](0020-opencode-sandbox.md) | OpenCode sandbox microVM; read-only host config export; edge pairing without a relay | [Apps](../reference/apps.md) |
 | [0021](0021-opencode-cluster-access-and-emulator.md) | OpenCode read-only cluster access and on-demand KVM emulator | [Apps](../reference/apps.md) |
 | [0022](0022-vector-log-notifications.md) | Vector replaces Logtfy for per-event log notifications | [Observability](../guide/07-observability-and-alerting.md) |
+| [0023](0023-operator-observability-stack.md) | Operator-based kube-prometheus-stack + Alloy logs + Loki ruler alerting, Vector kept for per-event ntfy | [Observability](../guide/07-observability-and-alerting.md) |
 
 Accepted risks live separately in the [Security reference](../reference/security.md);
 decision records link to them rather than duplicating the risk register.

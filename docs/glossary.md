@@ -120,13 +120,13 @@ grouped by topic; follow the linked chapters for how they fit together.
 
 ## Observability and operations
 
-- **Fluent Bit** — lightweight log collector that tails pod logs into Loki.
-- **Prometheus** — metrics time-series database.
+- **Alloy** — Grafana observability collector; here k8s-monitoring runs logs-only Alloy to ship pod logs into Loki.
+- **Prometheus** — metrics time-series database and native scraper, deployed by kube-prometheus-stack.
 - **Loki** — log aggregation store.
 - **Grafana** — dashboards and unified alerting.
-- **Alertmanager** — Prometheus alert router; disabled here in favor of Grafana.
+- **Alertmanager** — Prometheus/Alertmanager alert router used for alert notifications.
 - **ntfy** — self-hosted notification service, with public `ntfy.sh` fallback topics.
-- **Vector** — open-source observability pipeline that watches selected logs on `srv0`/`vps0` and sends per-event ntfy notifications.
+- **Vector** — open-source observability pipeline used only for per-event log→ntfy notifications on `srv0`/`vps0`.
 - **OpenCanary** — honeypot service that alerts on probes.
 - **Uptime Kuma** — external watchdog on `vps0`.
 - **Renovate** — automated dependency/update PR bot.

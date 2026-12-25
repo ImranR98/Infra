@@ -80,10 +80,11 @@ Do not re-enable the K3s Traefik addon or add a ClusterRole.
 - **NFS changes:** static PVs are immutable; stale hard mounts may need client
   restarts. Test subdirectory mounts first and follow the checklist in
   [Backup and restore](backup-and-restore.md#after-storage-or-restore-changes).
-- **Alerting:** edit `targets/srv0/chart/files/alerting/grafana-rules.yaml` or
-  `grafana-policies.yaml`, deploy `srv0`, and check rule health. File
-  provisioning does not prune removed rules from an existing Grafana DB; delete
-  old UIDs once. See [Observability reference](../reference/observability.md).
+- **Alerting:** edit `targets/srv0/chart/files/alerting/prometheus-rules.yaml`
+  (Prometheus rules) or `loki-rules.yaml` (Loki ruler/Falco), deploy `srv0`,
+  and check rule/alert health in Prometheus/Alertmanager. Run
+  `bash scripts/apply-observability-crds.sh` before an observability chart bump
+  that changes operator CRDs. See [Observability reference](../reference/observability.md).
 - **Falco exceptions:** use the `falco-exception-triage` skill/playbook; keep
   exceptions narrow and path/target-scoped.
 - **Docker cleanup:** keep `targets/vps0/docker-prune` installed on vps0;

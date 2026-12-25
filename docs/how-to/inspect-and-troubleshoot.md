@@ -24,7 +24,7 @@ it covers `base`, `apps`, `platform`, `apps-privileged`, and `edge`.
 
 ```bash
 kubectl -n base logs deploy/grafana --since=5m
-kubectl -n base logs deploy/prometheus --tail=100
+kubectl -n base logs sts/prometheus-kube-prometheus-stack-prometheus -c prometheus --tail=100
 kubectl -n platform logs deploy/nfs-server --tail=100
 bash scripts/egress-report.sh 24h
 ```
@@ -82,34 +82,37 @@ sudo iptables -t nat -S POSTROUTING | grep 10.100.0.0/24
 sudo iptables -S FORWARD | grep 10.100.0.0/24
 ```
 
-## Grafana rules and alerting
+## Prometheus, Alertmanager, and Grafana
 
-Open a separate terminal for the port-forward; it blocks until Ctrl-C:
-
-```bash
-kubectl -n base port-forward svc/grafana 3000:80
-```
-
-In another terminal (this reads a password from gitignored config; do not echo
-it or save it in shell history on shared machines):
+Open separate terminals for the port-forwards; each blocks until Ctrl-C:
 
 ```bash
-GRAFANA_PW="$(yq -r '.grafana.adminPassword' config/srv0/values.yaml)"
-curl -s -u "admin:$GRAFANA_PW" \
-  http://localhost:3000/api/prometheus/grafana/api/v1/rules | jq .
-curl -s -u "admin:$GRAFANA_PW" \
-  http://localhost:3000/api/alertmanager/grafana/api/v2/alerts | jq .
+kubectl -n base port-forward svc/kube-prometheus-stack-prometheus 9090:9090
+kubectl -n base port-forward svc/kube-prometheus-stack-alertmanager 9093:9093
+kubectl -n base port-forward svc/grafana 13080:80
 ```
 
-Check provisioning/alert logs and Prometheus config:
+In another terminal:
 
 ```bash
-kubectl -n base logs deploy/grafana --since=5m | grep -iE 'provisioning|alerting|error'
-kubectl -n base exec deploy/prometheus -c prometheus-server -- \
-  promtool check config /etc/config/prometheus.yml
+curl -s http://localhost:9090/api/v1/rules | jq .
+curl -s http://localhost:9090/api/v1/alerts | jq .
+curl -s http://localhost:9093/api/v2/alerts | jq .
+curl -s http://localhost:9093/metrics | grep alertmanager_notifications_
 ```
 
-Test delivery via Grafana → Alerting → Contact points → `ntfy` → Test.
+Check logs and rendered Prometheus config via the operator:
+
+```bash
+kubectl -n base logs deploy/grafana -c grafana --since=5m | grep -iE 'provisioning|error'
+kubectl -n base logs sts/prometheus-kube-prometheus-stack-prometheus -c prometheus --since=5m | grep -iE 'error|reload'
+kubectl -n base port-forward svc/grafana 13080:80
+# Grafana admin API uses the grafana-admin-secret; avoid printing credentials.
+```
+
+Test Alertmanager delivery by posting a synthetic alert to
+`http://localhost:9093/api/v2/alerts` and checking ntfy publication counts in
+`kubectl -n base logs deploy/ntfy`.
 
 ## Compose targets
 

@@ -15,6 +15,7 @@ noted; use `bash scripts/<name>.sh` (or `sudo` where the page says so).
 | `k3s-node-prep.sh` | node (root) | Sysctls, kernel tuning, firewall ports/trusted CIDRs; called by K3s scripts |
 | `kata-runtime.sh install\|uninstall <node>` | srv0 with kubectl | Install/uninstall pinned Kata microVM runtime via privileged one-shot Jobs |
 | `apply-traefik-crds.sh` | any machine with Helm | Render pinned Traefik chart CRDs and apply server-side before install/bump |
+| `apply-observability-crds.sh` | any machine with Helm/kubectl | Apply pinned Prometheus Operator and Alloy Operator CRDs server-side before install/bump |
 | `egress-report.sh [since]` | any machine with kubectl | Map Squid client IPs to app pods (apps + apps-privileged) and domains; default 24h |
 | `opencode-grafana-token.sh` | any machine with kubectl | Create/update a Grafana Viewer-role service account token Secret for the OpenCode sandbox |
 | `state-restore.sh` | srv0 | `list`, `restore`, `db`, `compose` snapshots; staged by default, `--live` replaces |

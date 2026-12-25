@@ -37,12 +37,13 @@ namespace-specific exceptions.
 
 Notable destination ingress allows (examples; source is authoritative):
 
-- `base/ntfy`: Vector (platform), D4TA home, Grafana, Renovate, and the
-  remote-access notifier.
+- `base/ntfy`: Alertmanager, Vector (platform), D4TA home, Grafana, Renovate,
+  and the remote-access notifier.
 - Monitoring: Prometheus/Loki from `base`/`platform`; Prometheus (base)
   scrapes KSM/node-exporter/Falco/`infra-health-exporter` in `platform`, D4TA
   FL0W in `apps-privileged`, CoreDNS in `kube-system`, and kubelet on the node
-  LAN address; Fluent Bit (platform) pushes logs to Loki.
+  LAN address; Alloy logs (platform) pushes pod logs to Loki; Alertmanager
+  (base) posts alert webhooks to ntfy.
 - D4TA/module and app-to-app rules stay with their templates (e.g. D4TA
   home/dscpln/watxt/flow policies, Immich, Nextcloud/Linkwarden databases).
 - HostNetwork exceptions rely on host firewall/explicit `ipBlock`: Syncthing

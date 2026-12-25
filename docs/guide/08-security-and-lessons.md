@@ -22,8 +22,9 @@ Think of security as layers, each with a clear boundary:
    workloads stay on runc.
 5. **Secrets and access:** real values live in gitignored `config/`; app
    secrets are mounted from Kubernetes Secrets; only narrow Roles can read
-   specific Secrets. The `edge` namespace contains no app Secrets. Prometheus/Fluent Bit have
-   discovery-only RBAC, and CrowdSec certificate rotation uses a scoped Role.
+   specific Secrets. The `edge` namespace contains no app Secrets. Prometheus/Alloy operators and
+   collectors have cluster-scoped RBAC (KSM excludes Secrets; Vector is
+   metadata-only), and CrowdSec certificate rotation uses a scoped Role.
 6. **Supply chain and change:** images/charts are pinned (with documented
    exceptions), Renovate opens updates, Infra PRs require manual review and
    deploy, and validation checks security baselines.
@@ -57,8 +58,8 @@ These are the decisions worth knowing even if you never read the full records:
 - **Cluster-wide Secret readers were a bad default.** Traefik's Gateway
   provider forced a ClusterRole; moving Traefik and its routes into the `edge`
   namespace enabled namespaced RBAC and `edge`-only providers. The same lesson
-  led to native Prometheus/Fluent Bit collectors and a scoped CrowdSec cert-roll CronJob instead
-  of an operator or namespace-wide Reloader. See
+  led to the least-privilege Secret access policy and a scoped CrowdSec cert-roll CronJob
+  instead of broad Secret readers. See
   [decision 0006](../decisions/0006-edge-namespace-and-namespaced-traefik.md)
   and [decision 0015](../decisions/0015-least-privilege-secret-readers.md).
 - **Gateway API did not fit the required middleware and RBAC model.** Traefik

@@ -22,7 +22,7 @@ over the LAN and require host-side setup.
   NetworkPolicies, ingress/cert/HelmChart metadata). No Secrets, no exec/
   attach/port-forward/proxy, no writes, no wildcards. Helm release history is
   unavailable because Helm stores releases in Secrets.
-- Allow the OpenCode pod narrowly to Prometheus (`base:9090`), Loki
+- Allow the OpenCode pod narrowly to Prometheus (`kube-prometheus-stack-prometheus.base:9090`), Loki
   (`base:3100`), and Grafana (`base:3000`). Grafana access uses a dedicated
   Viewer-role service account token in `apps-privileged/opencode-grafana-token`
   (created by `scripts/opencode-grafana-token.sh`, never admin credentials).
