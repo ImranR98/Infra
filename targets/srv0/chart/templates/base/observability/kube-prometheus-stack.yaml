@@ -100,6 +100,16 @@ spec:
         monitor:
           enabled: true
           jobLabel: jobLabel
+          # dotdc's Nodes dashboard matches node_uname_info.nodename against
+          # the kube_node_info node label; the pod-network exporter hostname
+          # is the pod name, so rewrite nodename from the node label.
+          metricRelabelings:
+            - sourceLabels: [__name__, node]
+              separator: ";"
+              regex: "node_uname_info;(.+)"
+              targetLabel: nodename
+              replacement: "${1}"
+              action: replace
       tolerations:
         - operator: Exists
       # Match the existing pod-network exporter hardening: root + spc_t +

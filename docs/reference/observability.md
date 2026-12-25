@@ -51,7 +51,9 @@ required; a failed download fails pod initialization (same model as the old
 native Grafana downloader). Renovate tracks `dotdcDashboardsVersion` and the
 Grafana.com revision URLs in `renovate.json`. Loki chart dashboards remain
 disabled. Removing a dashboard entry does not delete its previously downloaded
-file from the PVC.
+file from the PVC. The node-exporter ServiceMonitor rewrites
+`node_uname_info.nodename` from the `node` label so the dotdc Nodes dashboard's
+`instance` variable works with the pod-network exporter.
 
 ## ntfy and notifications
 
