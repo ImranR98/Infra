@@ -282,7 +282,9 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3
-          {{- include "infra.resources" (dict "tier" "large") | nindent 10 }}
+          # Chromium challenge solving can exceed the 1Gi large-tier ceiling when
+          # Prowlarr sends concurrent requests; allow burst headroom.
+          {{- include "infra.resources" (dict "tier" "large" "memLimit" "2Gi") | nindent 10 }}
       volumes:
         - name: radarr-config
           persistentVolumeClaim: {claimName: radarr-config-pvc}

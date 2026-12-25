@@ -35,9 +35,10 @@ acl jellyfin_dst dstdomain .jellyfin.org .themoviedb.org .tmdb.org .thetvdb.com 
 acl navidrome_dst dstdomain .navidrome.org .last.fm .audioscrobbler.com .spotify.com
 # HIBP password-policy lookups from Nextcloud.
 acl nextcloud_dst dstdomain .nextcloud.com api.pwnedpasswords.com
-acl radarr_dst dstdomain .servarr.com .themoviedb.org .tmdb.org .trakt.tv
+acl radarr_dst dstdomain .servarr.com .radarr.video .themoviedb.org .tmdb.org .trakt.tv
 acl sonarr_dst dstdomain .sonarr.tv .thetvdb.com .themoviedb.org .tmdb.org .trakt.tv .thexem.info
-acl seerr_dst dstdomain .themoviedb.org .tmdb.org .npmjs.org
+# Seerr uses the Rotten Tomatoes Algolia index for movie/TV ratings.
+acl seerr_dst dstdomain .themoviedb.org .tmdb.org .npmjs.org 79frdp12pn-dsn.algolia.net
 acl tvtrack_dst dstdomain .themoviedb.org .tmdb.org
 acl immich_dst dstdomain .huggingface.co .hf.co .openstreetmap.org .immich.app .immich.cloud
 acl fmd_dst dstdomain .fmd-foss.org .gitlab.com .googleapis.com .push.apple.com .push.services.mozilla.com .notify.windows.com
