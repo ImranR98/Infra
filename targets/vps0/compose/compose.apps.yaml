@@ -36,7 +36,7 @@ services:
     logging: *logging
 
   plausible-events-db:
-    image: clickhouse/clickhouse-server:26.12.7.8-alpine@sha256:b7d11dc070098f803aee0b88f89aaa7df05a3e7af41e317430cffe8f32ca86ee
+    image: clickhouse/clickhouse-server:26.12.8.12-alpine@sha256:1e6f5dae852eaf9c292dd9ecd0289994b03e911455464e44f599fef89e5f8301
     restart: unless-stopped
     mem_limit: 4G
     cpus: 2.0
