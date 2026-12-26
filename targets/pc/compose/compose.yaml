@@ -15,7 +15,7 @@ services:
     # so the mounted tree stays editable on the host. Renovate digest-pins
     # server-intel.
   llama-sycl:
-    image: ghcr.io/ggml-org/llama.cpp:server-intel@sha256:23c2e941fc1a61a49e69ff54d3708220e6bd151a0292369bef2f2d14d8040139
+    image: ghcr.io/ggml-org/llama.cpp:server-intel@sha256:9dce05577da895ee1e7f101e73d1a21f985477bb259584a62a985d8f19790a8b
     container_name: llama-sycl
     restart: unless-stopped
         # One model is resident at a time (--models-max 1). Qwen4 at 512K plus
