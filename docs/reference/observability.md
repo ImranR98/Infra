@@ -81,6 +81,10 @@ Alertmanager never handles per-event login notifications.
 
 - **Renovate:** six-hourly CronJob posts opened/updated PR summary to
   `srv0_services_notifications`; failure/freshness covered by Prometheus rules.
+- **D4TA FL0W tasks:** failures notify natively through the D4TA home relay to
+  `srv0_services_notifications`. Do not add a Prometheus failed-task rule for
+  tasks with FL0W notifications enabled; Prometheus only keeps
+  `D4TATaskStale` for missed/late scheduled runs.
 - **VPN `conn-notify`:** posts connection events to
   `srv0_services_notifications`; primes state on start and uses a per-peer
   cooldown.

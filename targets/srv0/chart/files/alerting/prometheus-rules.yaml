@@ -63,15 +63,6 @@ groups:
           severity: warning
         annotations:
           summary: 'Renovate job {{ $labels.namespace }}/{{ if $labels.job_name }}{{ $labels.job_name }}{{ else }}{{ $labels.cronjob }}{{ end }} failed or has not succeeded in 26 hours'
-      - alert: D4TAScheduledTaskFailed
-        expr: >-
-          absent(d4ta_jobs_task_last_run_ok{task=~"State Backups|YTMusic.*|Wine Game Saves"})
-          or d4ta_jobs_task_last_run_ok{task=~"State Backups|YTMusic.*|Wine Game Saves"} < 1
-        for: 10m
-        labels:
-          severity: critical
-        annotations:
-          summary: 'D4TA task {{ if $labels.task }}{{ $labels.task }}{{ else }}(unknown){{ end }} reported a failed last run'
       - alert: D4TATaskStale
         expr: >-
           (time() - d4ta_jobs_task_last_run_timestamp_seconds{task="State Backups"} > 172800)

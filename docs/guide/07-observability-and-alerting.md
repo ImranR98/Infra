@@ -110,6 +110,9 @@ VRL config in Git; verify new rules against real log lines.
 
 - **Renovate** runs in `base` and posts PR summaries via ntfy; failure/freshness
   is covered by Prometheus rules.
+- **D4TA FL0W tasks** notify failures natively via the D4TA home relay to
+  ntfy. Prometheus has no duplicate failed-task rule; `D4TATaskStale` only
+  catches missed/late scheduled runs.
 - **Remote-access `conn-notify`** posts VPN connection events to ntfy.
 - **CrowdSec** enforces decisions; it does not send ntfy notifications.
 - **OpenCanary** posts to the shared public `ntfy.sh` site topic.
