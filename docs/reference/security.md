@@ -43,9 +43,10 @@ walkthrough, read [Security and lessons](../guide/08-security-and-lessons.md).
 
 ## Accepted risks
 
-Review date: 2026-12-21 (vps0 SSH TCP forwarding narrowed to the srv0 jump
-target, AR-15; tvtrack microVM on the mapped `tvtrack-data` NFS export added to
-AR-14/AR-22; microVM rollout, Immich API split, and scoped NFS exports
+Review date: 2026-12-26 (AR-25 added for the deploy-only `arr-config-sync`
+hook; earlier: vps0 SSH TCP forwarding narrowed to the srv0 jump target,
+AR-15, 2026-12-21; tvtrack microVM on the mapped `tvtrack-data` NFS export
+added to AR-14/AR-22; microVM rollout, Immich API split, and scoped NFS exports
 documented 2026-12-18, AR-22; Syncthing `hostNetwork` decision reverted
 2026-12-13, AR-18; FL0W upload AppSec exception added 2026-12-13). Do not
 re-open an item as a new finding unless its re-review trigger has changed or
@@ -72,6 +73,7 @@ new evidence appears.
 | AR-22 | Selected apps run in Kata microVMs: host eBPF Falco does not observe guest syscalls, and guest SELinux is disabled by Kata's default | The VM boundary isolates the host kernel and sibling pods for the listed user-facing apps and their bundled PostgreSQL/Meilisearch containers, including arr-stack, the Immich public API, and the OpenCode sandbox. The installer uses privileged `spc_t` one-shot Jobs instead of loading a host SELinux module, and stock `container_kvm_t` confines the VMM/virtiofsd. Because virtiofsd opens shared paths as host root, writable microVM NFS uses dedicated exports: `no_root_squash` for root-running apps (Linkwarden data, Nextcloud data, Meilisearch, FreshRSS, remote-access) and `root_squash,anonuid/anongid` mappings for fixed-UID data (Linkwarden/Nextcloud Postgres 999; arr media, Immich library, read-only Immich external media, and tvtrack 1000); `/exports/apps` and other exports remain scoped to LAN CIDR plus pod CIDR. tvtrack is the documented SQLite-on-NFS exception: rollback-journal mode (`SQLITE_JOURNAL_MODE=DELETE`), one replica, mapped UID 1000. HostPath/hostNetwork/hardware workloads stay on runc, including Jellyfin, the Immich GPU worker/ML, and low-priority admin dashboards. | Another workload moves onto the microVM RuntimeClass, a microVM workload gains host mounts/devices/host networking, or microVM log/Falco coverage is added. |
 | AR-23 | The OpenCode sandbox accepts passwordless sudo inside its Kata microVM and is publicly reachable at `oc.<domain>` | Guest root/sudo is contained by the VM boundary (no host mounts/devices/host networking); apt changes are ephemeral. Edge Authelia protects web UI paths while `/api`, `/auth`, and `/openapi.json` bypass it for CLI/mobile pairing, relying on the stable OpenCode password/session auth, CrowdSec, and geoblock. Config and provider credentials are container-local on the home PVC; nothing is shared with the host. The sandbox also receives a scoped GitHub token via `GH_TOKEN`/git credential helper for private repo work; never expose or over-scope it. | OpenCode API/content becomes reachable without its own auth, the host config mount becomes writable, guest host integration is added, or the password/session boundary changes. |
 | AR-24 | OpenCode has read-only cluster/observability access; the on-demand Android emulator runs with `/dev/kvm` and sudo-capable setup, exposing cluster-only unauthenticated ADB | `opencode-reader` uses an explicit read-only ClusterRole (no Secrets/exec/write) and a projected short-lived token; Prometheus/Loki and a Grafana Viewer token are narrow NetworkPolicy allows. The emulator Deployment defaults to 0 replicas; OpenCode can only scale that Deployment via `deployments/scale` with `resourceNames`, and only the opencode pod can reach emulator ADB 5555 (no LAN exposure). The emulator container has `allowPrivilegeEscalation`/minimal caps for its `/dev/kvm` chown and `infra.local/kvm` count 1; no privileged/hostNetwork/hostPath, image pinned, ephemeral `/dev/shm`/AVD state, guest software rendering (`EMULATOR_GPU=off`). Logs and cluster metadata read by OpenCode may contain sensitive data even without Secrets API access. | OpenCode RBAC gains Secrets or write/exec verbs, emulator gains privileges/host integration or is exposed beyond the pod, another workload needs KVM, or Grafana token role/admin changes. |
+| AR-25 | The deploy-time `arr-config-sync` hook SA can `pods/exec` into pods in `apps` | The hook Job reconciles arr-stack API settings through `kubectl exec`; RBAC cannot restrict `pods/exec` by pod label. The Job, ServiceAccount, Role/RoleBinding and ConfigMap are Helm hook resources deleted after success, so no standing exec identity remains between deploys; there is no Secret API access, the script runs only inside arr-stack containers, and the Falco token-read exception is scoped to `arr-config-sync-apply-`. | The hook resources become non-hook/permanent, the SA gains access outside `apps` or Secret permissions, another workload uses the SA, or qBittorrent credentials/config return to the script. |
 
 Resolved controls that remain in force: NFS `/exports/apps` uses `root_squash`
 with the five dedicated `no_root_squash` exceptions (AR-8) and the six mapped
@@ -130,6 +132,8 @@ kubectl auth can-i --list --as=system:serviceaccount:base:kube-prometheus-stack-
 kubectl auth can-i --list --as=system:serviceaccount:platform:kube-state-metrics
 kubectl auth can-i get secrets -n platform --as=system:serviceaccount:platform:kube-state-metrics
 kubectl auth can-i --list --as=system:serviceaccount:platform:vector
+# Expected NotFound between deploys (deploy-time hook resources are deleted).
+kubectl -n apps get sa,role,rolebinding,cm arr-config-sync-hook
 
 # Edge / app smoke
 curl --noproxy '*' -sk -o /dev/null -w '%{http_code}\n' https://tv.<SERVICES_DOMAIN>/web/

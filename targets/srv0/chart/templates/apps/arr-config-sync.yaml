@@ -2,12 +2,18 @@
 # Declarative arr-stack settings. The script runs inside the arr-stack
 # containers (which have curl/jq and their API keys) via pods/exec, keeping
 # quality profiles, quality size limits, Prowlarr seeders/priorities, and the
-# unsupported-indexer list in sync with Git.
+# unsupported-indexer list in sync with Git. It runs only as a deploy-time
+# Helm hook; the hook-owned ConfigMap/SA/RBAC are deleted after success so no
+# standing pods/exec identity remains between deploys.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: arr-config-sync
+  name: arr-config-sync-hook
   namespace: apps
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "25"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 data:
   sync.sh: |-
 {{ .Files.Get "files/arr-config-sync.sh" | indent 4 }}
@@ -15,14 +21,22 @@ data:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: arr-config-sync
+  name: arr-config-sync-hook
   namespace: apps
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "26"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: arr-config-sync
+  name: arr-config-sync-hook
   namespace: apps
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "26"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 rules:
   - apiGroups: [""]
     resources: ["pods"]
@@ -37,93 +51,20 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: arr-config-sync
+  name: arr-config-sync-hook
   namespace: apps
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "26"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: arr-config-sync
+  name: arr-config-sync-hook
 subjects:
   - kind: ServiceAccount
-    name: arr-config-sync
+    name: arr-config-sync-hook
     namespace: apps
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: arr-config-sync
-  namespace: apps-privileged
-rules:
-  - apiGroups: [""]
-    resources: ["pods"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["pods/exec"]
-    verbs: ["create"]
-  - apiGroups: ["apps"]
-    resources: ["deployments"]
-    verbs: ["get", "list", "watch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: arr-config-sync
-  namespace: apps-privileged
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: arr-config-sync
-subjects:
-  - kind: ServiceAccount
-    name: arr-config-sync
-    namespace: apps
----
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: arr-config-sync
-  namespace: apps
-spec:
-  schedule: "23 * * * *"
-  concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      backoffLimit: 1
-      activeDeadlineSeconds: 180
-      template:
-        metadata:
-          labels:
-            app: arr-config-sync
-          annotations:
-            checksum/config: {{ .Files.Get "files/arr-config-sync.sh" | sha256sum }}
-        spec:
-          serviceAccountName: arr-config-sync
-          automountServiceAccountToken: true
-          restartPolicy: Never
-          securityContext:
-            seccompProfile:
-              type: RuntimeDefault
-          containers:
-            - name: sync
-              image: bitnami/kubectl:latest@sha256:0f8dfc72d1fd8731347148ad1cb821c5053af1defea41d1500b37e5af9d61316
-              command: ["bash", "/opt/arr-config/sync.sh"]
-              securityContext:
-                runAsNonRoot: true
-                allowPrivilegeEscalation: false
-                capabilities:
-                  drop: ["ALL"]
-              volumeMounts:
-                - name: config
-                  mountPath: /opt/arr-config
-                  readOnly: true
-              {{- include "infra.resources" (dict "tier" "small") | nindent 14 }}
-          volumes:
-            - name: config
-              configMap:
-                name: arr-config-sync
-                defaultMode: 0444
 ---
 apiVersion: batch/v1
 kind: Job
@@ -144,7 +85,7 @@ spec:
       annotations:
         checksum/config: {{ .Files.Get "files/arr-config-sync.sh" | sha256sum }}
     spec:
-      serviceAccountName: arr-config-sync
+      serviceAccountName: arr-config-sync-hook
       automountServiceAccountToken: true
       restartPolicy: OnFailure
       securityContext:
@@ -167,5 +108,5 @@ spec:
       volumes:
         - name: config
           configMap:
-            name: arr-config-sync
+            name: arr-config-sync-hook
             defaultMode: 0444

@@ -7,7 +7,6 @@
 set -euo pipefail
 
 NS=apps
-SPLIT_NS=apps-privileged
 APP=deploy/arr-stack
 
 log() { printf '%s\n' "$*"; }
@@ -327,22 +326,6 @@ for id in $(jq -r --slurpfile new /tmp/qd.new.json \
   echo "sonarr: updated quality definition $id"
 done
 echo "sonarr: reconciled"
-EOF
-
-# -------------------------------------------------------------- qBittorrent ---
-kubectl -n "$SPLIT_NS" exec -i deploy/qbittorrent -c qbittorrent -- sh -s <<'EOF'
-set -eu
-BASE=http://localhost:8080/api/v2
-curl -fsS -o /dev/null -c /tmp/qbt.cookie -X POST \
-  -d 'username=admin&password=adminadmin' "$BASE/auth/login"
-act="$(curl -fsS -b /tmp/qbt.cookie "$BASE/app/preferences" | jq -r '.max_ratio_act')"
-if [ "$act" != "0" ]; then
-  curl -fsS -o /dev/null -b /tmp/qbt.cookie \
-    --data-urlencode 'json={"max_ratio_act":0}' "$BASE/app/setPreferences"
-  echo "qbittorrent: set share-ratio limit action to pause"
-fi
-curl -fsS -o /dev/null -b /tmp/qbt.cookie -X POST "$BASE/auth/logout" || true
-echo "qbittorrent: reconciled"
 EOF
 
 log "arr-config-sync: complete"

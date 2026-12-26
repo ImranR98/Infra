@@ -36,9 +36,11 @@ download client must point at
 `qbittorrent.apps-privileged.svc.cluster.local:8080`.
 
 `targets/srv0/chart/files/arr-config-sync.sh` is the source of truth for arr
-stack tuning. The chart runs it through the `arr-config-sync` hook Job on
-install/upgrade and hourly via CronJob (scoped `pods/exec` RBAC in `apps` and
-`apps-privileged`). It reconciles:
+stack tuning. The chart runs it only through the deploy-time
+`arr-config-sync-apply` hook Job on install/upgrade, with a temporary
+`pods/exec` Role in `apps` only; the hook Job, ConfigMap, ServiceAccount and
+RBAC are removed after success so nothing runs or holds exec access between
+deploys. It reconciles:
 
 - Prowlarr sync profile minimum seeders and equal indexer priorities, removes
   indexers that cannot pass Cloudflare with FlareSolverr, and keeps
@@ -48,11 +50,12 @@ install/upgrade and hourly via CronJob (scoped `pods/exec` RBAC in `apps` and
   fallbacks, upgrades cut off at the preferred tier, and full exclusion of
   CAM-like, 2160p, and Remux releases (including a negative `CAM-like reject`
   custom format).
-- Quality Definition per-minute size caps and the qBittorrent share-ratio
-  action (`Pause them`) needed by Completed Download Handling.
+- Quality Definition per-minute size caps.
 
-UI changes to these settings are overwritten by the next sync; update the
-script and deploy instead.
+UI changes to these settings are overwritten by the next deploy's sync; update
+the script and deploy instead. qBittorrent's `max_ratio_act: 0` (`Pause them`)
+setting is a one-time manual configuration in its own UI (already applied),
+not part of this sync; do not put qBittorrent credentials in the script.
 
 ### Nextcloud OIDC
 

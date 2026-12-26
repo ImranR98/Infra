@@ -318,4 +318,4 @@
         - [apps, immich-seed-]
         - [apps, nextcloud-oidc-seed-]
         - [apps, helm-install-]
-        - [apps, arr-config-sync-]
+        - [apps, arr-config-sync-apply-]
