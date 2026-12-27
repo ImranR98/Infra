@@ -37,7 +37,7 @@ stringData:
 {{- $reloaderResources := include "infra.resources" (dict "tier" "tiny") | fromYaml }}
 {{- $ksmResources := include "infra.resources" (dict "tier" "small") | fromYaml }}
 {{- $nodeExporterResources := include "infra.resources" (dict "tier" "small") | fromYaml }}
-{{- $dotdcDashboardsVersion := "3.3.0" }}
+{{- $dotdcDashboardsVersion := "3.4.0" }}
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
