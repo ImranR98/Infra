@@ -44,6 +44,33 @@ spec:
       labels:
         app: app.kubernetes.io/name
       discoveryMethod: all
+      # Add a stable per-workload label so dashboards can select an app/
+      # deployment (all pod replicas and containers) rather than a single
+      # container. Deployment pods are owned by a ReplicaSet whose name is
+      # "<deployment>-<pod-template-hash>"; strip the hash to recover the
+      # deployment name. Other controllers already carry the workload name.
+      extraDiscoveryRules: |-
+        rule {
+          source_labels = ["__meta_kubernetes_pod_controller_kind", "__meta_kubernetes_pod_controller_name"]
+          separator = ";"
+          regex = "ReplicaSet;(.+)-[a-z0-9]+"
+          replacement = "$1"
+          target_label = "workload"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_controller_kind", "__meta_kubernetes_pod_controller_name"]
+          separator = ";"
+          regex = "(DaemonSet|StatefulSet|Job);(.+)"
+          replacement = "$2"
+          target_label = "workload"
+        }
+        rule {
+          source_labels = ["workload", "__meta_kubernetes_pod_name"]
+          separator = ";"
+          regex = ";(.+)"
+          replacement = "$1"
+          target_label = "workload"
+        }
     collectors:
       alloy-logs:
         presets: [clustered, deployment]

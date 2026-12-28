@@ -34,10 +34,15 @@ not provide reliably.
   OIDC-only) and keeps the `grafana` Service on port 80 for the edge route.
   Upstream Grafana dashboards and the dashboard sidecar are disabled. Instead
   the Grafana chart's generated `download-dashboards` init container pulls the
-  old six dotdc Kubernetes dashboards plus the Loki logs (15141) and Falco
-  (24355) Grafana.com dashboards into Grafana's PVC using pinned URLs;
-  Renovate tracks the dotdc version and Grafana.com revisions. No dashboard
-  JSON is vendored in this repo.
+  old six dotdc Kubernetes dashboards plus the Falco (24355) Grafana.com
+  dashboard into Grafana's PVC using pinned URLs; Renovate tracks the dotdc
+  version and Grafana.com revision. The Loki logs dashboard is repo-owned
+  (`chart/files/dashboards/kubernetes-logs.json`, key `kubernetes-logs`) and
+  filters namespace + `workload` + search, where `k8s-monitoring`
+  `extraDiscoveryRules` derives `workload` from the pod controller (Deployment,
+  StatefulSet, DaemonSet or Job name) so all replicas/containers of an app are
+  shown together. This replaces Grafana.com 15141/22874/18007, which expected
+  unavailable `stream`/`pod` labels or filtered per container/job.
 - Ship pod logs with `k8s-monitoring` (Alloy logs-only, Kubernetes API gathering,
   no hostPath) to Loki. Keep the narrow Vector DaemonSet on srv0 and Vector in
   vps0 Compose for per-event ntfy notifications only; Alloy never sends ntfy.
@@ -61,11 +66,14 @@ RBAC, accepted for maintainability and documented in Security AR-7.
 - Prometheus uses a local-apps PVC; old Prometheus/Loki historical data is not
   preserved. Alertmanager and Loki ruler are the single notification path for
   alerts; Vector still owns per-event log notifications.
-- Grafana dashboards: the old dotdc/Loki/Falco set loads from pinned external
-  URLs into Grafana's PVC; upstream and Loki chart dashboards are disabled.
-  Grafana pod startup depends on GitHub/Grafana.com HTTPS, and removing a
-  downloaded dashboard entry may leave its old file in the PVC. Renovate
-  tracks the dotdc release and both Grafana.com dashboard revisions.
+- Grafana dashboards: the old dotdc/Falco set loads from pinned external URLs
+  into Grafana's PVC while the repo-owned Kubernetes / Logs dashboard is
+  mounted inline; upstream and Loki chart dashboards are disabled. Grafana pod
+  startup depends on GitHub/Grafana.com HTTPS, and removing a downloaded
+  dashboard entry may leave its old file in the PVC. Renovate tracks the dotdc
+  release and the Falco Grafana.com dashboard revision. Logs collected before
+  the `workload` label was added lack it, so specific-workload queries only
+  match newer logs until old data ages out under Loki's 180-day retention.
 - Operators have cluster-scoped RBAC (including RBAC escalation for Alloy
   Operator); KSM still excludes Secrets. Review ClusterRoles on upgrades.
 

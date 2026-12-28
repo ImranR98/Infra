@@ -87,11 +87,16 @@ Do not re-enable the K3s Traefik addon or add a ClusterRole.
   that changes operator CRDs. See [Observability reference](../reference/observability.md).
 - **Grafana dashboards:** edit `grafana.dashboardProviders`/`grafana.dashboards`
   in `kube-prometheus-stack.yaml`; the chart-generated init container downloads
-  the pinned dotdc, Loki logs and Falco dashboards on Grafana pod start.
-  Renovate tracks `dotdcDashboardsVersion` and the Grafana.com revision URLs
-  under the existing custom managers. Removing an entry can leave its old JSON
-  in `/var/lib/grafana/dashboards/{kubernetes,falco}` on the Grafana PVC; clean
-  it if needed. All upstream and Loki chart dashboards remain disabled.
+  the pinned dotdc and Falco dashboards on Grafana pod start, while the
+  repo-owned logs dashboard (`targets/srv0/chart/files/dashboards/kubernetes-logs.json`,
+  key `kubernetes-logs`, title `Kubernetes / Logs`) is mounted inline. It
+  filters namespace, app/workload and search using the `workload` label added
+  by `k8s-monitoring` `extraDiscoveryRules`. Renovate tracks
+  `dotdcDashboardsVersion` and the remaining Grafana.com revision URL under
+  the existing custom managers. Removing a URL entry can leave its old JSON in
+  `/var/lib/grafana/dashboards/{kubernetes,falco}` on the Grafana PVC; clean it
+  if needed (the inline logs dashboard shadows the old path). All upstream and
+  Loki chart dashboards remain disabled.
 - **Falco exceptions:** use the `falco-exception-triage` skill/playbook; keep
   exceptions narrow and path/target-scoped.
 - **Docker cleanup:** keep `targets/vps0/docker-prune` installed on vps0;

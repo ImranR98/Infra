@@ -7,9 +7,9 @@ the walkthrough, read [Observability and alerting](../guide/07-observability-and
 
 | Component | Location | Key contracts |
 |---|---|---|
-| `kube-prometheus-stack` HelmChart | `chart/templates/base/observability/kube-prometheus-stack.yaml` | Official prometheus-community chart in `base`: Prometheus Operator, Prometheus (30s scrape, 90d retention on local-apps), Alertmanager, Grafana, default alert rules. Upstream dashboards are disabled; Grafana's generated init container downloads six pinned dotdc Kubernetes dashboards plus the Grafana.com Loki logs (15141) and Falco drilldown (24355) dashboards into Grafana's PVC. Renovate tracks the dotdc release and Grafana.com revisions. KSM and node-exporter stay in `platform` with Secret collector excluded and pod-network/root/`spc_t`/`SYS_PTRACE` hardening. K3s control-plane scrapes/dashboards for etcd/controller-manager/scheduler/kube-proxy are disabled. |
+| `kube-prometheus-stack` HelmChart | `chart/templates/base/observability/kube-prometheus-stack.yaml` | Official prometheus-community chart in `base`: Prometheus Operator, Prometheus (30s scrape, 90d retention on local-apps), Alertmanager, Grafana, default alert rules. Upstream dashboards are disabled; Grafana's generated init container downloads six pinned dotdc Kubernetes dashboards plus the Falco drilldown (24355) dashboard into Grafana's PVC, while the repo-owned `kubernetes-logs.json` dashboard is mounted inline from a ConfigMap. Renovate tracks the dotdc release and the Falco Grafana.com revision. KSM and node-exporter stay in `platform` with Secret collector excluded and pod-network/root/`spc_t`/`SYS_PTRACE` hardening. K3s control-plane scrapes/dashboards for etcd/controller-manager/scheduler/kube-proxy are disabled. |
 | `loki` HelmChart | `chart/templates/base/observability/loki.yaml` | Official grafana-community chart in `base`; SingleBinary filesystem on `nfs-apps`; 180d retention; local ruler rules from ConfigMap `loki-rules`; ServiceMonitor/rules/alerts enabled; chart dashboards disabled. |
-| `k8s-monitoring` HelmChart | `chart/templates/base/observability/k8s-monitoring.yaml` | Grafana chart in `platform`; Alloy logs-only via Kubernetes API gathering (no hostPath), Loki destination `http://loki.base.svc.cluster.local:3100/loki/api/v1/push`; metrics/self-reporting/telemetry services disabled. |
+| `k8s-monitoring` HelmChart | `chart/templates/base/observability/k8s-monitoring.yaml` | Grafana chart in `platform`; Alloy logs-only via Kubernetes API gathering (no hostPath), Loki destination `http://loki.base.svc.cluster.local:3100/loki/api/v1/push`; `extraDiscoveryRules` adds a `workload` label from the pod controller (Deployment/StatefulSet/DaemonSet/Job name) so dashboards filter per app/deployment; metrics/self-reporting/telemetry services disabled. |
 | Vector | `chart/templates/base/observability/vector.yaml` | Native DaemonSet in `platform`; `kubernetes_logs` for Authelia/Traefik with metadata-only ClusterRole (pods/namespaces/nodes list/watch, no Secrets) plus host `journald` for SSH; HTTP sinks post one event per request to ntfy; `spc_t` and read-only `/var/log` + journal mounts. |
 | `prometheus-node-exporter` / `kube-state-metrics` | deployed by `kube-prometheus-stack` into `platform` | Node host metrics and Kubernetes object metrics; Prometheus discovers both via ServiceMonitors. |
 | Falco | `chart/templates/base/security/falco.yaml` | HelmChart in `platform`; modern eBPF; CRI pod enrichment without cluster-wide Kubernetes RBAC; custom rules from `chart/files/falco-custom-rules.yaml`; chart ServiceMonitor is scraped by Prometheus. |
@@ -44,14 +44,21 @@ are `prometheus` and `loki`. `grafana.defaultDashboardsEnabled` is false and
 the dashboard sidecar is disabled; instead `grafana.dashboardProviders` and
 `grafana.dashboards` configure the chart-generated `download-dashboards` init
 container. On Grafana pod start it fetches the pinned dotdc dashboards (root
-folder) and the Loki logs/Falco Grafana.com dashboards into the `grafana` PVC
+folder) and the Falco Grafana.com dashboard into the `grafana` PVC
 (`/var/lib/grafana/dashboards/{kubernetes,falco}`); datasource placeholders are
-replaced with `Loki`/`prometheus`. Outbound HTTPS to GitHub/Grafana.com is
-required; a failed download fails pod initialization (same model as the old
-native Grafana downloader). Renovate tracks `dotdcDashboardsVersion` and the
-Grafana.com revision URLs in `renovate.json`. Loki chart dashboards remain
-disabled. Removing a dashboard entry does not delete its previously downloaded
-file from the PVC. The node-exporter ServiceMonitor sets `node`/`instance` from
+replaced with the `prometheus` datasource. The repo-owned logs dashboard
+(`chart/files/dashboards/kubernetes-logs.json`, key `kubernetes-logs`, title
+`Kubernetes / Logs`) is mounted inline over the same PVC path and filters by
+namespace, `workload` (all pods/containers of a deployment/workload), and
+regex search. Outbound HTTPS to GitHub/Grafana.com is required; a failed
+download fails pod initialization (same model as the old native Grafana
+downloader). Renovate tracks `dotdcDashboardsVersion` and the Falco Grafana.com
+revision URL in `renovate.json`. Loki chart dashboards remain disabled.
+Removing a dashboard entry does not delete its previously downloaded file from
+the PVC; the inline logs dashboard shadows any old file at its path. Any logs
+ingested before the `workload` label rollout lack that label, so selecting a
+specific workload only shows logs collected afterward (`All` still matches).
+The node-exporter ServiceMonitor sets `node`/`instance` from
 the pod's node and rewrites `node_uname_info.nodename` from the `node` label so
 the dotdc Nodes dashboard's `instance` variable works with the pod-network
 exporter.

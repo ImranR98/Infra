@@ -142,6 +142,6 @@ spec:
       alerts:
         enabled: true
       dashboards:
-        # Grafana loads the repo-owned Kubernetes / Logs dashboard instead of
-        # the chart's Loki metric dashboards.
+        # Grafana loads its own Kubernetes logs dashboard instead of the
+        # chart's Loki metric dashboards.
         enabled: false

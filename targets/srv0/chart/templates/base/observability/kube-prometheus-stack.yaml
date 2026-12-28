@@ -327,11 +327,13 @@ spec:
             url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-views-nodes.json
           k8s-views-pods:
             url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-views-pods.json
-          loki-kubernetes-logs:
-            url: https://grafana.com/api/dashboards/15141/revisions/1/download
-            datasource:
-              - name: DS_LOKI
-                value: Loki
+          # Repo-owned logs dashboard; selects the workload label populated by
+          # k8s-monitoring so all pods/containers of an app are shown together.
+          # Same UID and key as the previous dashboard so Grafana updates it in
+          # place.
+          kubernetes-logs:
+            json: |
+{{ .Files.Get "files/dashboards/kubernetes-logs.json" | indent 14 }}
         falco:
           falco-drilldown:
             url: https://grafana.com/api/dashboards/24355/revisions/1/download

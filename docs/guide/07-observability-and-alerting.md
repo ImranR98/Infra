@@ -48,12 +48,16 @@ upgrades. See [decision 0023](../decisions/0023-operator-observability-stack.md)
 - **Grafana** is managed by the chart with an Authelia OIDC-only UI, persisted
   on `local-apps`, and provisioned Prometheus/Loki datasources. Upstream
   dashboards are disabled; the chart's generated init container downloads the
-  pinned dotdc Kubernetes dashboards and the Loki logs/Falco Grafana.com
-  dashboards on start (Renovate tracks their versions). Loki chart dashboards
+  pinned dotdc Kubernetes dashboards and the Falco Grafana.com dashboard on
+  start (Renovate tracks their versions). The repo-owned `Kubernetes / Logs`
+  dashboard is mounted inline and filters by namespace, app/workload (all
+  replicas/containers of a deployment), and regex search. Loki chart dashboards
   are disabled. Break-glass local admin remains possible with `grafana-cli`.
 - **Alloy logs** (`k8s-monitoring` chart) collects pod logs through the
-  Kubernetes API and writes them to Loki; it has no host mounts and does not
-  collect metrics or send notifications.
+  Kubernetes API and writes them to Loki; `extraDiscoveryRules` derives a
+  `workload` label from the pod controller (Deployment/StatefulSet/DaemonSet/
+  Job name) so dashboards can select an app across all its pods/containers. It
+  has no host mounts and does not collect metrics or send notifications.
 - **Falco** runs modern eBPF with CRI pod enrichment and no cluster-wide
   Kubernetes RBAC; custom rules live in `chart/files/falco-custom-rules.yaml`.
   Its metrics are scraped via its chart ServiceMonitor; it cannot see syscalls
