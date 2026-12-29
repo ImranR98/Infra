@@ -1,0 +1,182 @@
+# Alloy log collection via the official Grafana Alloy chart.
+# Collects pod logs through the Kubernetes API (no hostPath, no DaemonSet) and
+# writes them to Loki. The workload label groups all pods/containers of a
+# Deployment/StatefulSet/DaemonSet/Job for the logs dashboard.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alloy-logs
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: alloy-logs
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "namespaces"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alloy-logs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: alloy-logs
+subjects:
+  - kind: ServiceAccount
+    name: alloy-logs
+    namespace: {{ .Values.platform.network.namespaces.platform }}
+---
+{{- $alloyResources := include "infra.resources" (dict "tier" "medium") | fromYaml }}
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: alloy-logs
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  chart: alloy
+  repo: https://grafana.github.io/helm-charts
+  targetNamespace: {{ .Values.platform.network.namespaces.platform }}
+  createNamespace: false
+  version: 1.17.0
+  valuesContent: |-
+    crds:
+      create: false
+    fullnameOverride: alloy-logs
+    controller:
+      type: deployment
+      replicas: 1
+    configReloader:
+      # Deployment rolls automatically on config changes via the chart's
+      # checksum/config annotation; no config-reloader sidecar needed.
+      enabled: false
+    service:
+      enabled: false
+    serviceMonitor:
+      enabled: false
+    rbac:
+      # Minimal ClusterRole is defined in this template instead of the chart's
+      # broad default rules.
+      create: false
+    serviceAccount:
+      create: false
+      name: alloy-logs
+    alloy:
+      enableReporting: false
+      configMap:
+        create: true
+        content: |-
+          // Pod logs via the Kubernetes API (no hostPath, no DaemonSet).
+          discovery.kubernetes "pods" {
+            role = "pod"
+          }
+
+          discovery.relabel "pods" {
+            targets = discovery.kubernetes.pods.targets
+
+            rule {
+              source_labels = ["__meta_kubernetes_namespace"]
+              target_label  = "namespace"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_pod_annotation_logs_grafana_com_pods_enabled"]
+              regex         = "(false|no|skip)"
+              action        = "drop"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_pod_name"]
+              target_label  = "pod"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_pod_container_name"]
+              target_label  = "container"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_container_name"]
+              separator     = "/"
+              target_label  = "job"
+            }
+            rule {
+              source_labels = [
+                "__meta_kubernetes_pod_annotation_resource_opentelemetry_io_service_name",
+                "__meta_kubernetes_pod_label_app_kubernetes_io_name",
+                "container",
+              ]
+              separator    = ";"
+              regex        = "^(?:;*)?([^;]+).*$"
+              replacement  = "$1"
+              target_label = "service_name"
+            }
+            rule {
+              source_labels = [
+                "__meta_kubernetes_pod_annotation_resource_opentelemetry_io_service_namespace",
+                "namespace",
+              ]
+              separator    = ";"
+              regex        = "^(?:;*)?([^;]+).*$"
+              replacement  = "$1"
+              target_label = "service_namespace"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+              regex         = "(.+)"
+              target_label  = "app"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+              regex         = "(.+)"
+              target_label  = "app_kubernetes_io_name"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_pod_controller_kind", "__meta_kubernetes_pod_controller_name"]
+              separator     = ";"
+              regex         = "ReplicaSet;(.+)-[a-z0-9]+"
+              replacement   = "$1"
+              target_label  = "workload"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_pod_controller_kind", "__meta_kubernetes_pod_controller_name"]
+              separator     = ";"
+              regex         = "(DaemonSet|StatefulSet|Job);(.+)"
+              replacement   = "$2"
+              target_label  = "workload"
+            }
+            rule {
+              source_labels = ["workload", "__meta_kubernetes_pod_name"]
+              separator     = ";"
+              regex         = ";(.+)"
+              replacement   = "$1"
+              target_label  = "workload"
+            }
+          }
+
+          loki.source.kubernetes "pods" {
+            targets    = discovery.relabel.pods.output
+            forward_to = [loki.write.loki.receiver]
+          }
+
+          loki.write "loki" {
+            endpoint {
+              url                 = "http://loki.base.svc.cluster.local:3100/loki/api/v1/push"
+              retry_on_http_429   = true
+              min_backoff_period  = "500ms"
+              max_backoff_period  = "5m"
+              max_backoff_retries = 10
+            }
+            external_labels = {
+              cluster          = "k3s",
+              k8s_cluster_name = "k3s",
+            }
+          }
+      resources:
+{{ toYaml $alloyResources.resources | indent 8 }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault

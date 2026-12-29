@@ -1,4 +1,4 @@
-# 0023 — Operator-based observability stack with Vector notifications
+# 0023 — Prometheus Operator observability stack with direct Alloy logs and Vector notifications
 
 **Status:** Accepted · **Recorded:** 2026-12-25
 
@@ -38,25 +38,28 @@ not provide reliably.
   dashboard into Grafana's PVC using pinned URLs; Renovate tracks the dotdc
   version and Grafana.com revision. The Loki logs dashboard is repo-owned
   (`chart/files/dashboards/kubernetes-logs.json`, key `kubernetes-logs`) and
-  filters namespace + `workload` + search, where `k8s-monitoring`
-  `extraDiscoveryRules` derives `workload` from the pod controller (Deployment,
-  StatefulSet, DaemonSet or Job name) so all replicas/containers of an app are
-  shown together. This replaces Grafana.com 15141/22874/18007, which expected
-  unavailable `stream`/`pod` labels or filtered per container/job.
-- Ship pod logs with `k8s-monitoring` (Alloy logs-only, Kubernetes API gathering,
-  no hostPath) to Loki. Keep the narrow Vector DaemonSet on srv0 and Vector in
-  vps0 Compose for per-event ntfy notifications only; Alloy never sends ntfy.
-- Operators/CRDs are upgraded with `scripts/apply-observability-crds.sh`
-  (server-side apply from the pinned chart versions) before chart bumps.
+  filters namespace + `workload` + search, where Alloy relabeling derives
+  `workload` from the pod controller (Deployment, StatefulSet, DaemonSet or Job
+  name) so all replicas/containers of an app are shown together. This replaces
+  Grafana.com 15141/22874/18007, which expected unavailable `stream`/`pod`
+  labels or filtered per container/job.
+- Ship pod logs with the official `alloy` chart (logs-only, Kubernetes API
+  gathering, no hostPath, single Deployment; no Alloy Operator or Alloy CRDs)
+  to Loki. Keep the narrow Vector DaemonSet on srv0 and Vector in vps0 Compose
+  for per-event ntfy notifications only; Alloy never sends ntfy.
+- Prometheus Operator CRDs are upgraded with
+  `scripts/apply-observability-crds.sh` (server-side apply from the pinned
+  kube-prometheus-stack chart version) before chart bumps.
 
 ## Why / lesson
 
 One upstream monitoring chart supplies the metrics stack, Alertmanager routing,
-Grafana and default dashboards/rules; the log-collection chart generates the
-Alloy pipeline, so the repo has no hand-written scrape or Alloy component
-config. Vector remains the deliberate exception for stateless per-event
-notifications. The tradeoff is operator/CRD complexity and broader generated
-RBAC, accepted for maintainability and documented in Security AR-7.
+Grafana and default dashboards/rules; the official Alloy chart runs a small
+repo-owned logs-only pipeline directly, avoiding the Alloy Operator, its CRDs
+and broader generated RBAC. Vector remains the deliberate exception for
+stateless per-event notifications. The tradeoff is a small all-config pipeline
+in Git and Prometheus Operator CRD upgrade glue, accepted for maintainability
+and documented in Security AR-7.
 
 ## Consequences
 
@@ -74,8 +77,9 @@ RBAC, accepted for maintainability and documented in Security AR-7.
   release and the Falco Grafana.com dashboard revision. Logs collected before
   the `workload` label was added lack it, so specific-workload queries only
   match newer logs until old data ages out under Loki's 180-day retention.
-- Operators have cluster-scoped RBAC (including RBAC escalation for Alloy
-  Operator); KSM still excludes Secrets. Review ClusterRoles on upgrades.
+- The Prometheus Operator has cluster-scoped RBAC; Alloy logs has minimal
+  read-only cluster RBAC for pods/pods/log/namespaces (no Secrets); KSM still
+  excludes Secrets. Review ClusterRoles on upgrades.
 
 ## Revisit trigger
 

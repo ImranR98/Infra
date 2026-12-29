@@ -9,7 +9,7 @@ the walkthrough, read [Observability and alerting](../guide/07-observability-and
 |---|---|---|
 | `kube-prometheus-stack` HelmChart | `chart/templates/base/observability/kube-prometheus-stack.yaml` | Official prometheus-community chart in `base`: Prometheus Operator, Prometheus (30s scrape, 90d retention on local-apps), Alertmanager, Grafana, default alert rules. Upstream dashboards are disabled; Grafana's generated init container downloads six pinned dotdc Kubernetes dashboards plus the Falco drilldown (24355) dashboard into Grafana's PVC, while the repo-owned `kubernetes-logs.json` dashboard is mounted inline from a ConfigMap. Renovate tracks the dotdc release and the Falco Grafana.com revision. KSM and node-exporter stay in `platform` with Secret collector excluded and pod-network/root/`spc_t`/`SYS_PTRACE` hardening. K3s control-plane scrapes/dashboards for etcd/controller-manager/scheduler/kube-proxy are disabled. |
 | `loki` HelmChart | `chart/templates/base/observability/loki.yaml` | Official grafana-community chart in `base`; SingleBinary filesystem on `nfs-apps`; 180d retention; local ruler rules from ConfigMap `loki-rules`; ServiceMonitor/rules/alerts enabled; chart dashboards disabled. |
-| `k8s-monitoring` HelmChart | `chart/templates/base/observability/k8s-monitoring.yaml` | Grafana chart in `platform`; Alloy logs-only via Kubernetes API gathering (no hostPath), Loki destination `http://loki.base.svc.cluster.local:3100/loki/api/v1/push`; `extraDiscoveryRules` adds a `workload` label from the pod controller (Deployment/StatefulSet/DaemonSet/Job name) so dashboards filter per app/deployment; metrics/self-reporting/telemetry services disabled. |
+| `alloy-logs` HelmChart | `chart/templates/base/observability/alloy-logs.yaml` | Official `grafana/alloy` chart in `platform`; single Deployment gathering pod logs via the Kubernetes API (`loki.source.kubernetes`, no hostPath) and writing to `http://loki.base.svc.cluster.local:3100/loki/api/v1/push`; relabeling derives a `workload` label from the pod controller (Deployment/StatefulSet/DaemonSet/Job name) so dashboards filter per app/deployment; minimal read-only RBAC for pods/pods/log/namespaces; metrics/self-reporting/services disabled. |
 | Vector | `chart/templates/base/observability/vector.yaml` | Native DaemonSet in `platform`; `kubernetes_logs` for Authelia/Traefik with metadata-only ClusterRole (pods/namespaces/nodes list/watch, no Secrets) plus host `journald` for SSH; HTTP sinks post one event per request to ntfy; `spc_t` and read-only `/var/log` + journal mounts. |
 | `prometheus-node-exporter` / `kube-state-metrics` | deployed by `kube-prometheus-stack` into `platform` | Node host metrics and Kubernetes object metrics; Prometheus discovers both via ServiceMonitors. |
 | Falco | `chart/templates/base/security/falco.yaml` | HelmChart in `platform`; modern eBPF; CRI pod enrichment without cluster-wide Kubernetes RBAC; custom rules from `chart/files/falco-custom-rules.yaml`; chart ServiceMonitor is scraped by Prometheus. |
@@ -26,11 +26,16 @@ Application pods are scraped via annotations/ServiceMonitors where configured
 
 Alertmanager routes warnings/criticals to ntfy (`/srv0_services_notifications`,
 webhook URL with `?template=alertmanager`, bearer token from mounted Secret
-`alertmanager-ntfy`); `Watchdog`/`InfoInhibitor` route to `null`. Custom metric
-rules live in `chart/files/alerting/prometheus-rules.yaml` and are applied as
-PrometheusRule `infra-custom-alerts`; groups cover node/storage/certs/jobs/
-security/workloads alerts. Update the file and deploy `srv0`; Prometheus reloads
-through the operator config-reloader.
+`alertmanager-ntfy`); `Watchdog`/`InfoInhibitor` route to `null`. Workload
+alerts carry owner labels from a recording rule; root-cause pod alerts inhibit
+generic pod-not-ready and workload-level duplicates, and `WorkloadUnavailable`
+inhibits the matching upstream workload mismatch/rollout alerts. Alerts with a
+`workload` label group by `namespace` and `workload`, so a down workload emits
+one notification. Custom metric rules live in
+`chart/files/alerting/prometheus-rules.yaml` and are applied as PrometheusRule
+`infra-custom-alerts`; groups cover node/storage/certs/jobs/security/workloads
+alerts. Update the file and deploy `srv0`; Prometheus reloads through the
+operator config-reloader.
 
 Falco log event alerts (`FalcoCriticalEvent`, `FalcoWarningEvent`) live in
 `chart/files/alerting/loki-rules.yaml`, mounted into Loki's local ruler; the
@@ -110,8 +115,8 @@ kubectl -n base port-forward svc/kube-prometheus-stack-prometheus 9090:9090
 kubectl -n base port-forward svc/kube-prometheus-stack-alertmanager 9093:9093
 kubectl -n base port-forward svc/grafana 3000:80
 kubectl -n base logs deploy/grafana --since=5m | grep -iE 'provisioning|error'
-kubectl -n platform get pods -l app.kubernetes.io/name=alloy-logs
-kubectl -n platform logs -l app.kubernetes.io/name=alloy-logs --tail=50
+kubectl -n platform get pods -l app.kubernetes.io/instance=alloy-logs
+kubectl -n platform logs -l app.kubernetes.io/instance=alloy-logs --tail=50
 kubectl -n platform get pods -l app.kubernetes.io/name=vector
 kubectl -n platform logs -l app.kubernetes.io/name=vector --tail=100
 kubectl -n platform logs -l app.kubernetes.io/name=falco --tail=100
@@ -131,9 +136,10 @@ port-forward terminal and a password variable; see
   Prometheus outages.
 - Prometheus scrapes kubelet/cAdvisor directly over the node LAN address
   (:10250) and needs the narrow `egress-prometheus.yaml` allow. The Prometheus
-  Operator and Alloy Operator have cluster-scoped RBAC; KSM excludes Secrets.
+  Operator has cluster-scoped RBAC; Alloy logs has only read-only cluster RBAC
+  for pods/pods/log/namespaces; KSM excludes Secrets.
 - `scripts/apply-observability-crds.sh` must run before first install or a
-  chart bump that changes Prometheus/Alloy Operator CRDs.
+  chart bump that changes Prometheus Operator CRDs.
 - Alloy gathers pod logs via the Kubernetes API (RBAC pods/logs); Vector still
   reads host `/var/log` and journal for notification rules. Vector geoblock
   dedupe state is in memory and resets on restart.

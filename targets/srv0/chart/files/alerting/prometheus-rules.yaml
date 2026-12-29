@@ -85,35 +85,84 @@ groups:
           severity: warning
         annotations:
           summary: 'Falco detection is degraded on {{ if $labels.pod }}{{ $labels.pod }}{{ else }}falco{{ end }} (metrics missing, scrape down, or event drops)'
+  - name: infra-workload-owners
+    rules:
+      - record: infra:pod_workload_owner:info
+        expr: |
+          max by (namespace, pod, deployment, workload) (
+            label_replace(
+              label_replace(
+                kube_pod_owner{owner_kind="ReplicaSet"},
+                "replicaset", "$1", "owner_name", "(.+)"
+              )
+              * on(namespace, replicaset) group_left(deployment)
+                label_replace(
+                  kube_replicaset_owner{owner_kind="Deployment"},
+                  "deployment", "$1", "owner_name", "(.+)"
+                ),
+              "workload", "$1", "deployment", "(.+)"
+            )
+          )
+          or max by (namespace, pod, statefulset, workload) (
+            label_replace(
+              label_replace(
+                kube_pod_owner{owner_kind="StatefulSet"},
+                "statefulset", "$1", "owner_name", "(.+)"
+              ),
+              "workload", "$1", "statefulset", "(.+)"
+            )
+          )
+          or max by (namespace, pod, daemonset, workload) (
+            label_replace(
+              label_replace(
+                kube_pod_owner{owner_kind="DaemonSet"},
+                "daemonset", "$1", "owner_name", "(.+)"
+              ),
+              "workload", "$1", "daemonset", "(.+)"
+            )
+          )
   - name: infra-workloads
     rules:
       - alert: WorkloadUnavailable
         expr: |
-          (
-            (kube_deployment_status_replicas_available{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
-             /
-             kube_deployment_spec_replicas{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}) < 1
+          label_replace(
+            max by (namespace, deployment) (
+              (
+                (kube_deployment_status_replicas_available{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
+                 /
+                 kube_deployment_spec_replicas{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}) < 1
+              )
+              and on(namespace, deployment)
+                (kube_deployment_spec_replicas{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} > 0)
+              unless on(namespace, deployment)
+                kube_deployment_spec_paused{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == 1
+            ),
+            "workload", "$1", "deployment", "(.+)"
           )
-          and on(namespace, deployment)
-            (kube_deployment_spec_replicas{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} > 0)
-          unless on(namespace, deployment)
-            kube_deployment_spec_paused{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == 1
-          or
-          (
-            (kube_statefulset_status_replicas_ready{namespace=~"apps|apps-privileged|base|platform"}
-             /
-             kube_statefulset_replicas{namespace=~"apps|apps-privileged|base|platform"}) < 1
+          or label_replace(
+            max by (namespace, statefulset) (
+              (
+                (kube_statefulset_status_replicas_ready{namespace=~"apps|apps-privileged|base|platform"}
+                 /
+                 kube_statefulset_replicas{namespace=~"apps|apps-privileged|base|platform"}) < 1
+              )
+              and on(namespace, statefulset)
+                (kube_statefulset_replicas{namespace=~"apps|apps-privileged|base|platform"} > 0)
+            ),
+            "workload", "$1", "statefulset", "(.+)"
           )
-          and on(namespace, statefulset)
-            (kube_statefulset_replicas{namespace=~"apps|apps-privileged|base|platform"} > 0)
-          or
-          (
-            (kube_daemonset_status_number_ready{namespace=~"apps|apps-privileged|base|kube-system|platform"}
-             /
-             kube_daemonset_status_desired_number_scheduled{namespace=~"apps|apps-privileged|base|kube-system|platform"}) < 1
+          or label_replace(
+            max by (namespace, daemonset) (
+              (
+                (kube_daemonset_status_number_ready{namespace=~"apps|apps-privileged|base|kube-system|platform"}
+                 /
+                 kube_daemonset_status_desired_number_scheduled{namespace=~"apps|apps-privileged|base|kube-system|platform"}) < 1
+              )
+              and on(namespace, daemonset)
+                (kube_daemonset_status_desired_number_scheduled{namespace=~"apps|apps-privileged|base|kube-system|platform"} > 0)
+            ),
+            "workload", "$1", "daemonset", "(.+)"
           )
-          and on(namespace, daemonset)
-            (kube_daemonset_status_desired_number_scheduled{namespace=~"apps|apps-privileged|base|kube-system|platform"} > 0)
         for: 10m
         labels:
           severity: warning
@@ -121,20 +170,47 @@ groups:
           summary: '{{ if $labels.deployment }}Deployment {{ $labels.namespace }}/{{ $labels.deployment }}{{ else if $labels.statefulset }}StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }}{{ else }}DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }}{{ end }} has fewer ready replicas/pods than desired'
       - alert: KubeContainerProblem
         expr: |
-          (
-            kube_pod_container_status_waiting_reason{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade",reason=~"CrashLoopBackOff|ImagePullBackOff|ErrImagePull|InvalidImageName|CreateContainerConfigError|CreateContainerError"} == 1
-            unless on(namespace, pod)
-              kube_pod_owner{owner_kind="Job",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
+          max by (namespace, pod, container, deployment, statefulset, daemonset, workload) (
+            (
+              (
+                kube_pod_container_status_waiting_reason{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade",reason=~"CrashLoopBackOff|ImagePullBackOff|ErrImagePull|InvalidImageName|CreateContainerConfigError|CreateContainerError"} == 1
+                unless on(namespace, pod)
+                  kube_pod_owner{owner_kind="Job",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
+              )
+              or (
+                increase(kube_pod_container_status_restarts_total{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}[15m]) > 3
+                unless on(namespace, pod)
+                  kube_pod_owner{owner_kind="Job",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
+              )
+              or (
+                kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == 1
+                and on(namespace, pod, container)
+                  (time() - kube_pod_container_status_last_terminated_timestamp{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} < 3600)
+              )
+            )
+            * on(namespace, pod) group_left(deployment, statefulset, daemonset, workload)
+              infra:pod_workload_owner:info
           )
-          or (
-            increase(kube_pod_container_status_restarts_total{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}[15m]) > 3
+          or max by (namespace, pod, container) (
+            (
+              (
+                kube_pod_container_status_waiting_reason{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade",reason=~"CrashLoopBackOff|ImagePullBackOff|ErrImagePull|InvalidImageName|CreateContainerConfigError|CreateContainerError"} == 1
+                unless on(namespace, pod)
+                  kube_pod_owner{owner_kind="Job",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
+              )
+              or (
+                increase(kube_pod_container_status_restarts_total{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}[15m]) > 3
+                unless on(namespace, pod)
+                  kube_pod_owner{owner_kind="Job",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
+              )
+              or (
+                kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == 1
+                and on(namespace, pod, container)
+                  (time() - kube_pod_container_status_last_terminated_timestamp{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} < 3600)
+              )
+            )
             unless on(namespace, pod)
-              kube_pod_owner{owner_kind="Job",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"}
-          )
-          or (
-            kube_pod_container_status_last_terminated_reason{reason="OOMKilled",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == 1
-            and on(namespace, pod, container)
-              (time() - kube_pod_container_status_last_terminated_timestamp{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} < 3600)
+              infra:pod_workload_owner:info
           )
         for: 10m
         labels:
@@ -142,9 +218,46 @@ groups:
         annotations:
           summary: 'Container {{ $labels.namespace }}/{{ $labels.pod }}/{{ $labels.container }} is crash-looping, restarting repeatedly, or was OOM-killed'
       - alert: KubePodUnschedulable
-        expr: kube_pod_status_unschedulable{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == 1
+        expr: |
+          max by (namespace, pod, deployment, statefulset, daemonset, workload) (
+            (kube_pod_status_unschedulable{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == 1)
+            * on(namespace, pod) group_left(deployment, statefulset, daemonset, workload)
+              infra:pod_workload_owner:info
+          )
+          or max by (namespace, pod) (
+            (kube_pod_status_unschedulable{namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == 1)
+            unless on(namespace, pod)
+              infra:pod_workload_owner:info
+          )
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: 'Pod {{ $labels.namespace }}/{{ $labels.pod }} is unschedulable; check node resources, affinity, and taints'
+      - alert: WorkloadPodNotReady
+        expr: |
+          max by (namespace, pod, deployment, statefulset, daemonset, workload) (
+            (
+              (
+                sum by (namespace, pod) (
+                  max by (namespace, pod) (
+                    kube_pod_status_phase{job="kube-state-metrics",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade",phase=~"Pending|Unknown"}
+                    or (
+                      kube_pod_status_phase{job="kube-state-metrics",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade",phase="Running"} == 1
+                      and on(namespace, pod)
+                        kube_pod_status_ready{condition="true",job="kube-state-metrics",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade"} == 0
+                    )
+                  )
+                ) > 0
+                unless on(namespace, pod)
+                  kube_pod_status_reason{job="kube-state-metrics",namespace=~"apps|apps-privileged|base|kube-system|platform|system-upgrade",reason="SchedulingGated"} == 1
+              )
+              * on(namespace, pod) group_left(deployment, statefulset, daemonset, workload)
+                infra:pod_workload_owner:info
+            )
+          )
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Pod {{ $labels.namespace }}/{{ $labels.pod }} has been in a non-ready state for longer than 15 minutes'

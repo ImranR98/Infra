@@ -53,11 +53,12 @@ upgrades. See [decision 0023](../decisions/0023-operator-observability-stack.md)
   dashboard is mounted inline and filters by namespace, app/workload (all
   replicas/containers of a deployment), and regex search. Loki chart dashboards
   are disabled. Break-glass local admin remains possible with `grafana-cli`.
-- **Alloy logs** (`k8s-monitoring` chart) collects pod logs through the
-  Kubernetes API and writes them to Loki; `extraDiscoveryRules` derives a
-  `workload` label from the pod controller (Deployment/StatefulSet/DaemonSet/
-  Job name) so dashboards can select an app across all its pods/containers. It
-  has no host mounts and does not collect metrics or send notifications.
+- **Alloy logs** (official `alloy` chart) runs a single Deployment that collects
+  pod logs through the Kubernetes API and writes them to Loki; its relabeling
+  derives a `workload` label from the pod controller (Deployment/StatefulSet/
+  DaemonSet/Job name) so dashboards can select an app across all its
+  pods/containers. It has no host mounts and does not collect metrics or send
+  notifications.
 - **Falco** runs modern eBPF with CRI pod enrichment and no cluster-wide
   Kubernetes RBAC; custom rules live in `chart/files/falco-custom-rules.yaml`.
   Its metrics are scraped via its chart ServiceMonitor; it cannot see syscalls
@@ -69,7 +70,8 @@ Custom metric rules live in `targets/srv0/chart/files/alerting/prometheus-rules.
 as a PrometheusRule; groups cover node, storage, certs, jobs, security, and
 workloads. Alertmanager routes warnings/criticals to ntfy using the
 `?template=alertmanager` webhook with the write-only token from a Secret;
-Watchdog/InfoInhibitor go to a null receiver.
+Watchdog/InfoInhibitor go to a null receiver. Overlapping workload symptoms are
+inhibited by root-cause alerts so one incident produces one notification.
 
 Falco log events (`FalcoCriticalEvent`, `FalcoWarningEvent`) are evaluated by
 Loki's local ruler from `targets/srv0/chart/files/alerting/loki-rules.yaml` and
@@ -145,7 +147,8 @@ Inspection commands and exact component references are in
 ### Why it is built this way
 
 - **Operator-based upstream stack:** one chart supplies metrics, alerting,
-  Grafana and dashboards; k8s-monitoring generates the Alloy pipeline. See
+  Grafana and dashboards; the official Alloy chart runs the logs-only pipeline
+  directly without an Alloy Operator. See
   [decision 0023](../decisions/0023-operator-observability-stack.md).
 - **Vector stays separate:** per-event log→ntfy notifications are not stateful
   alert rules. See [decision 0022](../decisions/0022-vector-log-notifications.md).

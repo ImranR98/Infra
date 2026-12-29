@@ -63,7 +63,7 @@ ask which pod/namespace is the new one before applying.
    - `HOST` — `container.name=host` + `proc.name` (e.g. game anti-cheat).
    - `APP` — namespace + pod prefix + process (add `fd.name` for file rules).
    - `INFRA` — known controllers/jobs (helm-install, immich-seed,
-     crowdsec-cert-roll, headlamp, alloy-operator).
+     crowdsec-cert-roll, headlamp, alloy-logs).
    - `TRUE POSITIVE` — do not suppress.
 4. **Propose** the exact exception blocks and a one-line scope per rule. Use
    the consent table below. A critical rule or a broad scope is a stop-and-ask.

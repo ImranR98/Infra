@@ -255,6 +255,10 @@ spec:
             - receiver: "null"
               matchers:
                 - alertname = "InfoInhibitor"
+            - receiver: ntfy
+              matchers:
+                - workload =~ ".+"
+              group_by: [namespace, workload]
         inhibit_rules:
           - source_matchers:
               - severity = critical
@@ -273,6 +277,63 @@ spec:
             equal: [namespace]
           - target_matchers:
               - alertname = InfoInhibitor
+          # Specific pod failures suppress generic pod symptoms.
+          - source_matchers:
+              - alertname =~ "KubePodUnschedulable|KubeContainerProblem"
+            target_matchers:
+              - alertname =~ "WorkloadPodNotReady|KubePodNotReady|KubePodCrashLooping|KubeContainerWaiting"
+            equal: [namespace, pod]
+          # The custom pod alert supersedes the upstream pod-not-ready alert.
+          - source_matchers:
+              - alertname = WorkloadPodNotReady
+            target_matchers:
+              - alertname = KubePodNotReady
+            equal: [namespace, pod]
+          # Specific pod failures or pod-not-ready supersede workload symptoms.
+          - source_matchers:
+              - alertname =~ "KubePodUnschedulable|KubeContainerProblem|WorkloadPodNotReady"
+              - deployment =~ ".+"
+            target_matchers:
+              - alertname =~ "WorkloadUnavailable|KubeDeploymentReplicasMismatch|KubeDeploymentRolloutStuck"
+              - deployment =~ ".+"
+            equal: [namespace, deployment]
+          - source_matchers:
+              - alertname =~ "KubePodUnschedulable|KubeContainerProblem|WorkloadPodNotReady"
+              - statefulset =~ ".+"
+            target_matchers:
+              - alertname =~ "WorkloadUnavailable|KubeStatefulSetReplicasMismatch|KubeStatefulSetUpdateNotRolledOut"
+              - statefulset =~ ".+"
+            equal: [namespace, statefulset]
+          - source_matchers:
+              - alertname =~ "KubePodUnschedulable|KubeContainerProblem|WorkloadPodNotReady"
+              - daemonset =~ ".+"
+            target_matchers:
+              - alertname =~ "WorkloadUnavailable|KubeDaemonSetRolloutStuck|KubeDaemonSetNotScheduled"
+              - daemonset =~ ".+"
+            equal: [namespace, daemonset]
+          # WorkloadUnavailable supersedes upstream workload duplicates when no
+          # pod-level cause alert is firing.
+          - source_matchers:
+              - alertname = WorkloadUnavailable
+              - deployment =~ ".+"
+            target_matchers:
+              - alertname =~ "KubeDeploymentReplicasMismatch|KubeDeploymentRolloutStuck"
+              - deployment =~ ".+"
+            equal: [namespace, deployment]
+          - source_matchers:
+              - alertname = WorkloadUnavailable
+              - statefulset =~ ".+"
+            target_matchers:
+              - alertname =~ "KubeStatefulSetReplicasMismatch|KubeStatefulSetUpdateNotRolledOut"
+              - statefulset =~ ".+"
+            equal: [namespace, statefulset]
+          - source_matchers:
+              - alertname = WorkloadUnavailable
+              - daemonset =~ ".+"
+            target_matchers:
+              - alertname =~ "KubeDaemonSetRolloutStuck|KubeDaemonSetNotScheduled"
+              - daemonset =~ ".+"
+            equal: [namespace, daemonset]
         receivers:
           - name: "null"
           - name: ntfy
@@ -328,7 +389,7 @@ spec:
           k8s-views-pods:
             url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-views-pods.json
           # Repo-owned logs dashboard; selects the workload label populated by
-          # k8s-monitoring so all pods/containers of an app are shown together.
+          # Alloy so all pods/containers of an app are shown together.
           # Same UID and key as the previous dashboard so Grafana updates it in
           # place.
           kubernetes-logs:

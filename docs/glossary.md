@@ -120,7 +120,7 @@ grouped by topic; follow the linked chapters for how they fit together.
 
 ## Observability and operations
 
-- **Alloy** — Grafana observability collector; here k8s-monitoring runs logs-only Alloy to ship pod logs into Loki.
+- **Alloy** — Grafana observability collector; here the official `alloy` chart runs logs-only Alloy to ship pod logs into Loki.
 - **Prometheus** — metrics time-series database and native scraper, deployed by kube-prometheus-stack.
 - **Loki** — log aggregation store.
 - **Grafana** — dashboards and unified alerting.

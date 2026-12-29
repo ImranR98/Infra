@@ -22,9 +22,10 @@ Think of security as layers, each with a clear boundary:
    workloads stay on runc.
 5. **Secrets and access:** real values live in gitignored `config/`; app
    secrets are mounted from Kubernetes Secrets; only narrow Roles can read
-   specific Secrets. The `edge` namespace contains no app Secrets. Prometheus/Alloy operators and
-   collectors have cluster-scoped RBAC (KSM excludes Secrets; Vector is
-   metadata-only), and CrowdSec certificate rotation uses a scoped Role.
+   specific Secrets. The `edge` namespace contains no app Secrets. The
+   Prometheus Operator has cluster-scoped RBAC; Alloy logs is read-only for
+   pods/pods/log/namespaces (no Secrets), KSM excludes Secrets, Vector is
+   metadata-only, and CrowdSec certificate rotation uses a scoped Role.
 6. **Supply chain and change:** images/charts are pinned (with documented
    exceptions), Renovate opens updates, Infra PRs require manual review and
    deploy, and validation checks security baselines.

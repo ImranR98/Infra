@@ -179,8 +179,8 @@ and [vps0 Compose README](../../targets/vps0/compose/README.md).
 ## Observability stack
 
 `kube-prometheus-stack` runs the Prometheus Operator, Prometheus, Alertmanager,
-Grafana, KSM and node-exporter; Alloy logs (`k8s-monitoring`) ships pod logs to
-Loki; Vector handles per-event ntfy notifications. Prometheus keeps 90 days on
+Grafana, KSM and node-exporter; Alloy logs (official `alloy` chart) ships pod
+logs to Loki; Vector handles per-event ntfy notifications. Prometheus keeps 90 days on
 local-apps and Loki 180 days on `nfs-apps`; Alertmanager and Loki ruler route
 alerts to ntfy; Falco/OpenCanary are separate detection systems. See
 [Observability reference](observability.md),

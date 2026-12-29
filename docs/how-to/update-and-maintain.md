@@ -84,14 +84,14 @@ Do not re-enable the K3s Traefik addon or add a ClusterRole.
   (Prometheus rules) or `loki-rules.yaml` (Loki ruler/Falco), deploy `srv0`,
   and check rule/alert health in Prometheus/Alertmanager. Run
   `bash scripts/apply-observability-crds.sh` before an observability chart bump
-  that changes operator CRDs. See [Observability reference](../reference/observability.md).
+  that changes Prometheus Operator CRDs. See [Observability reference](../reference/observability.md).
 - **Grafana dashboards:** edit `grafana.dashboardProviders`/`grafana.dashboards`
   in `kube-prometheus-stack.yaml`; the chart-generated init container downloads
   the pinned dotdc and Falco dashboards on Grafana pod start, while the
   repo-owned logs dashboard (`targets/srv0/chart/files/dashboards/kubernetes-logs.json`,
   key `kubernetes-logs`, title `Kubernetes / Logs`) is mounted inline. It
   filters namespace, app/workload and search using the `workload` label added
-  by `k8s-monitoring` `extraDiscoveryRules`. Renovate tracks
+  by Alloy relabeling. Renovate tracks
   `dotdcDashboardsVersion` and the remaining Grafana.com revision URL under
   the existing custom managers. Removing a URL entry can leave its old JSON in
   `/var/lib/grafana/dashboards/{kubernetes,falco}` on the Grafana PVC; clean it
