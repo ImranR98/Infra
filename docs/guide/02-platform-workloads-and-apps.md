@@ -39,9 +39,11 @@ inert until `kata-runtime.sh install` runs on every Kata-labelled node and the
 microVM workloads restart.
 
 Each app template declares its own `runtimeClassName`; the current microVM
-set is recorded in [decision 0012](../decisions/0012-kata-microvm-boundary.md)
-and [decision 0025](../decisions/0025-extend-microvm-boundary-authelia-cert-manager.md)
-(cert-manager, native Authelia). HostPath, hostNetwork, host-device/GPU, and
+set is recorded in [decision 0012](../decisions/0012-kata-microvm-boundary.md),
+[decision 0025](../decisions/0025-extend-microvm-boundary-authelia-cert-manager.md)
+(cert-manager, native Authelia), and
+[decision 0026](../decisions/0026-filebrowser-prometheus-microvms.md)
+(Prometheus, FileBrowser). HostPath, hostNetwork, host-device/GPU, and
 host-service workloads stay on runc.
 
 Tradeoffs you should know:

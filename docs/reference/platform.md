@@ -55,8 +55,10 @@ exist but are not in the target table.
   [decision 0012](../decisions/0012-kata-microvm-boundary.md) and extended by
   [decision 0025](../decisions/0025-extend-microvm-boundary-authelia-cert-manager.md)
   to cert-manager (all chart pod types) and the native Authelia Deployment
-  (Authelia + PostgreSQL + Redis). Each native template declares its
-  `runtimeClassName`; cert-manager sets it through chart values. The persistent
+  (Authelia + PostgreSQL + Redis), and by
+  [decision 0026](../decisions/0026-filebrowser-prometheus-microvms.md) to
+  Prometheus and FileBrowser. Each native template declares its
+  `runtimeClassName`; cert-manager and Prometheus set it through chart values. The persistent
   OpenCode sandbox is also a microVM with a read-only host config mount
   (decision 0020).
 - Validation rejects privileged settings on rendered native microVM workloads;

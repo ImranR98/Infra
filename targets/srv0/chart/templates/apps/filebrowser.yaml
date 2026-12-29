@@ -66,6 +66,47 @@ spec:
     requests:
       storage: 10Gi
 ---
+# FileBrowser runs in a microVM, where the host local-Main PV's SELinux
+# categories and spc_t are not usable. Share the same Main tree through a
+# dedicated UID-1000 mapped NFS export instead.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: filebrowser-main-pv
+spec:
+  capacity:
+    storage: 4096Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: nfs-apps
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: nfs-server.base.svc.cluster.local#filebrowser-main#filebrowser-main-pv#retain
+    volumeAttributes:
+      server: nfs-server.base.svc.cluster.local
+      share: /filebrowser-main
+      onDelete: retain
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: filebrowser-main-pvc
+  namespace: {{ .Values.platform.network.namespaces.appsPrivileged }}
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: nfs-apps
+  resources:
+    requests:
+      storage: 4096Gi
+  volumeName: filebrowser-main-pv
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -86,34 +127,13 @@ spec:
       annotations:
         checksum/config: {{ printf "%s%s" (include "filebrowser.config" .) .Values.authelia.oidcClients.filebrowser.clientSecret | sha256sum }}
     spec:
+      runtimeClassName: kata-qemu-runtime-rs
       automountServiceAccountToken: false
       securityContext:
         runAsUser: {{ .Values.platform.uid }}
         runAsGroup: {{ .Values.platform.uid }}
-        # spc_t: the Main tree is shared with syncthing and can carry files with
-        # foreign labels; s0 keeps written files category-free for the host.
-        seLinuxOptions:
-          type: spc_t
-          level: s0
         seccompProfile:
           type: RuntimeDefault
-      initContainers:
-        - name: fix-perms
-          image: busybox:1.38.0-uclibc@sha256:b2e35951f72501f6a99f1bf45bcfe6d4795be08c518c2f97d0ed2fe776958a3b
-          command: ["sh", "-c", "chown -R {{ .Values.platform.uid }}:{{ .Values.platform.uid }} /home/filebrowser/data"]
-          securityContext:
-            runAsUser: 0
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-              add:
-                - CHOWN
-                - DAC_OVERRIDE
-                - FOWNER
-          volumeMounts:
-            - name: filebrowser-data
-              mountPath: /home/filebrowser/data
       containers:
         - name: filebrowser
           image: gtstef/filebrowser:2.1.1-stable@sha256:a4b5a66f29307f288f38e418a0bf0ed0bd28b47f0993131339d84de07550022b
@@ -166,7 +186,7 @@ spec:
             name: filebrowser-config
         - name: host-maindir
           persistentVolumeClaim:
-            claimName: hostpath-main-node-main-pvc
+            claimName: filebrowser-main-pvc
         - name: filebrowser-data
           persistentVolumeClaim:
             claimName: filebrowser-pvc

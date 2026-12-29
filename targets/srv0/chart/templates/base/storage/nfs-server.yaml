@@ -11,6 +11,7 @@
 {{- end }}
 {{- end -}}
 {{- $mediaPath := .Values.platform.paths.media | default (printf "%s/Main/Media" .Values.platform.paths.mainParent) -}}
+{{- $mainPath := printf "%s/Main" .Values.platform.paths.mainParent -}}
 {{- $infraStatePath := .Values.platform.paths.infraState | default (printf "%s/infra_state" (.Values.platform.paths.home | default .Values.platform.paths.mainParent)) -}}
 ---
 apiVersion: apps/v1
@@ -133,7 +134,7 @@ spec:
 {{- range $e := .Files.Get "files/nfs-exports.yaml" | fromYamlArray }}
         - name: {{ $e.name }}-storage
           hostPath:
-            path: {{ if eq $e.root "media" }}{{ $mediaPath }}{{ else }}{{ $infraStatePath }}/{{ $e.path }}{{ end }}
+            path: {{ if eq $e.root "media" }}{{ $mediaPath }}{{ else if eq $e.root "main" }}{{ $mainPath }}{{ else }}{{ $infraStatePath }}/{{ $e.path }}{{ end }}
             type: DirectoryOrCreate
 {{- end }}
 

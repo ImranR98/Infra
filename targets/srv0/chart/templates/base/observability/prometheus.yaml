@@ -51,6 +51,7 @@ spec:
 {{ toYaml $prometheusReloaderResources.resources | indent 10 }}
     server:
       fullnameOverride: prometheus
+      runtimeClassName: kata-qemu-runtime-rs
       configMapOverrideName: config
       automountServiceAccountToken: false
       podLabels:

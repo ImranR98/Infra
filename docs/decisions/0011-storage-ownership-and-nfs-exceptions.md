@@ -1,6 +1,6 @@
 # 0011 — Storage ownership and NFS exceptions
 
-**Status:** Accepted · **Recorded:** 2026-12-21
+**Status:** Amended by [0026](0026-filebrowser-prometheus-microvms.md) · **Recorded:** 2026-12-21
 
 ## Context
 

@@ -46,9 +46,10 @@ without their stated re-review trigger.
   never `*`). `/exports/apps` uses `root_squash`; the only `no_root_squash` exceptions
   are the dedicated `nextcloud`, `meili`, `freshrss`, `remote-access`,
   and `linkwarden-data` exports for entrypoints that still run as root.
-  Fixed-UID microVM data uses the six mapped
+  Fixed-UID microVM data uses the seven mapped
   `root_squash,anonuid/anongid` exports (`linkwarden-db`, `nextcloud-db`,
-  `arrstack-media`, `immich-library`, `immich-media`, `tvtrack-data`). New dynamic
+  `arrstack-media`, `immich-library`, `immich-media`, `tvtrack-data`,
+  `filebrowser-main`). New dynamic
   `nfs-apps` claims get `mountPermissions: "0777"` from the StorageClass; static
   PVs do not. Don't add another exception without review. See
   `docs/reference/storage.md#nfs-exports-and-ownership` and

@@ -66,3 +66,7 @@
   opts: "rw,fsid=41,no_subtree_check,insecure,root_squash,anonuid=1000,anongid=1000"
   root: state
   path: k3s_live_state/app-data/apps/tvtrack-data-pvc
+- name: filebrowser-main
+  export: /exports/filebrowser-main
+  opts: "rw,fsid=42,no_subtree_check,insecure,root_squash,anonuid=1000,anongid=1000"
+  root: main

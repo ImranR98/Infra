@@ -118,6 +118,15 @@ to avoid virtiofsd/NFS root-squash changes. Remove the old upstream Authelia
 HelmChart before creating the native resources; its ConfigMap/Deployment/Service
 names conflict until uninstalled.
 
+### FileBrowser
+
+FileBrowser runs as a Kata microVM in `apps-privileged`. Its SQLite/cache state
+remains on the `local-apps` `filebrowser-pvc`; the Main tree is mounted at
+`/main` from the dedicated `filebrowser-main-pvc` NFS claim backed by the
+mapped UID-1000 `filebrowser-main` export. It no longer uses `spc_t` or the
+host local-Main PV; do not re-add them. OIDC remains its only login method and
+the source rules keep `Infra/state_backups` and `Infra/config` out of the UI.
+
 ### Open WebUI contract
 
 Open WebUI, Pipelines, and Redis run in Compose on bigpc beside llama.cpp

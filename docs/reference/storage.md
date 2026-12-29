@@ -64,8 +64,9 @@ All exports serve only the configured LAN CIDR and `10.42.0.0/16`; never `*`.
 | `/exports/immich-library` | rw | `root_squash`, anon 1000:1000 | Immich library |
 | `/exports/immich-media` | ro | `root_squash`, anon 1000:1000 | Immich external media |
 | `/exports/tvtrack-data` | rw | `root_squash`, anon 1000:1000 | tvtrack SQLite volume |
+| `/exports/filebrowser-main` | rw | `root_squash`, anon 1000:1000 | FileBrowser Main tree (microVM) |
 
-The five `no_root_squash` and six mapped `root_squash` exports are the only
+The five `no_root_squash` and seven mapped `root_squash` exports are the only
 approved exceptions to `/exports/apps`'s `root_squash`. Do not add another
 without reviewing the app entrypoint and updating security notes.
 
