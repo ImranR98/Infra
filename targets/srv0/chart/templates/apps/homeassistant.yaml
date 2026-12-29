@@ -110,10 +110,9 @@ spec:
       - name: DBUS_SYSTEM_BUS_ADDRESS
         value: unix:path=/run/ha-dbus-proxy/bus
     podSecurityContext:
-      # spc_t (not privileged): SELinux blocks container_t from the ConBee II
-      # device and the HCI sockets used by habluetooth. The D-Bus socket is the
-      # filtered proxy socket, not the host system bus.
-      # The device itself is granted via the generic-device-plugin.
+      # spc_t (not privileged): SELinux blocks container_t from the HCI sockets
+      # used by habluetooth (and the ConBee II device once Zigbee is re-enabled).
+      # The D-Bus socket is the filtered proxy socket, not the host system bus.
       # level s0: keeps PVC files category-free so the backup temp pods
       # (also s0) can read the config volume (see syncthing for precedent).
       seLinuxOptions:
@@ -301,4 +300,6 @@ spec:
       - name: ha-dashboards
         mountPath: /config/dashboards
         readOnly: true
-    {{- include "infra.resources" (dict "tier" "xlarge" "device" "conbee") | nindent 4 }}
+    # Zigbee/ConBee device request is temporarily disabled until the hardware
+    # is reattached; re-add "device" "conbee" here when it is.
+    {{- include "infra.resources" (dict "tier" "xlarge") | nindent 4 }}
