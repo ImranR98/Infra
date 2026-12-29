@@ -61,7 +61,7 @@ d4ta:
     flow:
       repository: ghcr.io/imranr98/d4ta-flow
       tag: latest
-      digest: "sha256:4a82129cc5c0666f46509a9ca2f55d09c5773cd67c76123483ed2f1880c1322a"
+      digest: "sha256:f57563f00499a62adae82eb8f7173ce98726f3ea67ce589e125fb37d7bc9c81f"
     tags:
       repository: ghcr.io/imranr98/d4ta-tags
       tag: latest
