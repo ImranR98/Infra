@@ -1,0 +1,17 @@
+# Grafana-managed alert delivery to the in-cluster ntfy relay.
+# The topic and token come from Grafana environment variables injected by the
+# outer chart; no secret is stored in this file.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: ntfy
+    receivers:
+      - uid: ntfy
+        type: webhook
+        settings:
+          url: http://ntfy.base.svc.cluster.local:3000/$NTFY_TOPIC?template=grafana
+          httpMethod: POST
+          authorization_scheme: Bearer
+          authorization_credentials: $NTFY_WRITE_ONLY_ACCOUNT_TOKEN
+          maxAlerts: "10"
+        disableResolveMessage: false

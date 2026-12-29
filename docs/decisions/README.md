@@ -19,7 +19,7 @@ the [guided tour](../guide/00-start-here.md).
 | [0011](0011-storage-ownership-and-nfs-exceptions.md) | NFS ownership and reviewed dedicated exports | [Storage and backups](../guide/03-storage-and-backups.md) |
 | [0012](0012-kata-microvm-boundary.md) | Kata microVMs for selected apps; runc for host-dependent workloads | [Platform and apps](../guide/02-platform-workloads-and-apps.md) |
 | [0013](0013-d4ta-state-backups.md) | Label-driven D4TA State Backups, no separate backup stack | [Storage and backups](../guide/03-storage-and-backups.md) |
-| [0014](0014-grafana-native-alerting.md) | Grafana evaluates alerts and posts to ntfy; external watchdog | [Observability](../guide/07-observability-and-alerting.md) |
+| [0014](0014-grafana-native-alerting.md) | Superseded by 0024; Grafana evaluates alerts and posts to ntfy | [Observability](../guide/07-observability-and-alerting.md) |
 | [0015](0015-least-privilege-secret-readers.md) | No broad Secret-reading controllers | [Observability](../guide/07-observability-and-alerting.md) |
 | [0016](0016-renovate-and-image-policy.md) | App updates can auto-merge; Infra updates stay manual | [Repo and deploy](../guide/01-repo-config-and-deploy.md) |
 | [0017](0017-public-exposure-mtu-and-notifications.md) | Static 1280 MTU and deliberate VPN/tunnel notifications | [Tunnels and VPN](../guide/05-tunnels-and-remote-access.md) |
@@ -28,7 +28,8 @@ the [guided tour](../guide/00-start-here.md).
 | [0020](0020-opencode-sandbox.md) | OpenCode sandbox microVM; read-only host config export; edge pairing without a relay | [Apps](../reference/apps.md) |
 | [0021](0021-opencode-cluster-access-and-emulator.md) | OpenCode read-only cluster access and on-demand KVM emulator | [Apps](../reference/apps.md) |
 | [0022](0022-vector-log-notifications.md) | Vector replaces Logtfy for per-event log notifications | [Observability](../guide/07-observability-and-alerting.md) |
-| [0023](0023-operator-observability-stack.md) | Operator-based kube-prometheus-stack + direct Alloy logs + Loki ruler alerting, Vector kept for per-event ntfy | [Observability](../guide/07-observability-and-alerting.md) |
+| [0023](0023-operator-observability-stack.md) | Superseded by 0024; operator-based kube-prometheus-stack + Loki ruler alerting | [Observability](../guide/07-observability-and-alerting.md) |
+| [0024](0024-grafana-native-observability-stack.md) | Grafana-native alerting with Alloy + standalone Prometheus; Vector kept for per-event ntfy | [Observability](../guide/07-observability-and-alerting.md) |
 
 Accepted risks live separately in the [Security reference](../reference/security.md);
 decision records link to them rather than duplicating the risk register.

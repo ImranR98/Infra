@@ -1,6 +1,6 @@
 # 0023 — Prometheus Operator observability stack with direct Alloy logs and Vector notifications
 
-**Status:** Accepted · **Recorded:** 2026-12-25
+**Status:** Superseded by [0024](0024-grafana-native-observability-stack.md) · **Recorded:** 2026-12-25
 
 ## Context
 
@@ -47,9 +47,8 @@ not provide reliably.
   gathering, no hostPath, single Deployment; no Alloy Operator or Alloy CRDs)
   to Loki. Keep the narrow Vector DaemonSet on srv0 and Vector in vps0 Compose
   for per-event ntfy notifications only; Alloy never sends ntfy.
-- Prometheus Operator CRDs are upgraded with
-  `scripts/apply-observability-crds.sh` (server-side apply from the pinned
-  kube-prometheus-stack chart version) before chart bumps.
+- Prometheus Operator CRDs were upgraded with a server-side apply helper
+  (since removed with the operator stack in 0024).
 
 ## Why / lesson
 

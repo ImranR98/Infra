@@ -1,0 +1,75 @@
+# Standalone Prometheus metrics store. Alloy is the only collector and writes
+# samples through the remote-write receiver; Grafana is the only query client.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: base
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 30s
+      scrape_timeout: 10s
+      evaluation_interval: 30s
+    scrape_configs: []
+---
+{{- $prometheusResources := include "infra.resources" (dict "tier" "xlarge" "cpuLimit" "1") | fromYaml }}
+{{- $prometheusReloaderResources := include "infra.resources" (dict "tier" "tiny") | fromYaml }}
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: prometheus
+  namespace: base
+spec:
+  chart: prometheus
+  repo: https://prometheus-community.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: base
+  createNamespace: false
+  version: 31.3.4
+  valuesContent: |-
+    rbac:
+      create: false
+    serviceAccounts:
+      server:
+        create: true
+        automountServiceAccountToken: false
+    fullnameOverride: prometheus
+    alertmanager:
+      enabled: false
+    kube-state-metrics:
+      enabled: false
+    prometheus-node-exporter:
+      enabled: false
+    prometheus-pushgateway:
+      enabled: false
+    configmapReload:
+      prometheus:
+        enabled: true
+        resources:
+{{ toYaml $prometheusReloaderResources.resources | indent 10 }}
+    server:
+      fullnameOverride: prometheus
+      configMapOverrideName: config
+      automountServiceAccountToken: false
+      podLabels:
+        app: prometheus
+      persistentVolume:
+        enabled: true
+        storageClass: local-apps
+        accessModes:
+          - ReadWriteOnce
+        size: 50Gi
+      retention: 90d
+      global:
+        scrape_interval: 30s
+        scrape_timeout: 10s
+        evaluation_interval: 30s
+      extraFlags:
+        - web.enable-lifecycle
+        - web.enable-remote-write-receiver
+      service:
+        servicePort: 9090
+      resources:
+{{ toYaml $prometheusResources.resources | indent 8 }}

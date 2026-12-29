@@ -120,11 +120,10 @@ grouped by topic; follow the linked chapters for how they fit together.
 
 ## Observability and operations
 
-- **Alloy** — Grafana observability collector; here the official `alloy` chart runs logs-only Alloy to ship pod logs into Loki.
-- **Prometheus** — metrics time-series database and native scraper, deployed by kube-prometheus-stack.
-- **Loki** — log aggregation store.
-- **Grafana** — dashboards and unified alerting.
-- **Alertmanager** — Prometheus/Alertmanager alert router used for alert notifications.
+- **Alloy** — Grafana observability collector; here one official `alloy` DaemonSet collects metrics and logs into Prometheus/Loki.
+- **Prometheus** — standalone metrics time-series store receiving remote-write samples from Alloy.
+- **Loki** — log aggregation store; no ruler, queried by Grafana.
+- **Grafana** — dashboards, Explore and Grafana-managed alerting (no Alertmanager).
 - **ntfy** — self-hosted notification service, with public `ntfy.sh` fallback topics.
 - **Vector** — open-source observability pipeline used only for per-event log→ntfy notifications on `srv0`/`vps0`.
 - **OpenCanary** — honeypot service that alerts on probes.

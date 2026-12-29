@@ -98,7 +98,7 @@ These legitimately call the API server:
 | `nextcloud-oidc-seed-` | `kubectl` | Nextcloud OIDC seeding hook |
 | `crowdsec-cert-roll-` | `kubectl` | hourly cert rotation |
 | `headlamp-` | `headlamp-server` | Headlamp UI |
-| `alloy-logs-` | `alloy` | Alloy log collection reads pods/logs via the API |
+| `alloy-` | `alloy` | Alloy metric/log collection reads pods, nodes and pod logs via the API |
 
 Scope `Contact K8S API Server From Container` by namespace + pod prefix +
 process. Never add a `proc.name=curl` or `proc.name=kubectl` global exception:

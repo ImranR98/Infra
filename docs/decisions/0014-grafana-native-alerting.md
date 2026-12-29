@@ -1,6 +1,6 @@
 # 0014 — Grafana-native alerting
 
-**Status:** Superseded by [0023](0023-operator-observability-stack.md) · **Recorded:** 2026-12-21
+**Status:** Superseded by [0024](0024-grafana-native-observability-stack.md) · **Recorded:** 2026-12-21
 
 ## Context
 

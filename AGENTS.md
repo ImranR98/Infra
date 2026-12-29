@@ -106,9 +106,9 @@ without their stated re-review trigger.
   monolith fallback stay direct. See
   `docs/decisions/0008-default-deny-egress-and-opt-in-proxy.md`.
 - **Base egress** — `base` allows DNS, same-namespace, internet, and apiserver only;
-  do not add base→LAN or general base→app egress. The narrow Prometheus scrape
-  policy (`egress-prometheus.yaml`) is the only exception; health probes belong to
-  the `platform` egress policy.
+  do not add base→LAN or general base→app egress. Metrics scraping belongs to
+  Alloy in `platform` (see `egress-platform.yaml`); health probes belong to the
+  `platform` egress policy.
 - **Authelia access control is dual-source** — structural bypasses/catch-all stay in
   the charts; group/user rules live in `config/`. Don't add personal group names to
   the chart. See `docs/decisions/0009-authelia-dual-source.md`.

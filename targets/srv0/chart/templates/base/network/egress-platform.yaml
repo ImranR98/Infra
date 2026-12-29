@@ -102,17 +102,17 @@ spec:
         - protocol: TCP
           port: 6443
 ---
-# Alloy logs (platform) pushes pod logs to the base Loki store.
+# Alloy pushes logs to Loki, remote-writes metrics to Prometheus, and scrapes
+# the configured metrics endpoints (including kubelet/cAdvisor on the LAN).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-alloy-logs-to-loki-egress
+  name: allow-alloy-egress
   namespace: {{ .Values.platform.network.namespaces.platform }}
 spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: alloy
-      app.kubernetes.io/instance: alloy-logs
   policyTypes:
     - Egress
   egress:
@@ -126,6 +126,49 @@ spec:
       ports:
         - protocol: TCP
           port: 3100
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+          podSelector:
+            matchLabels:
+              app: prometheus
+      ports:
+        - protocol: TCP
+          port: 9090
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: base
+      ports:
+        - protocol: TCP
+          port: 9402
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: TCP
+          port: 9153
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.appsPrivileged }}
+          podSelector:
+            matchLabels:
+              app: d4ta-flow
+      ports:
+        - protocol: TCP
+          port: 8085
+    - to:
+        - ipBlock:
+            cidr: {{ $lanCidr }}
+      ports:
+        - protocol: TCP
+          port: 10250
 ---
 # Vector log-event notifications go to the base ntfy relay.
 apiVersion: networking.k8s.io/v1
@@ -150,27 +193,3 @@ spec:
       ports:
         - protocol: TCP
           port: 3000
----
-# Health exporter probes Jellyfin in the apps namespace.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-infra-health-to-jellyfin-egress
-  namespace: {{ .Values.platform.network.namespaces.platform }}
-spec:
-  podSelector:
-    matchLabels:
-      app: infra-health-exporter
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: apps
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/instance: jellyfin
-      ports:
-        - protocol: TCP
-          port: 8096

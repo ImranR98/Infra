@@ -35,7 +35,9 @@ walkthrough, read [Security and lessons](../guide/08-security-and-lessons.md).
   `valuesContent` must not contain secrets. One documented exception: Authelia
   `jwksKey` is embedded because that chart has no external-secret path (see
   [decision 0003](../decisions/0003-gitignored-config-and-secrets.md)); AR-17
-  accepts Secret values in the Helm release Secret. The Prometheus Operator has cluster-scoped RBAC, Alloy logs has read-only cluster RBAC (no Secrets), and KSM excludes the secrets collector;
+  accepts Secret values in the Helm release Secret. Alloy has read-only
+  cluster RBAC for pods/nodes/namespaces and pod logs (no Secrets), KSM excludes
+  the secrets collector, and Prometheus runs without Kubernetes API access;
   CrowdSec cert rotation uses a narrow Role/CronJob; Traefik cannot read
   `base`/`apps` Secrets (AR-16).
 - **Falco/OpenCanary:** separate detection systems; OpenCanary is a hostPort
@@ -59,7 +61,7 @@ new evidence appears.
 | AR-3 | The home WAN IP is not in either CrowdSec allowlist | Owner decision. A `/.env`-style probe from home can self-ban the public edge (28-day default). | Repeated self-bans, or the WAN IP becomes static enough to allowlist safely. |
 | AR-4 | vps0 Authelia `users_database.yml` has password-like comments; `db.sqlite3` is mode `0644` | Owner decision. Files live under `/root`; the DB is covered by the host/root boundary. | vps0 state moves outside `/root` or the DB is exposed to another UID/container. |
 | AR-5 | Authelia password policy is disabled on both edges | Owner decision. Admin accounts use 2FA; login is rate-limited/regulated; users are trusted. | A non-admin account gets access to sensitive apps, or a weak-password incident occurs. |
-| AR-7 | Prometheus Operator and collectors have cluster-scoped RBAC; kube-state-metrics watches cluster objects | KSM excludes the `secrets` collector so its role cannot list Secrets. Prometheus uses operator discovery RBAC; Alloy logs reads pods, pods/log and namespaces only (no Secrets); Vector is metadata-only. | An operator/collector chart upgrade or changed RBAC. Review rendered ClusterRoles and verify KSM and Alloy cannot read Secrets; see decision 0023. |
+| AR-7 | Alloy has cluster-scoped read-only RBAC and host mounts; kube-state-metrics watches cluster objects | KSM excludes the `secrets` collector so its role cannot list Secrets. Alloy reads pods, nodes, namespaces and pod logs only (no Secrets) and mounts host log/journal/proc/sys read-only as root with `spc_t`; Vector is metadata-only and Prometheus has no Kubernetes API RBAC. | An Alloy/KSM chart upgrade or changed RBAC/mounts. Review rendered ClusterRoles and host mounts, verify KSM and Alloy cannot read Secrets; see decision 0024. |
 | AR-11 | `helm-hooks` SA can `pods/exec` any pod in `apps` | Deploy-only seed hooks need `kubectl exec` into the target app; RBAC cannot restrict `pods/exec` by pod label. The Role has no Secret permissions; hook images are digest-pinned and short-lived. | A non-deploy workload gets this SA, or hook scripts/images change. |
 | AR-12 | `filebrowser` and `d4ta-flow` have broad `Main`/`infra_state` mounts | Intentional: file manager and backup orchestrator. Filebrowser is OIDC admin-only and excludes `Infra/state_backups`/`Infra/config` from indexing; d4ta-flow is behind Authelia and is the backup tool. Flow runs as `spc_t` with the full SELinux MCS category range (`s0:c0.c1023`) so its backup root can read host-mounted PVC directories carrying MCS categories. | Either app becomes unauthenticated, or a non-admin path can reach the mounts. |
 | AR-13 | vps0 `dockerproxy-traefik` permits `containers/{id}/json` | Required by the Traefik Docker provider. Dozzle has logs/stats only and Vector has its own inspect/log proxy; neither shares Traefik's proxy. | A Traefik plugin/provider change removes inspect, or Dozzle/Vector no longer need their proxies. |
@@ -128,7 +130,8 @@ kubectl auth can-i get secrets -n apps --as=system:serviceaccount:edge:traefik
 kubectl auth can-i get secrets -n kube-system --as=system:serviceaccount:edge:traefik
 kubectl auth can-i get secrets -n edge --as=system:serviceaccount:edge:traefik
 kubectl auth can-i --list --as=system:serviceaccount:base:loki
-kubectl auth can-i --list --as=system:serviceaccount:base:kube-prometheus-stack-prometheus
+kubectl auth can-i --list --as=system:serviceaccount:base:prometheus
+kubectl auth can-i --list --as=system:serviceaccount:platform:alloy
 kubectl auth can-i --list --as=system:serviceaccount:platform:kube-state-metrics
 kubectl auth can-i get secrets -n platform --as=system:serviceaccount:platform:kube-state-metrics
 kubectl auth can-i --list --as=system:serviceaccount:platform:vector

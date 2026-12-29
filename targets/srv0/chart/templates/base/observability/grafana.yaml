@@ -1,0 +1,203 @@
+# Grafana: dashboards, Explore, and Grafana-managed alerting. Upstream
+# dashboards are fetched at pod start from pinned URLs; only the custom logs
+# dashboard is committed in this repository.
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-admin-secret
+  namespace: base
+type: Opaque
+stringData:
+  admin-user: admin
+  admin-password: {{ .Values.grafana.adminPassword | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-env
+  namespace: base
+type: Opaque
+stringData:
+  GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: {{ .Values.authelia.oidcClients.grafana.clientSecret | quote }}
+  NTFY_WRITE_ONLY_ACCOUNT_TOKEN: {{ .Values.ntfy.writeOnlyAccountToken | quote }}
+---
+---
+# Distinct PVC name: the old kube-prometheus-stack Grafana used the claim name
+# `grafana`. Starting with a fresh claim avoids inheriting its database and
+# Helm ownership conflicts.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grafana-data
+  namespace: base
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-apps
+  resources:
+    requests:
+      storage: 5Gi
+---
+{{- $grafanaResources := include "infra.resources" (dict "tier" "large") | fromYaml }}
+{{- $grafanaInitResources := include "infra.resources" (dict "tier" "tiny") | fromYaml }}
+{{- $dotdcDashboardsVersion := "3.4.0" }}
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: grafana
+  namespace: base
+spec:
+  chart: grafana
+  repo: https://grafana-community.github.io/helm-charts
+  failurePolicy: abort
+  targetNamespace: base
+  createNamespace: false
+  version: 15.7.1
+  valuesContent: |-
+    fullnameOverride: grafana
+    replicas: 1
+    deploymentStrategy:
+      type: Recreate
+    rbac:
+      create: false
+    serviceAccount:
+      create: true
+      automountServiceAccountToken: false
+    testFramework:
+      enabled: false
+    envFromSecret: grafana-env
+    env:
+      NTFY_TOPIC: "{{ .Values.platform.target }}_services_notifications"
+    admin:
+      existingSecret: grafana-admin-secret
+    initChownData:
+      resources:
+{{ toYaml $grafanaInitResources.resources | indent 8 }}
+    downloadDashboards:
+      resources:
+{{ toYaml $grafanaInitResources.resources | indent 8 }}
+    sidecar:
+      dashboards:
+        enabled: false
+      datasources:
+        enabled: false
+    service:
+      type: ClusterIP
+      port: 80
+      targetPort: 3000
+    serviceMonitor:
+      enabled: false
+    persistence:
+      enabled: true
+      type: pvc
+      existingClaim: grafana-data
+    grafana.ini:
+      analytics:
+        check_for_updates: false
+      auth:
+        disable_login_form: true
+      auth.generic_oauth:
+        enabled: true
+        name: Authelia
+        client_id: grafana
+        scopes: openid profile email groups
+        auth_url: https://auth.{{ .Values.platform.domain }}/api/oidc/authorization
+        token_url: https://auth.{{ .Values.platform.domain }}/api/oidc/token
+        api_url: https://auth.{{ .Values.platform.domain }}/api/oidc/userinfo
+        use_pkce: true
+        allow_sign_up: true
+        # Roles are assigned once in Grafana; login never overwrites them.
+        skip_org_role_sync: true
+      log:
+        mode: console
+      paths:
+        data: /var/lib/grafana/
+        logs: /var/log/grafana
+        plugins: /var/lib/grafana/plugins
+        provisioning: /etc/grafana/provisioning
+      server:
+        domain: ""
+        http_addr: 0.0.0.0
+        root_url: https://grafana.{{ .Values.platform.domain }}
+      unified_alerting:
+        enabled: true
+      unified_storage:
+        index_path: /var/lib/grafana-search/bleve
+    resources:
+{{ toYaml $grafanaResources.resources | indent 6 }}
+    datasources:
+      datasources.yaml:
+        apiVersion: 1
+        datasources:
+          - name: Prometheus
+            type: prometheus
+            uid: prometheus
+            url: http://prometheus.base.svc.cluster.local:9090
+            access: proxy
+            isDefault: true
+            editable: false
+          - name: Loki
+            type: loki
+            uid: loki
+            url: http://loki.base.svc.cluster.local:3100
+            access: proxy
+            isDefault: false
+            editable: false
+            jsonData:
+              maxLines: 1000
+    alerting:
+      rules.yaml:
+{{ .Files.Get "files/alerting/grafana-rules.yaml" | indent 8 }}
+      contactpoints.yaml:
+{{ .Files.Get "files/alerting/grafana-contactpoints.yaml" | indent 8 }}
+      policies.yaml:
+{{ .Files.Get "files/alerting/grafana-policies.yaml" | indent 8 }}
+    dashboardProviders:
+      dashboardproviders.yaml:
+        apiVersion: 1
+        providers:
+          - name: kubernetes
+            orgId: 1
+            folder: ""
+            type: file
+            disableDeletion: true
+            editable: true
+            options:
+              path: /var/lib/grafana/dashboards/kubernetes
+          - name: falco
+            orgId: 1
+            folder: "Falco"
+            type: file
+            disableDeletion: false
+            editable: true
+            options:
+              path: /var/lib/grafana/dashboards/falco
+    defaultCurlOptions: "-sfL"
+    dashboards:
+      kubernetes:
+        k8s-system-api-server:
+          url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-system-api-server.json
+        k8s-system-coredns:
+          url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-system-coredns.json
+        k8s-views-global:
+          url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-views-global.json
+        k8s-views-namespaces:
+          url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-views-namespaces.json
+        k8s-views-nodes:
+          url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-views-nodes.json
+        k8s-views-pods:
+          url: https://raw.githubusercontent.com/dotdc/grafana-dashboards-kubernetes/v{{ $dotdcDashboardsVersion }}/dashboards/k8s-views-pods.json
+        # Repo-owned logs dashboard; selects the workload label populated by
+        # Alloy so all pods/containers of an app are shown together.
+        kubernetes-logs:
+          json: |
+{{ .Files.Get "files/dashboards/kubernetes-logs.json" | indent 12 }}
+      falco:
+        falco-drilldown:
+          url: https://grafana.com/api/dashboards/24355/revisions/1/download
+          datasource:
+            - name: DS_PROMETHEUS
+              value: prometheus
+            - name: PROMETHEUS-DATA-SOURCE
+              value: prometheus

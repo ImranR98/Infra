@@ -22,10 +22,10 @@ Think of security as layers, each with a clear boundary:
    workloads stay on runc.
 5. **Secrets and access:** real values live in gitignored `config/`; app
    secrets are mounted from Kubernetes Secrets; only narrow Roles can read
-   specific Secrets. The `edge` namespace contains no app Secrets. The
-   Prometheus Operator has cluster-scoped RBAC; Alloy logs is read-only for
-   pods/pods/log/namespaces (no Secrets), KSM excludes Secrets, Vector is
-   metadata-only, and CrowdSec certificate rotation uses a scoped Role.
+   specific Secrets. The `edge` namespace contains no app Secrets. Alloy is
+   read-only for pods/nodes/namespaces/pod logs (no Secrets) with read-only
+   host mounts, KSM excludes Secrets, Prometheus has no Kubernetes API RBAC,
+   Vector is metadata-only, and CrowdSec certificate rotation uses a scoped Role.
 6. **Supply chain and change:** images/charts are pinned (with documented
    exceptions), Renovate opens updates, Infra PRs require manual review and
    deploy, and validation checks security baselines.
@@ -83,9 +83,11 @@ These are the decisions worth knowing even if you never read the full records:
 - **Simpler backup plumbing won.** Velero/RustFS and SSH pull backups were
   removed in favor of the existing label-driven D4TA State Backups task. See
   [decision 0013](../decisions/0013-d4ta-state-backups.md).
-- **One alert evaluator.** Grafana evaluates and posts to ntfy; Alertmanager
-  was retired, and an external watchdog covers srv0 outages. See
-  [decision 0014](../decisions/0014-grafana-native-alerting.md).
+- **One alert evaluator.** Grafana evaluates and posts to ntfy; the
+  Prometheus Operator and Alertmanager were retired, and an external watchdog
+  covers srv0 outages. Vector remains only for immediate per-event
+  notifications. See
+  [decision 0024](../decisions/0024-grafana-native-observability-stack.md).
 - **MTU and notifications are operational requirements.** Static 1280 MTU on
   the public tunnel and VPN connection notifications were learned from real
   path/flapping issues. See

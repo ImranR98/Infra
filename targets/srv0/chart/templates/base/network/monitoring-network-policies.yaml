@@ -1,4 +1,4 @@
-# Observability NetworkPolicies (Prometheus, Loki, collectors, exporters).
+# Observability NetworkPolicies (Prometheus, Loki, Alloy, kube-state-metrics).
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -17,6 +17,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alloy
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.appsPrivileged }}
@@ -25,30 +28,6 @@ spec:
               app: opencode
       ports:
         - port: 9090
-  policyTypes:
-    - Ingress
----
-# Node Exporter runs on the pod network (not hostNetwork), so the metrics
-# collector needs an explicit allowance to reach :9100 on every node.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-node-exporter-metrics-ingress
-  namespace: {{ .Values.platform.network.namespaces.platform }}
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: prometheus-node-exporter
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: base
-          podSelector:
-            matchLabels:
-              app: prometheus
-      ports:
-        - port: 9100
   policyTypes:
     - Ingress
 ---
@@ -65,10 +44,10 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: base
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
           podSelector:
             matchLabels:
-              app: prometheus
+              app.kubernetes.io/name: alloy
       ports:
         - port: 8080
   policyTypes:
@@ -119,56 +98,7 @@ spec:
           podSelector:
             matchLabels:
               app: opencode
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: base
-          podSelector:
-            matchLabels:
-              app: prometheus
       ports:
         - port: 3000
   policyTypes:
     - Ingress
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-alertmanager-ingress
-  namespace: base
-spec:
-  podSelector:
-    matchLabels:
-      app: alertmanager
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: base
-      ports:
-        - port: 9093
-        - port: 8080
-  policyTypes:
-    - Ingress
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-prometheus-operator-ingress
-  namespace: base
-spec:
-  podSelector:
-    matchLabels:
-      app: kube-prometheus-stack-operator
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: base
-          podSelector:
-            matchLabels:
-              app: prometheus
-      ports:
-        - port: 8080
-  policyTypes:
-    - Ingress
----

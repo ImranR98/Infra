@@ -80,23 +80,23 @@ Do not re-enable the K3s Traefik addon or add a ClusterRole.
 - **NFS changes:** static PVs are immutable; stale hard mounts may need client
   restarts. Test subdirectory mounts first and follow the checklist in
   [Backup and restore](backup-and-restore.md#after-storage-or-restore-changes).
-- **Alerting:** edit `targets/srv0/chart/files/alerting/prometheus-rules.yaml`
-  (Prometheus rules) or `loki-rules.yaml` (Loki ruler/Falco), deploy `srv0`,
-  and check rule/alert health in Prometheus/Alertmanager. Run
-  `bash scripts/apply-observability-crds.sh` before an observability chart bump
-  that changes Prometheus Operator CRDs. See [Observability reference](../reference/observability.md).
-- **Grafana dashboards:** edit `grafana.dashboardProviders`/`grafana.dashboards`
-  in `kube-prometheus-stack.yaml`; the chart-generated init container downloads
-  the pinned dotdc and Falco dashboards on Grafana pod start, while the
-  repo-owned logs dashboard (`targets/srv0/chart/files/dashboards/kubernetes-logs.json`,
-  key `kubernetes-logs`, title `Kubernetes / Logs`) is mounted inline. It
-  filters namespace, app/workload and search using the `workload` label added
-  by Alloy relabeling. Renovate tracks
-  `dotdcDashboardsVersion` and the remaining Grafana.com revision URL under
-  the existing custom managers. Removing a URL entry can leave its old JSON in
-  `/var/lib/grafana/dashboards/{kubernetes,falco}` on the Grafana PVC; clean it
-  if needed (the inline logs dashboard shadows the old path). All upstream and
-  Loki chart dashboards remain disabled.
+- **Alerting:** edit `targets/srv0/chart/files/alerting/grafana-rules.yaml`
+  (rules), `grafana-contactpoints.yaml` or `grafana-policies.yaml`, deploy
+  `srv0`, and check Alerting → Alert rules in Grafana. File provisioning does
+  not prune removed rules from Grafana's database; delete retired rule UIDs
+  explicitly. See [Observability reference](../reference/observability.md).
+- **Grafana dashboards:** edit `dashboardProviders`/`dashboards` in
+  `targets/srv0/chart/templates/base/observability/grafana.yaml`; the chart's
+  init container downloads the pinned dotdc and Falco dashboards on Grafana pod
+  start, while the repo-owned logs dashboard
+  (`targets/srv0/chart/files/dashboards/kubernetes-logs.json`, key
+  `kubernetes-logs`, title `Kubernetes / Logs`) is mounted inline. It filters
+  namespace, app/workload and search using the `workload` label added by Alloy
+  relabeling. Renovate tracks `dotdcDashboardsVersion` and the remaining
+  Grafana.com revision URL under the existing custom managers. Removing a URL
+  entry can leave its old JSON in `/var/lib/grafana/dashboards/{kubernetes,falco}`
+  on the Grafana PVC; clean it if needed (the inline logs dashboard shadows the
+  old path).
 - **Falco exceptions:** use the `falco-exception-triage` skill/playbook; keep
   exceptions narrow and path/target-scoped.
 - **Docker cleanup:** keep `targets/vps0/docker-prune` installed on vps0;

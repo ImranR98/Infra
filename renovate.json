@@ -134,9 +134,9 @@
     },
     {
       "customType": "regex",
-      "description": "dotdc Grafana dashboard URLs in kube-prometheus-stack chart values (all six dashboards share one version)",
+      "description": "dotdc Grafana dashboard URLs in the Grafana HelmChart values (all six dashboards share one version)",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/chart\\/templates\\/base\\/observability\\/kube-prometheus-stack\\.yaml$/"
+        "/targets\\/srv0\\/chart\\/templates\\/base\\/observability\\/grafana\\.yaml$/"
       ],
       "matchStrings": [
         "dotdcDashboardsVersion := \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
@@ -185,9 +185,9 @@
     },
     {
       "customType": "regex",
-      "description": "Grafana.com dashboards pinned by id/revision in kube-prometheus-stack chart values",
+      "description": "Grafana.com dashboards pinned by id/revision in the Grafana HelmChart values",
       "managerFilePatterns": [
-        "/targets\\/srv0\\/chart\\/templates\\/base\\/observability\\/kube-prometheus-stack\\.yaml$/"
+        "/targets\\/srv0\\/chart\\/templates\\/base\\/observability\\/grafana\\.yaml$/"
       ],
       "matchStrings": [
         "grafana\\.com/api/dashboards/(?<packageName>\\d+)/revisions/(?<currentValue>\\d+)/download"

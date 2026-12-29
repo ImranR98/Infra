@@ -1,0 +1,12 @@
+# Grafana notification policy tree. All alerts route to ntfy; grouping keeps
+# one notification per alert name and namespace.
+apiVersion: 1
+policies:
+  - orgId: 1
+    receiver: ntfy
+    group_by:
+      - alertname
+      - namespace
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h

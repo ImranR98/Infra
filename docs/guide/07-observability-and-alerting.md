@@ -1,144 +1,126 @@
 # Observability and alerting
 
-**Goal of this chapter:** understand how metrics/logs are collected, how alerts
-are evaluated and delivered, and how security events reach you. **Time:** about
-7 minutes.
+**Goal of this chapter:** understand how metrics and logs are collected, how
+alerts are evaluated and delivered, and how security events reach you. **Time:**
+about 6 minutes.
 
-This stack has metrics and logs, no traces.
+This stack has metrics and logs, no traces. Grafana owns dashboards, Explore,
+and stateful alerting; Vector remains for immediate per-event notifications.
 
 ```text
-srv0 platform: kube-state-metrics + node-exporter + Falco + Alloy logs + Vector
-                      │ ServiceMonitors      │ pod logs via K8s API       │ narrow log events
-                      ▼                      ▼                            ▼
-srv0 base:   kube-prometheus-stack      Loki :3100 (180d)            Vector → ntfy
-             Prometheus :9090 (90d)     local ruler ──┐
-             Alertmanager :9093 ────────┐              │
-                      │                 ▼              ▼
-                      └──→ alerts → Alertmanager → ntfy base :3000
-vps0: Vector / watchdogs / Uptime Kuma / CrowdSec ──→ ntfy (preboot → ntfy.sh direct)
+srv0 platform: Alloy DaemonSet ──metrics──► Prometheus (base, 90d)
+                       │  host metrics, kubelet/cAdvisor, KSM,
+                       │  cert-manager, Falco, D4TA FL0W, Prometheus/Loki
+                       ├──logs────► Loki (base, 180d, no ruler)
+                       │  pod logs via K8s API + sshd journal
+                       ▼
+srv0 base: Grafana ──queries──► Prometheus + Loki
+              │
+              └──alert rules/contact point──► ntfy
+
+srv0 platform: Vector ──per-event log notifications──► ntfy
+srv0 platform: kube-state-metrics (scraped by Alloy)
+vps0: Vector + Uptime Kuma + CrowdSec; preboot goes direct to ntfy.sh
 ```
 
 ## What runs where
 
 | Host | Component | Role |
 |---|---|---|
-| srv0 `base` | `kube-prometheus-stack`, Loki, Grafana, Alertmanager, ntfy | Metrics/log stores, dashboard UI, alert routing, notifications |
-| srv0 `platform` | KSM, node-exporter, Falco, Alloy logs, Vector | Exporters/log collector; Falco security events; Vector per-event ntfy notifications |
-| srv0 `apps-privileged` | OpenCanary, D4TA FL0W | HostPort honeypot posting to public `ntfy.sh`; FL0W metrics via PodMonitor |
+| srv0 `base` | Grafana, Prometheus, Loki, ntfy | Dashboards, metrics/log stores, alert evaluation, notifications |
+| srv0 `platform` | Alloy, kube-state-metrics, Falco, Vector | Collection, Kubernetes object metrics, security events, per-event notifications |
+| srv0 `apps-privileged` | OpenCanary, D4TA FL0W | HostPort honeypot posting to public `ntfy.sh`; FL0W metrics scraped by Alloy |
 | vps0 | Vector, public-exposure watch, Uptime Kuma, CrowdSec | Edge/log notifications and external watchdog |
 
 ## Metrics and logs on srv0
 
-`kube-prometheus-stack` is the single metrics chart in `base`. It installs the
-Prometheus Operator, Prometheus, Alertmanager, Grafana, KSM and node-exporter
-(KSM/node-exporter run in `platform` with their hardened settings) plus upstream
-Kubernetes dashboards and alert rules. Prometheus scrapes API server,
-kubelet/cAdvisor, CoreDNS and ServiceMonitor/PodMonitor targets (cert-manager,
-Falco, infra-health-exporter, D4TA FL0W); K3s control-plane components not
-exposed as standard services are disabled. A default scrape class adds
-`cluster=k3s`/`k8s_cluster_name=k3s`.
-
-KSM excludes the `secrets` collector so its ClusterRole cannot list Secrets.
-Operator-managed resources have cluster RBAC; review rendered ClusterRoles on
-upgrades. See [decision 0023](../decisions/0023-operator-observability-stack.md).
-
-- **Prometheus** stores 90 days on a `local-apps` PVC (30s scrape interval).
+- **Grafana Alloy** runs as a single DaemonSet in `platform`. It exposes host
+  metrics through its embedded `node_exporter`, scrapes kubelet/cAdvisor and
+  the configured platform/Service endpoints, and remote-writes everything to
+  Prometheus. It also gathers pod logs through the Kubernetes API and reads the
+  host `sshd` journal, pushing both to Loki. Pod logs include a `workload` label
+  derived from the pod controller so the logs dashboard shows all replicas of an
+  app together.
+- **Prometheus** is a standalone single-instance metrics store on a
+  `local-apps` PVC (90-day retention, 30-second scrape interval). It has no
+  Alertmanager or alert rules; its only ingestion path is Alloy remote-write.
+- **kube-state-metrics** runs in `platform` with the Secrets collector disabled
+  so its ClusterRole cannot read Secret data.
 - **Loki** runs SingleBinary with filesystem storage on `nfs-apps`, 180-day
-  retention, bounded query limits, and a local ruler for Falco log alerts.
-- **Grafana** is managed by the chart with an Authelia OIDC-only UI, persisted
-  on `local-apps`, and provisioned Prometheus/Loki datasources. Upstream
-  dashboards are disabled; the chart's generated init container downloads the
-  pinned dotdc Kubernetes dashboards and the Falco Grafana.com dashboard on
-  start (Renovate tracks their versions). The repo-owned `Kubernetes / Logs`
-  dashboard is mounted inline and filters by namespace, app/workload (all
-  replicas/containers of a deployment), and regex search. Loki chart dashboards
-  are disabled. Break-glass local admin remains possible with `grafana-cli`.
-- **Alloy logs** (official `alloy` chart) runs a single Deployment that collects
-  pod logs through the Kubernetes API and writes them to Loki; its relabeling
-  derives a `workload` label from the pod controller (Deployment/StatefulSet/
-  DaemonSet/Job name) so dashboards can select an app across all its
-  pods/containers. It has no host mounts and does not collect metrics or send
-  notifications.
+  retention and bounded query limits. It has no ruler; Grafana evaluates log
+  alert rules by querying Loki.
 - **Falco** runs modern eBPF with CRI pod enrichment and no cluster-wide
-  Kubernetes RBAC; custom rules live in `chart/files/falco-custom-rules.yaml`.
-  Its metrics are scraped via its chart ServiceMonitor; it cannot see syscalls
-  inside Kata guests.
+  Kubernetes RBAC. Its custom rules live in `chart/files/falco-custom-rules.yaml`.
+  Alloy scrapes its metrics Service. Falco cannot see syscalls inside Kata guests.
 
-## Alerting
+## Grafana, dashboards and alerting
 
-Custom metric rules live in `targets/srv0/chart/files/alerting/prometheus-rules.yaml`
-as a PrometheusRule; groups cover node, storage, certs, jobs, security, and
-workloads. Alertmanager routes warnings/criticals to ntfy using the
-`?template=alertmanager` webhook with the write-only token from a Secret;
-Watchdog/InfoInhibitor go to a null receiver. Overlapping workload symptoms are
-inhibited by root-cause alerts so one incident produces one notification.
+Grafana is managed by the `grafana-community/grafana` chart with Authelia
+OIDC-only login, a `local-apps` PVC and provisioned Prometheus/Loki datasources.
+There is no Prometheus Operator, `ServiceMonitor`, `PodMonitor`, or
+`PrometheusRule` in this stack.
 
-Falco log events (`FalcoCriticalEvent`, `FalcoWarningEvent`) are evaluated by
-Loki's local ruler from `targets/srv0/chart/files/alerting/loki-rules.yaml` and
-sent to the same Alertmanager. Exact rule expressions are summarized in
-[Observability reference](../reference/observability.md).
+- **Dashboards:** upstream dashboards are downloaded into Grafana's PVC at pod
+  start from pinned GitHub/Grafana.com URLs; no upstream dashboard JSON is
+  vendored here. Only the repo-owned `Kubernetes / Logs` dashboard is mounted
+  from Git. Removing a downloaded entry does not delete its old file from the
+  PVC; the inline logs dashboard shadows any old file at its path.
+- **Alert rules:** live in `chart/files/alerting/grafana-rules.yaml` and are
+  mounted as Grafana file provisioning. The curated groups cover node health,
+  storage, certificates, workloads, jobs, Falco degradation and Falco log
+  events. Expressions return 1 while firing; the threshold condition alerts
+  above 0. Prometheus evaluates no rules itself; recording rules are not used.
+- **Delivery:** `grafana-contactpoints.yaml` configures one webhook contact point
+  to the in-cluster ntfy Service using `?template=grafana` and a write-only
+  bearer token from the `grafana-env` Secret. `grafana-policies.yaml` groups by
+  alert name and namespace. There is no Alertmanager and no inhibition.
+- **Provisioning caveat:** file provisioning creates/updates rules, but removing
+  an entry from the file does not automatically delete the old Grafana rule.
+  Remove it explicitly from Grafana if a rule is retired.
 
-Key caveats:
-
-- Edit files, not the UI; deploy `srv0` to apply PrometheusRule/ConfigMap changes.
-- Test Alertmanager delivery by checking `/api/v2/alerts` and ntfy logs or by
-  posting a synthetic alert to Alertmanager; do not use Grafana alert rules for
-  per-event log notifications.
-- `noDataState: OK`-style behavior is handled by writing alert expressions that
-  return no series when healthy (avoid `bool` comparisons in Prometheus rules).
-- Uptime Kuma on vps0 externally watches Grafana/ntfy health.
-
-## ntfy and Vector
-
-`ntfy` runs in `base` with environment-configured storage and tokens, exposed at
-`ntfy.<SERVICES_DOMAIN>` behind CrowdSec/geoblock/rate limit. Ingress policy
-allows only documented publishers (Alertmanager, Vector, D4TA home, Renovate,
-VPN notifier, and Grafana if needed).
+## ntfy and per-event notifications
 
 Self-hosted notifications are consolidated on `srv0_services_notifications`
-(Alertmanager, Vector, Renovate, VPN, D4TA home relay) and
-`vps0_services_notifications` (Vector); CrowdSec decisions do not post to ntfy.
-Public `ntfy.sh` topics are shared by OpenCanary, vps0 preboot, and Uptime Kuma
+(Grafana alerts, Vector, Renovate, VPN, D4TA home relay) and
+`vps0_services_notifications` (Vector). Public `ntfy.sh` topics are shared by
+OpenCanary, vps0 preboot, and Uptime Kuma
 (`<NTFY_SH_PUBLIC_SITE_TOPIC>`). Anyone who knows a public topic can read/write
-it; self-hosted ntfy uses access control. Rotate tokens through chart
-values/Secret and redeploy.
+it; self-hosted ntfy uses access control.
 
-`Vector` ([decision 0022](../decisions/0022-vector-log-notifications.md))
-publishes per-event log notifications only: on srv0 its DaemonSet reads
-Authelia/Traefik pod logs (metadata-only RBAC, no Secrets) and host SSH journal,
-then posts one HTTP request per matching event to ntfy
-`srv0_services_notifications`. On vps0 it reads SSH journal and
-`authelia`/`public-exposure-watch` Docker logs; preboot handshakes go directly
-to public `ntfy.sh`. Geoblock keeps a 24-hour per-IP dedupe. Parsing is plain
-VRL config in Git; verify new rules against real log lines.
+**Vector stays deliberately separate** for stateless per-event notifications that
+alert rules cannot reproduce: Authelia successful logins, Traefik geoblock
+allowed clients (with 24-hour per-IP dedupe), SSH logins on both hosts, and the
+vps0 preboot handshake. Alert rules are stateful, grouped and repeated, so they
+are not used for these streams. Vector reads only the selected pod logs plus
+host journal, and its vps0 copy posts preboot handshakes directly to public
+`ntfy.sh` because srv0 may be down.
 
-## Other alert sources and detection
+## Other alert paths and detection
 
-- **Renovate** runs in `base` and posts PR summaries via ntfy; failure/freshness
-  is covered by Prometheus rules.
-- **D4TA FL0W tasks** notify failures natively via the D4TA home relay to
-  ntfy. Prometheus has no duplicate failed-task rule; `D4TATaskStale` only
-  catches missed/late scheduled runs.
+- **Renovate** runs in `base` and posts PR summaries via ntfy; failure and
+  freshness are covered by Grafana alert rules.
+- **D4TA FL0W** notifies task failures natively via the D4TA home relay to ntfy;
+  Grafana only catches stale scheduled tasks.
 - **Remote-access `conn-notify`** posts VPN connection events to ntfy.
 - **CrowdSec** enforces decisions; it does not send ntfy notifications.
 - **OpenCanary** posts to the shared public `ntfy.sh` site topic.
-- **Uptime Kuma** on vps0 checks Grafana/ntfy from outside srv0 and notifies
-  via the shared public `ntfy.sh` site topic; monitors live in runtime state.
-- **Falco** alerts flow through Loki ruler → Alertmanager. Use the
-  `falco-exception-triage` skill/playbook for noisy events.
+- **Uptime Kuma** on vps0 checks Grafana/ntfy from outside srv0 and notifies via
+  the shared public `ntfy.sh` site topic; monitors live in runtime state.
+- **Falco** events are in Loki; Grafana evaluates the log alert rules and sends
+  notifications through ntfy. Use the `falco-exception-triage` skill/playbook
+  for noisy events.
 
 ## "Why didn't I get an alert?"
 
-1. Did the source emit the event/series? Check app logs or Prometheus/Loki
-   Explore.
-2. Did the collector see it? Check Alloy/Vector pods, Falco metrics, Prometheus
-   scrape targets, service monitors, ingress/egress, and RBAC.
-3. Did the rule fire? Check Prometheus `/api/v1/rules` and `/api/v1/alerts`, or
-   Loki ruler logs; remember `for` periods and label selectors.
-4. Did Alertmanager receive/route it? Check `/api/v2/alerts`, Alertmanager
-   notification metrics/logs, the mounted ntfy token Secret, and NetworkPolicy.
-5. If srv0/Grafana/ntfy is down, Uptime Kuma should alert through the external
-   fallback.
+1. Did the source emit the event or metric? Check app logs or Grafana Explore.
+2. Did Alloy collect and forward it? Check the Alloy DaemonSet logs, Prometheus
+   targets, and Loki ingestion.
+3. Did the Grafana rule evaluate? Check Alerting → Alert rules and the Grafana
+   server logs; remember rule intervals and `for` periods.
+4. Did Grafana notify? Check the rule state, contact point, the `grafana-env`
+   Secret, ntfy logs and NetworkPolicy.
+5. If srv0 or Grafana is down, Uptime Kuma should alert through the external
+   fallback. A Grafana outage stops all stateful alert evaluation.
 
 Inspection commands and exact component references are in
 [Observability reference](../reference/observability.md) and
@@ -146,12 +128,13 @@ Inspection commands and exact component references are in
 
 ### Why it is built this way
 
-- **Operator-based upstream stack:** one chart supplies metrics, alerting,
-  Grafana and dashboards; the official Alloy chart runs the logs-only pipeline
-  directly without an Alloy Operator. See
-  [decision 0023](../decisions/0023-operator-observability-stack.md).
-- **Vector stays separate:** per-event log→ntfy notifications are not stateful
-  alert rules. See [decision 0022](../decisions/0022-vector-log-notifications.md).
+- **One collector, one evaluator:** Alloy collects metrics and logs; Grafana
+  owns dashboards and all stateful alerting, removing the Prometheus Operator,
+  Alertmanager and Loki ruler. See
+  [decision 0024](../decisions/0024-grafana-native-observability-stack.md).
+- **Vector stays separate:** per-event login/geoblock/preboot notifications need
+  immediate, ungrouped delivery not provided by stateful alert rules. See
+  [decision 0022](../decisions/0022-vector-log-notifications.md).
 
 ---
 

@@ -45,7 +45,7 @@ platform:
     mainParent: "/path/to/data"
     # Defaults: <mainParent>/Main/Media
     media: ""
-    # Defaults: /var/log/journal (Vector host journal mount)
+    # Defaults: /var/log/journal (Alloy and Vector host journal mount)
     journal: ""
     # Defaults: <mainParent>
     home: ""

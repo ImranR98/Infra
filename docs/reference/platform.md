@@ -73,7 +73,7 @@ CRs, so an outer Helm release completing is not the end of the rollout.
 |---|---|---|
 | `base` | `baseline` | cert-manager, Authelia, Grafana, Prometheus, Loki, ntfy, egress-proxy, Renovate |
 | `apps` | `baseline` | baseline-compliant app workloads |
-| `platform` | `privileged` | nfs-server, Falco, generic device plugin, remote-access VPN, infra-health-exporter, CrowdSec, KSM/node-exporter/Alloy logs/Vector, local-path provisioner |
+| `platform` | `privileged` | nfs-server, Falco, generic device plugin, remote-access VPN, CrowdSec, kube-state-metrics/Alloy/Vector, local-path provisioner |
 | `apps-privileged` | `privileged` | D4TA, Home Assistant, FileBrowser, Frigate, Mosquitto, OpenCanary, OpenCode sandbox, qBittorrent, Syncthing |
 | `edge` | `privileged` | Traefik (hostPorts), edge TLS certificate, routes, middlewares, rate limits |
 | `kube-system`, `system-upgrade` | `privileged` | system workloads and upgrade Jobs |
@@ -178,11 +178,12 @@ and [vps0 Compose README](../../targets/vps0/compose/README.md).
 
 ## Observability stack
 
-`kube-prometheus-stack` runs the Prometheus Operator, Prometheus, Alertmanager,
-Grafana, KSM and node-exporter; Alloy logs (official `alloy` chart) ships pod
-logs to Loki; Vector handles per-event ntfy notifications. Prometheus keeps 90 days on
-local-apps and Loki 180 days on `nfs-apps`; Alertmanager and Loki ruler route
-alerts to ntfy; Falco/OpenCanary are separate detection systems. See
+Standalone Prometheus stores metrics remote-written by Alloy; Alloy also ships
+pod logs and host `sshd` journal to Loki, and scrapes kubelet/cAdvisor,
+kube-state-metrics, cert-manager, Falco and D4TA FL0W. Grafana owns dashboards
+and stateful alerting (no Prometheus Operator or Alertmanager); Vector handles
+per-event ntfy notifications. Prometheus keeps 90 days on local-apps and Loki
+180 days on `nfs-apps`; Falco/OpenCanary are separate detection systems. See
 [Observability reference](observability.md),
-[decision 0023](../decisions/0023-operator-observability-stack.md), and
+[decision 0024](../decisions/0024-grafana-native-observability-stack.md), and
 [decision 0022](../decisions/0022-vector-log-notifications.md).

@@ -1,0 +1,126 @@
+# Grafana Alloy: single DaemonSet collecting cluster metrics and logs.
+# Metrics are remote-written to Prometheus; pod logs and host sshd journal
+# entries are pushed to Loki.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alloy
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: alloy
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces", "nodes", "pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+  # Kubelet metrics authorization delegates to the API server.
+  - apiGroups: [""]
+    resources: ["nodes/metrics"]
+    verbs: ["get"]
+  - nonResourceURLs: ["/metrics", "/metrics/cadvisor"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alloy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: alloy
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: {{ .Values.platform.network.namespaces.platform }}
+---
+{{- $alloyResources := include "infra.resources" (dict "tier" "large") | fromYaml }}
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: alloy
+  namespace: {{ .Values.platform.network.namespaces.platform }}
+spec:
+  chart: alloy
+  repo: https://grafana.github.io/helm-charts
+  targetNamespace: {{ .Values.platform.network.namespaces.platform }}
+  createNamespace: false
+  version: 1.17.0
+  valuesContent: |-
+    crds:
+      create: false
+    fullnameOverride: alloy
+    global:
+      podSecurityContext:
+        runAsUser: 0
+        runAsGroup: 0
+        fsGroup: 0
+        seLinuxOptions:
+          type: spc_t
+    controller:
+      type: daemonset
+      tolerations:
+        - operator: Exists
+      volumes:
+        extra:
+          - name: alloy-storage
+            emptyDir: {}
+          - name: journal
+            hostPath:
+              path: {{ .Values.platform.paths.journal | default "/var/log/journal" }}
+              type: Directory
+          - name: host-root
+            hostPath:
+              path: /
+          - name: host-proc
+            hostPath:
+              path: /proc
+          - name: host-sys
+            hostPath:
+              path: /sys
+    configReloader:
+      enabled: false
+    service:
+      enabled: false
+    serviceMonitor:
+      enabled: false
+    rbac:
+      create: false
+    serviceAccount:
+      create: false
+      name: alloy
+    alloy:
+      enableReporting: false
+      mounts:
+        varlog: true
+        extra:
+          - name: alloy-storage
+            mountPath: /tmp/alloy
+          - name: journal
+            mountPath: /journal
+            readOnly: true
+          - name: host-root
+            mountPath: /host/root
+            readOnly: true
+          - name: host-proc
+            mountPath: /host/proc
+            readOnly: true
+          - name: host-sys
+            mountPath: /host/sys
+            readOnly: true
+      configMap:
+        create: true
+        content: |-
+{{ .Files.Get "files/alloy/config.alloy" | indent 10 }}
+      resources:
+{{ toYaml $alloyResources.resources | indent 8 }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault

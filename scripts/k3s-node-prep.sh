@@ -34,9 +34,9 @@ sysctl --system >/dev/null
 # them — removing the trust broke DNS and all pod-to-pod traffic cluster-wide
 # (tried and reverted; ICMP host-prohibited). Pod-to-LAN is contained at the
 # CNI instead (apps-namespace egress NetworkPolicies).
-# 9100 stays dropped: node-exporter is unauthenticated and Alloy scrapes it on
-# the pod network. Loopback bypasses firewalld and the pod CIDRs are in the
-# trusted zone, so the plain drop is safe (no source allowlist needed).
+# 9100 stays dropped: Alloy's embedded unix exporter is scraped in-memory and
+# never exposed on the host. Loopback bypasses firewalld and the pod CIDRs are
+# in the trusted zone, so the plain drop is safe (no source allowlist needed).
 # The VPN subnet gets the same trust as the pod CIDRs: wg0 appears at runtime,
 # so firewalld never binds it to a zone.
 # priority=-10 keeps it in the zone's _pre chain, ahead of any open range.

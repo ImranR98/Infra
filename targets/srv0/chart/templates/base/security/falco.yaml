@@ -31,8 +31,8 @@ spec:
       repository: falcosecurity/falco
       tag: 0.45.2
 
-    # Flush each event immediately; Fluent Bit tails the pod log and ships it
-    # to Loki for browsing/forensics.
+    # Flush each event immediately; Alloy tails the pod log and ships it to
+    # Loki for browsing, forensics, and Grafana log alerts.
     tty: true
 
     # Node sensor: run on every Linux node.
@@ -100,9 +100,9 @@ spec:
       rulesCountersEnabled: true
       kernelEventCountersEnabled: true
 
-    # Prometheus Operator discovers the falco-metrics Service.
+    # Alloy scrapes the falco-metrics Service; no Prometheus Operator.
     serviceMonitor:
-      create: true
+      create: false
 
     {{- include "infra.resources" (dict "tier" "large" "cpuLimit" "1") | nindent 4 }}
 ---
@@ -116,14 +116,14 @@ spec:
     matchLabels:
       app.kubernetes.io/name: falco
   ingress:
-    # Deny-all-ingress is the base baseline; Prometheus scrapes /metrics on 8765.
+    # Deny-all-ingress is the platform baseline; Alloy scrapes /metrics on 8765.
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: base
+              kubernetes.io/metadata.name: {{ .Values.platform.network.namespaces.platform }}
           podSelector:
             matchLabels:
-              app: prometheus
+              app.kubernetes.io/name: alloy
       ports:
         - port: 8765
   policyTypes:

@@ -24,7 +24,8 @@ it covers `base`, `apps`, `platform`, `apps-privileged`, and `edge`.
 
 ```bash
 kubectl -n base logs deploy/grafana --since=5m
-kubectl -n base logs sts/prometheus-kube-prometheus-stack-prometheus -c prometheus --tail=100
+kubectl -n base logs deploy/prometheus -c prometheus-server --tail=100
+kubectl -n platform logs ds/alloy --since=5m
 kubectl -n platform logs deploy/nfs-server --tail=100
 bash scripts/egress-report.sh 24h
 ```
@@ -82,37 +83,36 @@ sudo iptables -t nat -S POSTROUTING | grep 10.100.0.0/24
 sudo iptables -S FORWARD | grep 10.100.0.0/24
 ```
 
-## Prometheus, Alertmanager, and Grafana
+## Prometheus, Grafana, and Alloy
 
 Open separate terminals for the port-forwards; each blocks until Ctrl-C:
 
 ```bash
-kubectl -n base port-forward svc/kube-prometheus-stack-prometheus 9090:9090
-kubectl -n base port-forward svc/kube-prometheus-stack-alertmanager 9093:9093
+kubectl -n base port-forward svc/prometheus 9090:9090
 kubectl -n base port-forward svc/grafana 13080:80
 ```
 
 In another terminal:
 
 ```bash
-curl -s http://localhost:9090/api/v1/rules | jq .
-curl -s http://localhost:9090/api/v1/alerts | jq .
-curl -s http://localhost:9093/api/v2/alerts | jq .
-curl -s http://localhost:9093/metrics | grep alertmanager_notifications_
+curl -s http://localhost:9090/api/v1/targets | jq '.data.activeTargets[] | {job: .labels.job, health: .health, error: .lastError}'
+curl -s http://localhost:9090/api/v1/rules | jq .   # empty by design
 ```
 
-Check logs and rendered Prometheus config via the operator:
+Check Alloy, Prometheus and Grafana logs:
 
 ```bash
-kubectl -n base logs deploy/grafana -c grafana --since=5m | grep -iE 'provisioning|error'
-kubectl -n base logs sts/prometheus-kube-prometheus-stack-prometheus -c prometheus --since=5m | grep -iE 'error|reload'
-kubectl -n base port-forward svc/grafana 13080:80
-# Grafana admin API uses the grafana-admin-secret; avoid printing credentials.
+kubectl -n platform logs ds/alloy --since=5m | grep -iE 'error|warn'
+kubectl -n base logs deploy/grafana -c grafana --since=5m | grep -iE 'provisioning|alert|error'
+kubectl -n base logs deploy/prometheus -c prometheus-server --since=5m | grep -iE 'error|reload'
+# Grafana alert state and contact point are in Grafana Alerting; the admin
+# password lives in the grafana-admin-secret, never print it.
 ```
 
-Test Alertmanager delivery by posting a synthetic alert to
-`http://localhost:9093/api/v2/alerts` and checking ntfy publication counts in
-`kubectl -n base logs deploy/ntfy`.
+Test Grafana alert delivery from Alerting → Contact points (Test) or UI rule
+preview, then check `kubectl -n base logs deploy/ntfy`. Per-event Authelia/SSH
+and geoblock delivery is still Vector; check
+`kubectl -n platform logs -l app.kubernetes.io/name=vector --tail=100`.
 
 ## Compose targets
 

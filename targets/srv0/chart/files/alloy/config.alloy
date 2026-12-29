@@ -1,0 +1,300 @@
+// Grafana Alloy: cluster metrics and logs for srv0.
+// Runs as a DaemonSet. Metrics are remote-written to Prometheus; pod logs
+// (Kubernetes API) and host sshd journal entries are written to Loki.
+
+logging {
+  level  = "info"
+  format = "logfmt"
+}
+
+prometheus.remote_write "prometheus" {
+  endpoint {
+    url = "http://prometheus.base.svc.cluster.local:9090/api/v1/write"
+  }
+  external_labels = {
+    cluster          = "k3s",
+    k8s_cluster_name = "k3s",
+  }
+}
+
+// ---- Host metrics (embedded node_exporter) ----
+prometheus.exporter.unix "host" {
+  procfs_path             = "/host/proc"
+  sysfs_path              = "/host/sys"
+  rootfs_path             = "/host/root"
+  include_exporter_metrics = true
+}
+
+discovery.relabel "host" {
+  targets = prometheus.exporter.unix.host.targets
+  rule {
+    target_label = "node"
+    replacement  = sys.env("HOSTNAME")
+  }
+  rule {
+    target_label = "instance"
+    replacement  = sys.env("HOSTNAME")
+  }
+}
+
+prometheus.scrape "node" {
+  targets         = discovery.relabel.host.output
+  forward_to      = [prometheus.remote_write.prometheus.receiver]
+  job_name        = "node-exporter"
+  scrape_interval = "30s"
+  scrape_timeout  = "10s"
+}
+
+// ---- Kubelet and cAdvisor ----
+discovery.kubernetes "nodes" {
+  role = "node"
+}
+
+discovery.relabel "kubelet" {
+  targets = discovery.kubernetes.nodes.targets
+  rule {
+    source_labels = ["__meta_kubernetes_node_address_InternalIP"]
+    regex         = "(.+)"
+    replacement   = "${1}:10250"
+    target_label  = "__address__"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_node_name"]
+    target_label  = "node"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_node_name"]
+    target_label  = "instance"
+  }
+}
+
+prometheus.scrape "kubelet" {
+  targets           = discovery.relabel.kubelet.output
+  forward_to        = [prometheus.remote_write.prometheus.receiver]
+  job_name          = "kubelet"
+  metrics_path      = "/metrics"
+  scheme            = "https"
+  bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+  scrape_interval   = "30s"
+  scrape_timeout    = "10s"
+  tls_config {
+    insecure_skip_verify = true
+  }
+}
+
+prometheus.scrape "cadvisor" {
+  targets           = discovery.relabel.kubelet.output
+  forward_to        = [prometheus.remote_write.prometheus.receiver]
+  job_name          = "cadvisor"
+  metrics_path      = "/metrics/cadvisor"
+  scheme            = "https"
+  bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+  scrape_interval   = "30s"
+  scrape_timeout    = "10s"
+  tls_config {
+    insecure_skip_verify = true
+  }
+}
+
+// ---- Kubernetes object metrics ----
+prometheus.scrape "kube_state_metrics" {
+  targets = [{
+    "__address__" = "kube-state-metrics.platform.svc.cluster.local:8080",
+  }]
+  forward_to      = [prometheus.remote_write.prometheus.receiver]
+  job_name        = "kube-state-metrics"
+  scrape_interval = "30s"
+  scrape_timeout  = "10s"
+}
+
+// ---- Platform and application metrics ----
+prometheus.scrape "cert_manager" {
+  targets = [
+    { "__address__" = "cert-manager.base.svc.cluster.local:9402" },
+    { "__address__" = "cert-manager-cainjector.base.svc.cluster.local:9402" },
+    { "__address__" = "cert-manager-webhook.base.svc.cluster.local:9402" },
+  ]
+  forward_to      = [prometheus.remote_write.prometheus.receiver]
+  job_name        = "cert-manager"
+  scrape_interval = "30s"
+  scrape_timeout  = "10s"
+}
+
+prometheus.scrape "falco" {
+  targets = [{
+    "__address__" = "falco-metrics.platform.svc.cluster.local:8765",
+  }]
+  forward_to      = [prometheus.remote_write.prometheus.receiver]
+  job_name        = "falco"
+  scrape_interval = "30s"
+  scrape_timeout  = "10s"
+}
+
+prometheus.scrape "coredns" {
+  targets = [{
+    "__address__" = "kube-dns.kube-system.svc.cluster.local:9153",
+  }]
+  forward_to      = [prometheus.remote_write.prometheus.receiver]
+  job_name        = "coredns"
+  scrape_interval = "30s"
+  scrape_timeout  = "10s"
+}
+
+prometheus.scrape "d4ta_flow" {
+  targets = [{
+    "__address__" = "d4ta-flow.apps-privileged.svc.cluster.local:8085",
+  }]
+  forward_to      = [prometheus.remote_write.prometheus.receiver]
+  job_name        = "d4ta-flow"
+  metrics_path    = "/flow/api/metrics"
+  scrape_interval = "30s"
+  scrape_timeout  = "10s"
+}
+
+prometheus.scrape "prometheus" {
+  targets = [{
+    "__address__" = "prometheus.base.svc.cluster.local:9090",
+  }]
+  forward_to      = [prometheus.remote_write.prometheus.receiver]
+  job_name        = "prometheus"
+  scrape_interval = "30s"
+  scrape_timeout  = "10s"
+}
+
+prometheus.scrape "loki" {
+  targets = [{
+    "__address__" = "loki.base.svc.cluster.local:3100",
+  }]
+  forward_to      = [prometheus.remote_write.prometheus.receiver]
+  job_name        = "loki"
+  scrape_interval = "30s"
+  scrape_timeout  = "10s"
+}
+
+prometheus.exporter.self "alloy" {}
+
+prometheus.scrape "alloy" {
+  targets         = prometheus.exporter.self.alloy.targets
+  forward_to      = [prometheus.remote_write.prometheus.receiver]
+  job_name        = "alloy"
+  scrape_interval = "30s"
+  scrape_timeout  = "10s"
+}
+
+// ---- Pod logs to Loki ----
+discovery.kubernetes "pods" {
+  role = "pod"
+}
+
+discovery.relabel "pods" {
+  targets = discovery.kubernetes.pods.targets
+
+  // Each DaemonSet pod tails only containers scheduled on its own node.
+  rule {
+    source_labels = ["__meta_kubernetes_pod_node_name"]
+    regex         = sys.env("HOSTNAME")
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "namespace"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_annotation_logs_grafana_com_pods_enabled"]
+    regex         = "(false|no|skip)"
+    action        = "drop"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label  = "pod"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_name"]
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_container_name"]
+    separator     = "/"
+    target_label  = "job"
+  }
+  rule {
+    source_labels = [
+      "__meta_kubernetes_pod_annotation_resource_opentelemetry_io_service_name",
+      "__meta_kubernetes_pod_label_app_kubernetes_io_name",
+      "container",
+    ]
+    separator    = ";"
+    regex        = "^(?:;*)?([^;]+).*$"
+    replacement  = "$1"
+    target_label = "service_name"
+  }
+  rule {
+    source_labels = [
+      "__meta_kubernetes_pod_annotation_resource_opentelemetry_io_service_namespace",
+      "namespace",
+    ]
+    separator    = ";"
+    regex        = "^(?:;*)?([^;]+).*$"
+    replacement  = "$1"
+    target_label = "service_namespace"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+    regex         = "(.+)"
+    target_label  = "app"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+    regex         = "(.+)"
+    target_label  = "app_kubernetes_io_name"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_controller_kind", "__meta_kubernetes_pod_controller_name"]
+    separator     = ";"
+    regex         = "ReplicaSet;(.+)-[a-z0-9]+"
+    replacement   = "$1"
+    target_label  = "workload"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_controller_kind", "__meta_kubernetes_pod_controller_name"]
+    separator     = ";"
+    regex         = "(DaemonSet|StatefulSet|Job);(.+)"
+    replacement   = "$2"
+    target_label  = "workload"
+  }
+  rule {
+    source_labels = ["workload", "__meta_kubernetes_pod_name"]
+    separator     = ";"
+    regex         = ";(.+)"
+    replacement   = "$1"
+    target_label  = "workload"
+  }
+}
+
+loki.source.kubernetes "pods" {
+  targets    = discovery.relabel.pods.output
+  forward_to = [loki.write.loki.receiver]
+}
+
+// ---- Host SSH logins (journald) ----
+loki.source.journal "ssh" {
+  path       = "/journal"
+  matches    = "_SYSTEMD_UNIT=sshd.service"
+  max_age    = "5m"
+  labels     = { host = sys.env("HOSTNAME"), source = "journal", unit = "sshd" }
+  forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+  endpoint {
+    url                 = "http://loki.base.svc.cluster.local:3100/loki/api/v1/push"
+    retry_on_http_429   = true
+    min_backoff_period  = "500ms"
+    max_backoff_period  = "5m"
+    max_backoff_retries = 10
+  }
+  external_labels = {
+    cluster          = "k3s",
+    k8s_cluster_name = "k3s",
+  }
+}
