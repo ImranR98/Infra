@@ -1,6 +1,6 @@
 # 0012 — Kata microVM boundary for selected apps
 
-**Status:** Accepted · **Recorded:** 2026-12-21
+**Status:** Amended by [0025](0025-extend-microvm-boundary-authelia-cert-manager.md) · **Recorded:** 2026-12-21
 
 ## Context
 

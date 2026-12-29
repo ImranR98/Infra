@@ -1,0 +1,230 @@
+# Native Authelia Deployment + Service. Runs in Kata so the auth/OIDC service is
+# isolated from the host kernel; Falco cannot observe guest syscalls.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: authelia
+  namespace: base
+  labels:
+    app.kubernetes.io/instance: authelia
+    app.kubernetes.io/name: authelia
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: authelia
+      app.kubernetes.io/name: authelia
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: authelia
+        app.kubernetes.io/name: authelia
+      annotations:
+        checksum/authelia: {{ toJson (dict "authelia" .Values.authelia "domain" .Values.platform.domain) | sha256sum }}
+        checksum/authelia-config: {{ tpl (.Files.Get "files/authelia/configuration.yaml.tpl") . | sha256sum }}
+    spec:
+      runtimeClassName: kata-qemu-runtime-rs
+      automountServiceAccountToken: false
+      # Service links inject AUTHELIA_SERVICE_HOST/AUTHELIA_PORT_* env vars that
+      # Authelia would parse as configuration keys.
+      enableServiceLinks: false
+      containers:
+        - name: authelia
+          image: ghcr.io/authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54
+          imagePullPolicy: IfNotPresent
+          command: ["authelia"]
+          ports:
+            - name: http
+              containerPort: 9091
+              protocol: TCP
+          env:
+            - name: AUTHELIA_SERVER_DISABLE_HEALTHCHECK
+              value: "true"
+            - name: AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE
+              value: /secrets/internal/identity_validation.reset_password.jwt.hmac.key
+            - name: AUTHELIA_SESSION_SECRET_FILE
+              value: /secrets/internal/session.encryption.key
+            - name: AUTHELIA_SESSION_REDIS_PASSWORD_FILE
+              value: /secrets/authelia-redis/redis-password
+            - name: AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE
+              value: /secrets/authelia-secrets/encryption-key
+            - name: AUTHELIA_STORAGE_POSTGRES_PASSWORD_FILE
+              value: /secrets/authelia-postgresql/password
+            - name: AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE
+              value: /secrets/authelia-secrets/oidc-hmac
+            - name: X_AUTHELIA_CONFIG
+              value: /configuration.yaml
+            - name: X_AUTHELIA_CONFIG_FILTERS
+              value: template
+          volumeMounts:
+            - name: config
+              mountPath: /configuration.yaml
+              subPath: configuration.yaml
+              readOnly: true
+            - name: authelia-internal
+              mountPath: /secrets/internal
+              readOnly: true
+            - name: secret-authelia-postgresql
+              mountPath: /secrets/authelia-postgresql
+              readOnly: true
+            - name: secret-authelia-redis
+              mountPath: /secrets/authelia-redis
+              readOnly: true
+            - name: secret-authelia-secrets
+              mountPath: /secrets/authelia-secrets
+              readOnly: true
+            - name: notifier-data
+              mountPath: /notifications
+            - name: users-database
+              mountPath: /config/users
+              readOnly: true
+            - name: oidc-secrets
+              mountPath: /secrets/oidc
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          securityContext:
+            runAsUser: {{ .Values.platform.uid }}
+            runAsGroup: {{ .Values.platform.uid }}
+          {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
+        - name: postgresql
+          image: bitnami/postgresql:latest@sha256:ba3a722cc92ac9117df59b3253734667e805fab90b01f4df50368f7964d44567
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: tcp-postgresql
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: [pg_isready, -U, authelia]
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: authelia-postgresql
+                  key: password
+            - name: POSTGRES_USER
+              value: authelia
+            - name: POSTGRES_DATABASE
+              value: authelia
+          volumeMounts:
+            - name: authelia-db-data
+              mountPath: /bitnami/postgresql
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+        - name: redis
+          image: bitnami/redis:latest@sha256:94663aefa4f26531c1f63dfe3d0ea175c45a6b70cd3d30323324a86d928532b0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: tcp-redis
+              containerPort: 6379
+          readinessProbe:
+            tcpSocket:
+              port: 6379
+            initialDelaySeconds: 5
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: authelia-redis
+                  key: redis-password
+            - name: REDIS_REPLICATION_MODE
+              value: master
+          volumeMounts:
+            - name: authelia-session-data
+              mountPath: /bitnami/redis/data
+          {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
+      volumes:
+        - name: config
+          configMap:
+            name: authelia
+            items:
+              - key: configuration.yaml
+                path: configuration.yaml
+        - name: authelia-internal
+          secret:
+            secretName: authelia-internal
+            defaultMode: 420
+            items:
+              - key: identity_validation.reset_password.jwt.hmac.key
+                path: identity_validation.reset_password.jwt.hmac.key
+              - key: session.encryption.key
+                path: session.encryption.key
+        - name: secret-authelia-postgresql
+          secret:
+            secretName: authelia-postgresql
+            defaultMode: 420
+        - name: secret-authelia-redis
+          secret:
+            secretName: authelia-redis
+            defaultMode: 420
+        - name: secret-authelia-secrets
+          secret:
+            secretName: authelia-secrets
+            defaultMode: 420
+        - name: notifier-data
+          emptyDir: {}
+        - name: users-database
+          secret:
+            secretName: authelia-users
+            defaultMode: 420
+            items:
+              - key: users-database.yaml
+                path: users-database.yaml
+        - name: oidc-secrets
+          secret:
+            secretName: authelia-oidc-secrets
+            defaultMode: 420
+        - name: authelia-db-data
+          persistentVolumeClaim:
+            claimName: authelia-db-local-pvc
+        - name: authelia-session-data
+          persistentVolumeClaim:
+            claimName: authelia-session-local-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: authelia
+  namespace: base
+  labels:
+    app.kubernetes.io/instance: authelia
+    app.kubernetes.io/name: authelia
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: authelia
+    app.kubernetes.io/name: authelia
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

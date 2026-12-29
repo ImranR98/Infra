@@ -31,7 +31,8 @@ owners causes permission errors; `fsGroup` cannot fix NFS root-squash opens.
 ## The storage layers
 
 Storage uses `nfs-apps` for shared RWX app data, `local-apps` for local
-SQLite/POSIX workloads, static `hostpath` PVs for host-owned data, and static
+SQLite/POSIX and single-replica microVM state (including Authelia's DB/session
+claims), static `hostpath` PVs for host-owned data, and static
 `nfs`/dedicated exports for selected media and microVM state. See the
 [Storage reference](../reference/storage.md) for the class and export tables.
 

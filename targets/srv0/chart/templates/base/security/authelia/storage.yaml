@@ -1,28 +1,28 @@
-# Authelia PostgreSQL and session PVCs.
-
+# Authelia PostgreSQL and session PVCs. Single-replica microVM workload, so
+# local-apps RWO avoids virtiofsd/NFS root_squash ownership issues.
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: authelia-db-pvc
+  name: authelia-db-local-pvc
   namespace: base
 spec:
   accessModes:
-    - ReadWriteMany
+    - ReadWriteOnce
   resources:
     requests:
       storage: 5Gi
-  storageClassName: nfs-apps
+  storageClassName: local-apps
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: authelia-session-pvc
+  name: authelia-session-local-pvc
   namespace: base
 spec:
   accessModes:
-    - ReadWriteMany
+    - ReadWriteOnce
   resources:
     requests:
       storage: 5Gi
-  storageClassName: nfs-apps
+  storageClassName: local-apps

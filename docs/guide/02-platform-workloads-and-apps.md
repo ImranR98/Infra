@@ -39,9 +39,10 @@ inert until `kata-runtime.sh install` runs on every Kata-labelled node and the
 microVM workloads restart.
 
 Each app template declares its own `runtimeClassName`; the current microVM
-app set is recorded in
-[decision 0012](../decisions/0012-kata-microvm-boundary.md). HostPath,
-hostNetwork, host-device/GPU, and host-service workloads stay on runc.
+set is recorded in [decision 0012](../decisions/0012-kata-microvm-boundary.md)
+and [decision 0025](../decisions/0025-extend-microvm-boundary-authelia-cert-manager.md)
+(cert-manager, native Authelia). HostPath, hostNetwork, host-device/GPU, and
+host-service workloads stay on runc.
 
 Tradeoffs you should know:
 
@@ -142,9 +143,11 @@ for details.
 
 ### Why it is built this way
 
-- **Kata for selected apps:** user-facing apps get a VM boundary, while
-  GPU/host-dependent workloads stay on runc rather than weakening the boundary.
-  See [decision 0012](../decisions/0012-kata-microvm-boundary.md).
+- **Kata for selected apps:** user-facing and high-value control-plane
+  workloads get a VM boundary, while GPU/host-dependent workloads stay on runc
+  rather than weakening the boundary. See
+  [decision 0012](../decisions/0012-kata-microvm-boundary.md) and
+  [decision 0025](../decisions/0025-extend-microvm-boundary-authelia-cert-manager.md).
 - **Exception namespaces are finite:** privileged workloads are collected in
   named namespaces so `base`/`apps` can stay at baseline; validation prevents
   drift.

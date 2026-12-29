@@ -51,13 +51,18 @@ exist but are not in the target table.
   SELinux policy module or relabel host paths. A merged `KATA_VERSION` Renovate
   PR requires running `install` on each Kata-labelled node and restarting
   microVM workloads.
-- The current microVM app set is recorded in
-  [decision 0012](../decisions/0012-kata-microvm-boundary.md); each app template
-  declares its `runtimeClassName`. The persistent OpenCode sandbox is also a
-  microVM with a read-only host config mount (decision 0020).
+- The current microVM set is recorded in
+  [decision 0012](../decisions/0012-kata-microvm-boundary.md) and extended by
+  [decision 0025](../decisions/0025-extend-microvm-boundary-authelia-cert-manager.md)
+  to cert-manager (all chart pod types) and the native Authelia Deployment
+  (Authelia + PostgreSQL + Redis). Each native template declares its
+  `runtimeClassName`; cert-manager sets it through chart values. The persistent
+  OpenCode sandbox is also a microVM with a read-only host config mount
+  (decision 0020).
 - Validation rejects privileged settings on rendered native microVM workloads;
-  pods defined inside HelmChart `valuesContent` (Immich) are verified after
-  rollout instead.
+  pods defined inside HelmChart `valuesContent` (Immich, cert-manager) are
+  verified after rollout instead. Authelia's DB and Redis PVCs use local-apps
+  RWO to avoid virtiofsd/NFS root-squash ownership changes.
 - Host eBPF Falco cannot see guest syscalls; guest SELinux is disabled by Kata's
   default, so the VM boundary is the isolation control. Writable microVM NFS
   uses dedicated mappings because `virtiofsd` performs host opens as root; see

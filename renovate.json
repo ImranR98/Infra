@@ -258,7 +258,7 @@
       "enabled": false
     },
     {
-      "description": "Authelia charts use the ghcr.io registry; track the actual image, not the registry-less Docker Hub name",
+      "description": "Authelia images use the ghcr.io registry; track the actual image, not the registry-less Docker Hub name",
       "matchDatasources": [
         "docker"
       ],

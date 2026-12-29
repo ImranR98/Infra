@@ -1,0 +1,11 @@
+# Authelia native configuration (rendered from files/authelia/configuration.yaml.tpl).
+---
+{{- $autheliaConfig := tpl (.Files.Get "files/authelia/configuration.yaml.tpl") . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: authelia
+  namespace: base
+data:
+  configuration.yaml: |
+{{ $autheliaConfig | indent 4 }}

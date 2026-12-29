@@ -78,8 +78,11 @@ These are the decisions worth knowing even if you never read the full records:
   [decision 0011](../decisions/0011-storage-ownership-and-nfs-exceptions.md).
 - **MicroVM isolation has tradeoffs.** It gives a VM boundary for selected
   apps, but Falco cannot see guest syscalls and virtiofsd opens files as host
-  root, which is why microVM NFS needs mapped exports. See
-  [decision 0012](../decisions/0012-kata-microvm-boundary.md).
+  root, which is why microVM NFS needs mapped exports. Cert-manager and
+  Authelia extend the boundary for control-plane value while Authelia's state
+  moves to local-apps. See
+  [decision 0012](../decisions/0012-kata-microvm-boundary.md) and
+  [decision 0025](../decisions/0025-extend-microvm-boundary-authelia-cert-manager.md).
 - **Simpler backup plumbing won.** Velero/RustFS and SSH pull backups were
   removed in favor of the existing label-driven D4TA State Backups task. See
   [decision 0013](../decisions/0013-d4ta-state-backups.md).

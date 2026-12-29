@@ -17,7 +17,7 @@ the [guided tour](../guide/00-start-here.md).
 | [0009](0009-authelia-dual-source.md) | Authelia access control split between charts and config | [Edge and auth](../guide/06-edge-tls-and-auth.md) |
 | [0010](0010-d4ta-single-suite-and-proxy-modes.md) | D4TA stays one suite; strict/broad/direct proxy modes | [Platform and apps](../guide/02-platform-workloads-and-apps.md) |
 | [0011](0011-storage-ownership-and-nfs-exceptions.md) | NFS ownership and reviewed dedicated exports | [Storage and backups](../guide/03-storage-and-backups.md) |
-| [0012](0012-kata-microvm-boundary.md) | Kata microVMs for selected apps; runc for host-dependent workloads | [Platform and apps](../guide/02-platform-workloads-and-apps.md) |
+| [0012](0012-kata-microvm-boundary.md) | Kata microVMs for selected apps; runc for host-dependent workloads (amended by 0025) | [Platform and apps](../guide/02-platform-workloads-and-apps.md) |
 | [0013](0013-d4ta-state-backups.md) | Label-driven D4TA State Backups, no separate backup stack | [Storage and backups](../guide/03-storage-and-backups.md) |
 | [0014](0014-grafana-native-alerting.md) | Superseded by 0024; Grafana evaluates alerts and posts to ntfy | [Observability](../guide/07-observability-and-alerting.md) |
 | [0015](0015-least-privilege-secret-readers.md) | No broad Secret-reading controllers | [Observability](../guide/07-observability-and-alerting.md) |
@@ -30,6 +30,7 @@ the [guided tour](../guide/00-start-here.md).
 | [0022](0022-vector-log-notifications.md) | Vector replaces Logtfy for per-event log notifications | [Observability](../guide/07-observability-and-alerting.md) |
 | [0023](0023-operator-observability-stack.md) | Superseded by 0024; operator-based kube-prometheus-stack + Loki ruler alerting | [Observability](../guide/07-observability-and-alerting.md) |
 | [0024](0024-grafana-native-observability-stack.md) | Grafana-native alerting with Alloy + standalone Prometheus; Vector kept for per-event ntfy | [Observability](../guide/07-observability-and-alerting.md) |
+| [0025](0025-extend-microvm-boundary-authelia-cert-manager.md) | cert-manager and native Authelia move into Kata microVMs | [Platform and apps](../guide/02-platform-workloads-and-apps.md) |
 
 Accepted risks live separately in the [Security reference](../reference/security.md);
 decision records link to them rather than duplicating the risk register.

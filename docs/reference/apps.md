@@ -102,6 +102,22 @@ It uses strict proxy mode. Storage: `immich-library-nfs` and read-only
 `nfs-apps`/`local-apps` as chart defines. External library scan runs every 10
 minutes with inotify watching disabled (NFS).
 
+### Authelia
+
+Authelia runs as a native single-replica Deployment in `base`
+(`chart/templates/base/security/authelia/deployment.yaml`) with its PostgreSQL
+and Redis sidecars in the same Kata microVM; cert-manager is also a microVM.
+The final Authelia configuration is rendered from
+`chart/files/authelia/configuration.yaml.tpl` into ConfigMap `authelia`;
+deployment-specific access rules still come from
+`authelia.accessControlRules`. The chart-generated `authelia` session/reset
+Secrets are replaced by outer-chart Secret `authelia-internal`, which reuses
+existing values through Helm lookup. PostgreSQL and Redis data use
+`local-apps` RWO PVCs (`authelia-db-local-pvc`, `authelia-session-local-pvc`)
+to avoid virtiofsd/NFS root-squash changes. Remove the old upstream Authelia
+HelmChart before creating the native resources; its ConfigMap/Deployment/Service
+names conflict until uninstalled.
+
 ### Open WebUI contract
 
 Open WebUI, Pipelines, and Redis run in Compose on bigpc beside llama.cpp
