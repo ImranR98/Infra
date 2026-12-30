@@ -14,7 +14,7 @@ services:
     # models.<SERVICES_DOMAIN> behind Authelia; the port is LAN-wide on purpose.
     # Renovate digest-pins server-rocm.
   llama-cpp:
-    image: ghcr.io/ggml-org/llama.cpp:server-rocm@sha256:1fc689dfb93c8a0a74d412aded481bf3c3da14e80c723c11bea255f7e09a5fb7
+    image: ghcr.io/ggml-org/llama.cpp:server-rocm@sha256:d544cbe3fea682fd03c2dae0720f712c1411c12ec1e947400892c01816237317
     container_name: llama-cpp
     restart: unless-stopped
         # Model memory, not steady state: one resident model plus --fit headroom
