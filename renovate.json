@@ -258,6 +258,20 @@
       "enabled": false
     },
     {
+      "description": "Authelia's data directory is PostgreSQL 18; hold bitnami/postgresql digest updates until the volume is migrated",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "bitnami/postgresql"
+      ],
+      "matchUpdateTypes": [
+        "digest",
+        "pinDigest"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Authelia images use the ghcr.io registry; track the actual image, not the registry-less Docker Hub name",
       "matchDatasources": [
         "docker"
