@@ -29,7 +29,7 @@ platform:
   target: "srv0"
   domain: "home.example.org"
   ownerEmail: "contact@example.org"
-  timezone: "America/Toronto"
+  timezone: "Europe/London"
   # UID/GID used by containers and hostPath ownership. Set to `id -u`; the
   # bootstrap script fills this from the current user.
   uid: 1000
@@ -170,6 +170,8 @@ crowdsec:
 # chart's names; chart-owned defaults (images, resources, proxy, flow.homeClaim,
 # namespace, ingress.enabled: false) live in targets/srv0/chart/values.yaml.
 d4ta:
+  # Keep in sync with platform.timezone.
+  timezone: "Europe/London"
   config:
     existingClaim: d4ta-config-pvc
   ingress:

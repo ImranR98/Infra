@@ -53,7 +53,7 @@ metadata:
   namespace: base
 spec:
   schedule: "0 */6 * * *"
-  timeZone: America/Toronto
+  timeZone: {{ $.Values.platform.timezone | quote }}
   startingDeadlineSeconds: 3600
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3

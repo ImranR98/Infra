@@ -191,7 +191,7 @@ configs:
           source: |
             parsed, err = parse_regex(to_string(.message) ?? "", r'Accepted (?:publickey|password|keyboard-interactive)(?:/pam)? for (?P<user>\S+) from (?P<ip>\S+) port (?P<port>\d+)')
             if err != null { abort }
-            time = format_timestamp!(now(), format: "%a %b %d %H:%M:%S %Z %Y", timezone: "UTC")
+            time = format_timestamp!(now(), format: "%a %b %d %H:%M:%S %Z %Y", timezone: "Europe/London")
             .message = to_string(parsed.user) + " from " + to_string(parsed.ip) + " port " + to_string(parsed.port) + " at " + time
 
       sinks:
