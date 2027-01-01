@@ -76,7 +76,10 @@ cache deny all
 access_log stdio:/var/log/squid/access.log squid
 cache_log /var/log/squid/cache.log
 logfile_rotate 0
-pid_filename /run/squid.pid
+# /run is an emptyDir that survives container restarts (not pod recreation),
+# so a stale pidfile after an unclean stop makes Squid mistake the new
+# container's PID 1 for a running instance. Disable the pidfile instead.
+pid_filename none
 coredump_dir /var/spool/squid
 forwarded_for delete
 # The proxy has no NET_RAW; ICMP probing is not needed for TCP CONNECT.

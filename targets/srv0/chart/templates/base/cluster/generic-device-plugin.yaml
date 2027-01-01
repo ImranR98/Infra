@@ -67,6 +67,10 @@ spec:
       annotations:
         checksum/config: {{ include "generic-device-plugin.config" . | sha256sum }}
     spec:
+      # Register before ordinary workloads are admitted after a reboot;
+      # otherwise pods requesting device resources fail with
+      # UnexpectedAdmissionError while kubelet still sees unhealthy devices.
+      priorityClassName: system-node-critical
       # Run on every node so each node registers its own hardware resources.
       tolerations:
         - operator: Exists
