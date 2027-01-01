@@ -14,7 +14,7 @@ services:
     # models.<SERVICES_DOMAIN> behind Authelia; the port is LAN-wide on purpose.
     # Renovate digest-pins server-rocm.
   llama-cpp:
-    image: ghcr.io/ggml-org/llama.cpp:server-rocm@sha256:d544cbe3fea682fd03c2dae0720f712c1411c12ec1e947400892c01816237317
+    image: ghcr.io/ggml-org/llama.cpp:server-rocm@sha256:21de39a1cb8316349747136360e1d94cd714b61ab9f493dc5b854cd2055413bf
     container_name: llama-cpp
     restart: unless-stopped
         # Model memory, not steady state: one resident model plus --fit headroom
@@ -174,7 +174,7 @@ services:
     # Main-local prefixes (grouped under heroic/ and main/) for the Wine Game
     # Saves task.
   d4ta-agent:
-    image: ghcr.io/imranr98/d4ta-agent:latest@sha256:d6c2354109812893eaa5c470c87c07eb60693ae2d1c2924d5738b8171ebe5021
+    image: ghcr.io/imranr98/d4ta-agent:latest@sha256:6936d94774553c5b6a9f1cad739749d8e15857eebcbc7c17bf095cbd7df1a113
     container_name: d4ta-agent
     restart: unless-stopped
     network_mode: host

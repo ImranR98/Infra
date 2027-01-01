@@ -111,7 +111,7 @@ spec:
             runAsGroup: {{ .Values.platform.uid }}
           {{- include "infra.resources" (dict "tier" "small") | nindent 10 }}
         - name: postgresql
-          image: bitnami/postgresql:latest@sha256:ba3a722cc92ac9117df59b3253734667e805fab90b01f4df50368f7964d44567
+          image: bitnami/postgresql:latest@sha256:6a6f7912082dd3d722150b12c4a80c317a3c261f378738f19b51d5d7090c673d
           imagePullPolicy: IfNotPresent
           ports:
             - name: tcp-postgresql
@@ -138,7 +138,7 @@ spec:
               mountPath: /bitnami/postgresql
           {{- include "infra.resources" (dict "tier" "tiny") | nindent 10 }}
         - name: redis
-          image: bitnami/redis:latest@sha256:94663aefa4f26531c1f63dfe3d0ea175c45a6b70cd3d30323324a86d928532b0
+          image: bitnami/redis:latest@sha256:6adeb927e29a7d9dec7a11c42d1364b5cd45371dbd5a6bbc8a98ae55787f64b0
           imagePullPolicy: IfNotPresent
           ports:
             - name: tcp-redis
