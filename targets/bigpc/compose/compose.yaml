@@ -18,10 +18,10 @@ services:
     container_name: llama-cpp
     restart: unless-stopped
         # Model memory, not steady state: one resident model plus --fit headroom
-        # for the largest context. Leaves ~14 GiB of the 30 GiB visible RAM for
-        # the desktop; Q4_K_XL at 256K needs ~14 GiB of CPU MoE weights.
-    mem_limit: 16G
-    memswap_limit: 16G
+        # for the largest context. Leaves ~6 GiB of the 30 GiB visible RAM for
+        # the desktop; IQ4_NL at 256K needs its CPU MoE weights plus engram cache.
+    mem_limit: 24G
+    memswap_limit: 24G
     user: "$MY_UID:$MY_UID"
         # The K3s Deployment ran with spc_t; /home files are user_home_t.
     security_opt:
