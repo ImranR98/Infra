@@ -32,8 +32,8 @@ Committed `config_template/` files describe the shape and comments for real
 values. `scripts/init-config.sh <TARGET>` copies them into gitignored
 `config/<TARGET>/`; fill that copy on the target. Existing files are never
 overwritten. `scripts/prereqs.sh` creates runtime directories and machine-fact
-`.env` files (UID, Docker group, state paths), plus the `infra-compose.service`
-unit on Compose hosts.
+`.env` files (UID, Docker group, host timezone, state paths), plus the
+`infra-compose.service` unit on Compose hosts.
 
 Rules that matter:
 
@@ -94,8 +94,10 @@ The order matters:
    bump: `bash scripts/apply-traefik-crds.sh`.
 4. **Deploy:**
    ```bash
+   tz="$(timedatectl show -p Timezone --value)"
    helm upgrade --install srv0 targets/srv0/chart -n base --create-namespace \
      -f targets/srv0/chart/values.yaml -f config/srv0/values.yaml \
+     --set-string platform.timezone="$tz" --set-string d4ta.timezone="$tz" \
      --dependency-update --timeout 15m
    ```
    The first upgrade after a kubectl-applied state may need

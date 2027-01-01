@@ -24,7 +24,7 @@ grouped by topic; follow the linked chapters for how they fit together.
 
 - **`config/`** — gitignored machine-specific values and secrets.
 - **`config_template/`** — committed templates copied into `config/` and filled with real values.
-- **Machine facts** — generated values such as UID, Docker group ID, and state paths written by `scripts/prereqs.sh` into a target's `compose/.env`.
+- **Machine facts** — generated values such as UID, Docker group ID, host timezone, and state paths written by `scripts/prereqs.sh` into a target's `compose/.env`.
 - **Secret** — sensitive data such as passwords or tokens. In Kubernetes, a Secret object stores and mounts/injects it.
 - **ConfigMap** — non-secret configuration data for pods.
 - **External Secret / encrypted secrets** — not used here; real values stay outside Git.

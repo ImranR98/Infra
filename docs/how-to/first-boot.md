@@ -24,8 +24,9 @@ You need systemd available and permission to use `sudo` for host setup.
 
 `scripts/prereqs.sh` installs/updates the pinned Helm binary, creates runtime
 state directories (`compose_live_state`, `k3s_live_state`, app-data), generates
-machine facts (`targets/<TARGET>/compose/.env`) and bind directories, and
-installs/enables `infra-compose.service` on Compose targets.
+machine facts (`targets/<TARGET>/compose/.env`, including the host timezone)
+and bind directories, and installs/enables `infra-compose.service` on Compose
+targets.
 
 ```bash
 bash scripts/prereqs.sh

@@ -58,6 +58,21 @@ require_target() {
     set_my_uid
 }
 
+# host_timezone — the host's IANA timezone name, falling back to UTC.
+host_timezone() {
+    local tz=""
+    if command -v timedatectl >/dev/null 2>&1; then
+        tz="$(timedatectl show -p Timezone --value 2>/dev/null || true)"
+    fi
+    if [ -z "$tz" ] && [ -L /etc/localtime ]; then
+        tz="$(readlink -f /etc/localtime 2>/dev/null | sed -n 's#.*/zoneinfo/##p')"
+    fi
+    if [ -z "$tz" ] && [ -r /etc/timezone ]; then
+        tz="$(tr -d '[:space:]' </etc/timezone 2>/dev/null || true)"
+    fi
+    printf '%s\n' "${tz:-UTC}"
+}
+
 k3s_plan_version() {
     sed -n 's/^[[:space:]]*version:[[:space:]]*"\?\(v[0-9][^"[:space:]]*\)"\?.*/\1/p' \
         "$INFRA_ROOT/targets/srv0/chart/templates/base/cluster/system-upgrade.yaml" | head -1

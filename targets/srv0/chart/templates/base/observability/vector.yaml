@@ -49,7 +49,7 @@ transforms:
       parsed, err = parse_regex(msg, r'GeoBlock: (?P<ts>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) (?P<name>\S+): request allowed \[(?P<ip>[^\]]+)\] for country \[(?P<country>[^\]]+)\]')
       if err != null { abort }
       ts = parse_timestamp!(to_string(parsed.ts), format: "%Y/%m/%d %H:%M:%S", timezone: "UTC")
-      iso = format_timestamp!(ts, format: "%Y-%m-%dT%H:%M:%S%:z", timezone: "Europe/London")
+      iso = format_timestamp!(ts, format: "%Y-%m-%dT%H:%M:%S%:z", timezone: {{ .Values.platform.timezone | quote }})
       ip = to_string(parsed.ip)
       country = to_string(parsed.country)
       .ip = ip
@@ -74,7 +74,7 @@ transforms:
     source: |
       parsed, err = parse_regex(to_string(.message) ?? "", r'Accepted (?:publickey|password|keyboard-interactive)(?:/pam)? for (?P<user>\S+) from (?P<ip>\S+) port (?P<port>\d+)')
       if err != null { abort }
-      time = format_timestamp!(now(), format: "%a %b %d %H:%M:%S %Z %Y", timezone: "Europe/London")
+      time = format_timestamp!(now(), format: "%a %b %d %H:%M:%S %Z %Y", timezone: {{ .Values.platform.timezone | quote }})
       .message = to_string(parsed.user) + " from " + to_string(parsed.ip) + " port " + to_string(parsed.port) + " at " + time
 
 sinks:

@@ -35,11 +35,16 @@ kubectl -n system-upgrade rollout status deployment/system-upgrade-controller --
 # On first install and before any Traefik chart bump:
 bash scripts/apply-traefik-crds.sh
 
-# Deploy the single srv0 release.
+# Deploy the single srv0 release. The host timezone is passed to the chart.
+tz="$(timedatectl show -p Timezone --value)"
 helm upgrade --install srv0 targets/srv0/chart -n base --create-namespace \
   -f targets/srv0/chart/values.yaml -f config/srv0/values.yaml \
+  --set-string platform.timezone="$tz" --set-string d4ta.timezone="$tz" \
   --dependency-update --timeout 15m
 ```
+
+Set the srv0 host timezone (`sudo timedatectl set-timezone <IANA-ZONE>`) to
+the zone you want containers to use; the chart receives it at deploy time.
 
 The first `helm upgrade --install srv0` after a kubectl-applied state may need
 `--take-ownership`; normal upgrades do not. The chart builds its
@@ -91,8 +96,9 @@ Traefik bump. See [Edge reference](../reference/edge.md).
 
 `scripts/prereqs.sh` installs and enables a per-host `infra-compose.service`
 containing the target's Compose file, config env (`vps0`/`bigpc`), machine-fact
-`.env`, and `vps0` private overlay. Re-run `scripts/prereqs.sh` if Compose files
-or overlay paths changed. Then:
+`.env`, and `vps0` private overlay. Re-run `scripts/prereqs.sh` if Compose files,
+overlay paths, or the host timezone changed; it records the host timezone as
+`HOST_TIMEZONE` in the machine-fact `.env`. Then:
 
 ```bash
 sudo systemctl restart infra-compose.service

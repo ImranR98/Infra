@@ -42,6 +42,30 @@ PLACEHOLDER_EXACT = {"change_me", "changeme", "abc", "REPLACE_ME"}
 PLACEHOLDER_RE = re.compile(r"change_me|changeme|REPLACE_ME|<[A-Za-z0-9 _./-]+>|p=abc")
 
 
+def host_timezone() -> str:
+    if shutil.which("timedatectl"):
+        result = subprocess.run(
+            ["timedatectl", "show", "-p", "Timezone", "--value"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=False,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip()
+    localtime = Path("/etc/localtime")
+    if localtime.is_symlink():
+        target = str(localtime.resolve())
+        if "/zoneinfo/" in target:
+            return target.split("/zoneinfo/", 1)[1].strip("/")
+    timezone_file = Path("/etc/timezone")
+    if timezone_file.is_file():
+        value = timezone_file.read_text(encoding="utf-8").strip()
+        if value:
+            return value
+    return "UTC"
+
+
 class Validator:
     def __init__(self, target: str) -> None:
         self.target = target
@@ -627,6 +651,13 @@ class Validator:
             args = ["-f", str(chart_dir / "values.yaml")]
             if config_file.exists():
                 args += ["-f", str(config_file)]
+            tz = host_timezone()
+            args += [
+                "--set-string",
+                f"platform.timezone={tz}",
+                "--set-string",
+                f"d4ta.timezone={tz}",
+            ]
             deps_ok = self.ensure_chart_deps(chart_dir)
             if deps_ok:
                 lint = subprocess.run(["helm", "lint", str(chart_dir), *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -724,6 +755,7 @@ class Validator:
             fd, temp_name = tempfile.mkstemp(prefix="compose-validate-")
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(f"MY_UID={os.getuid()}\n")
+                fh.write(f"HOST_TIMEZONE={host_timezone()}\n")
                 docker_gid = ""
                 try:
                     import grp  # local module

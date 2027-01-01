@@ -93,8 +93,10 @@ From `~/Main/Infra` on srv0 after syncing and validating (`set -e`):
 # Only before a Traefik chart bump (or first install):
 bash scripts/apply-traefik-crds.sh
 
+tz="$(timedatectl show -p Timezone --value)"
 helm upgrade --install srv0 targets/srv0/chart -n base --create-namespace \
   -f targets/srv0/chart/values.yaml -f config/srv0/values.yaml \
+  --set-string platform.timezone="$tz" --set-string d4ta.timezone="$tz" \
   --dependency-update --timeout 15m
 ```
 
