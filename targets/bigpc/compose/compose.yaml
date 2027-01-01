@@ -18,10 +18,10 @@ services:
     container_name: llama-cpp
     restart: unless-stopped
         # Model memory, not steady state: one resident model plus --fit headroom
-        # for the largest context. Leaves ~18 GiB of the 32 GiB total for the
-        # desktop.
-    mem_limit: 14G
-    memswap_limit: 14G
+        # for the largest context. Leaves ~14 GiB of the 30 GiB visible RAM for
+        # the desktop; Q4_K_XL at 256K needs ~14 GiB of CPU MoE weights.
+    mem_limit: 16G
+    memswap_limit: 16G
     user: "$MY_UID:$MY_UID"
         # The K3s Deployment ran with spc_t; /home files are user_home_t.
     security_opt:
@@ -41,18 +41,30 @@ services:
       - "1"
       - "--models-memory-margin"
       - "1024"
+            # Per-model router settings (context, MTP, sampling).
+      - "--models-preset"
+      - "/etc/llama-models.ini"
       - "--n-gpu-layers"
       - "99"
             # MoE expert tensors dominate the 35B model's file size. Keep the
-            # first 24 of 40 layers' experts in system RAM so --fit has room for
+            # first 28 of 40 layers' experts in system RAM so --fit has room for
             # a large KV cache while attention/dense weights stay on GPU.
       - "--n-cpu-moe"
-      - "24"
+      - "28"
+            # Read the Qwen4 engram from the model file in system RAM/SSD
+            # instead of assigning it to VRAM.
+      - "--override-tensor"
+      - "per_layer_token_embd=CPU"
       - "--flash-attn"
       - "on"
       - "--cache-type-k"
       - "q8_0"
       - "--cache-type-v"
+      - "q8_0"
+            # Match the main KV cache precision for MTP draft contexts.
+      - "--spec-draft-type-k"
+      - "q8_0"
+      - "--spec-draft-type-v"
       - "q8_0"
       - "--no-mmproj-offload"
       - "--jinja"
@@ -94,6 +106,8 @@ services:
       - LLAMA_CACHE=/models
     volumes:
       - /home/$MY_USERNAME/ai/llama:/models
+            # Read-only per-model router settings.
+      - ./files/llama-models.ini:/etc/llama-models.ini:ro
     ports:
             # LAN-wide. Every remote path still goes through srv0 Traefik and
             # Authelia at models.<SERVICES_DOMAIN>.
