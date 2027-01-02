@@ -54,7 +54,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: main
-          image: registry.gitlab.com/fmd-foss/fmd-server:0.17.1@sha256:0946db6326f1bb1f2ee50f47518c842e7a8a9e3246e0f554149536f60d7bb27b
+          image: registry.gitlab.com/fmd-foss/fmd-server:0.17.1@sha256:eb1b065d61822acfb58eb9b26e22442ecc35271ba3ef64a73741c6abd8fe3c09
           env:
             - name: FMD_REGISTRATIONTOKEN
               valueFrom:
